@@ -949,6 +949,13 @@
         return `<li>${text}</li>\n`;
       };
 
+      // دعم البولد العريض داخل الأكواد المضمنة والعبارات اللغوية الزهرية: `Ich bin müde. Deshalb **gehe** ich früh schlafen.`
+      renderer.codespan = function (code) {
+        if (!code) return '<code></code>';
+        const parsed = code.replace(/\*\*(?!\s)([^*\n]+?)(?<!\s)\*\*/g, '<strong>$1</strong>');
+        return '<code>' + parsed + '</code>';
+      };
+
       marked.setOptions({
         gfm: true,
         breaks: true,

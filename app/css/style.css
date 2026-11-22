@@ -1486,6 +1486,19 @@ body.is-resizing-workspace .workspace-resizer {
   margin: 0 2px;
 }
 
+/* دعم ظهور الخط العريض (Bold) بوضوح داخل الأكواد المضمنة الزهرية */
+.markdown-body code strong,
+.markdown-body code b {
+  font-weight: 700 !important;
+  color: inherit;
+  text-shadow: 0 0 0.5px currentColor;
+}
+
+.markdown-body code strong .pronunciation-word,
+.markdown-body code b .pronunciation-word {
+  font-weight: 700 !important;
+}
+
 .markdown-body pre {
   margin: 1.4em 0;
   background: #1e1e1e !important;
