@@ -2920,6 +2920,19 @@
                 <line x1="17" x2="23" y1="16" y2="16"></line>
               </svg><span>إعدادات المحرر</span></h3>
 
+            <!-- Synchronized Scroll Toggle (التمرير المتزامن) -->
+            <div class="settings-group">
+              <label class="settings-label">التمرير المتزامن (Synchronized Scrolling)</label>
+              <div class="settings-toggle-row">
+                <span class="settings-toggle-desc">مزامنة موضع التمرير بين المحرر والمعاينة المباشرة (على الجوال وسطح المكتب)</span>
+                <label class="settings-toggle">
+                  <input type="checkbox" id="s-sync-scroll" checked
+                    onchange="applySetting('syncScroll', this.checked)">
+                  <span class="settings-toggle-slider"></span>
+                </label>
+              </div>
+            </div>
+
             <div class="settings-group">
               <label class="settings-label">التفاف الأسطر (Word Wrap)</label>
               <div class="settings-toggle-row">
@@ -3806,7 +3819,7 @@
   <script src="app/js/vienix-idb.js?v=2.2"></script>
 
   <!-- Application Main Script -->
-  <script src="app/js/rtlmd.js?v=obsidian110"></script>
+  <script src="app/js/rtlmd.js?v=obsidian111"></script>
 
   <!-- Storage Health Monitor & Full Workspace Backup Module (Phase 0) -->
   <script src="app/js/storage-backup.js?v=2.3"></script>

@@ -1453,6 +1453,39 @@ body.is-resizing-workspace .workspace-resizer {
   display: inline-block;
 }
 
+/* Styling for pronunciation inside inline code (pink text) */
+.markdown-body code .pronunciation-word {
+  text-decoration-color: rgba(217, 70, 239, 0.5);
+}
+
+.markdown-body code .pronunciation-word:hover {
+  color: #c026d3;
+  background: rgba(217, 70, 239, 0.15);
+  text-decoration-color: #d946ef;
+}
+
+[data-theme="dark"] .markdown-body code .pronunciation-word:hover {
+  color: #f0abfc;
+  background: rgba(217, 70, 239, 0.25);
+}
+
+.markdown-body code .pronunciation-word.speaking {
+  color: #a21caf !important;
+  background: rgba(217, 70, 239, 0.3) !important;
+  text-decoration-color: #d946ef !important;
+}
+
+[data-theme="dark"] .markdown-body code .pronunciation-word.speaking {
+  color: #f5d0fe !important;
+  background: rgba(217, 70, 239, 0.45) !important;
+}
+
+.markdown-body code .pronunciation-speaker-btn,
+.markdown-body code .pronunciation-trans-btn {
+  vertical-align: middle;
+  margin: 0 2px;
+}
+
 .markdown-body pre {
   margin: 1.4em 0;
   background: #1e1e1e !important;
@@ -2545,7 +2578,6 @@ body.wysiwyg-active .image-resizer-wrapper.active .resizer-handle {
   #btn-mode-cycle,
   #btn-zoom-out,
   #btn-zoom-in,
-  #btn-sync-scroll,
   #btn-reset-split,
   #btn-toggle-resizer-style {
     display: none !important;

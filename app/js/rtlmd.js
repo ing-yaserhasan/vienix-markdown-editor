@@ -48,6 +48,7 @@
     editorFontSize: '15',
     accentColor: '#6366f1',
     // Editor
+    syncScroll: true,
     wordWrap: true,
     preserveBlankLines: true,
     autoBrackets: true,
@@ -158,6 +159,21 @@
         const accLabel = document.getElementById('s-accent-color-label');
         if (accLabel) accLabel.textContent = value;
         document.documentElement.style.setProperty('--accent-color', value);
+        break;
+
+      case 'syncScroll':
+        isSyncScroll = !!value;
+        try {
+          localStorage.setItem('vienix_sync_scroll', isSyncScroll);
+          localStorage.setItem('yaser_sync_scroll', isSyncScroll);
+        } catch (e) {}
+        const syncBtn = document.getElementById('btn-sync-scroll');
+        if (syncBtn) syncBtn.classList.toggle('active', isSyncScroll);
+        const syncChk = document.getElementById('s-sync-scroll');
+        if (syncChk) syncChk.checked = isSyncScroll;
+        if (typeof showToast === 'function') {
+          showToast(isSyncScroll ? 'تم تفعيل التمرير المتزامن ✓' : 'تم تعطيل التمرير المتزامن', 'info');
+        }
         break;
 
       case 'wordWrap':
@@ -2109,8 +2125,14 @@ function exportDocument(format) {
     if (!isSyncScroll || isUpdatingScroll || isPerformingHistory || isRestoringScroll) return;
     isUpdatingScroll = true;
 
-    const editorScrollRatio = editor.scrollTop / (editor.scrollHeight - editor.clientHeight || 1);
-    preview.scrollTop = editorScrollRatio * (preview.scrollHeight - preview.clientHeight);
+    const maxScroll = editor.scrollHeight - editor.clientHeight;
+    if (maxScroll > 0) {
+      const editorScrollRatio = editor.scrollTop / maxScroll;
+      const previewMax = preview.scrollHeight - preview.clientHeight;
+      if (previewMax > 0) {
+        preview.scrollTop = editorScrollRatio * previewMax;
+      }
+    }
 
     setTimeout(() => { isUpdatingScroll = false; }, 40);
   }
@@ -2119,8 +2141,14 @@ function exportDocument(format) {
     if (!isSyncScroll || isUpdatingScroll || isPerformingHistory || isRestoringScroll) return;
     isUpdatingScroll = true;
 
-    const previewScrollRatio = preview.scrollTop / (preview.scrollHeight - preview.clientHeight || 1);
-    editor.scrollTop = previewScrollRatio * (editor.scrollHeight - editor.clientHeight);
+    const previewMax = preview.scrollHeight - preview.clientHeight;
+    if (previewMax > 0) {
+      const previewScrollRatio = preview.scrollTop / previewMax;
+      const editorMax = editor.scrollHeight - editor.clientHeight;
+      if (editorMax > 0) {
+        editor.scrollTop = previewScrollRatio * editorMax;
+      }
+    }
 
     setTimeout(() => { isUpdatingScroll = false; }, 40);
   }
@@ -2663,6 +2691,17 @@ function exportDocument(format) {
   let currentViewMode = 'split';
 
   window.setViewMode = function (mode) {
+    let scrollRatio = null;
+    if (isSyncScroll) {
+      if (mode === 'preview' && editor) {
+        const editorMax = editor.scrollHeight - editor.clientHeight;
+        if (editorMax > 0) scrollRatio = editor.scrollTop / editorMax;
+      } else if (mode === 'editor' && preview) {
+        const previewMax = preview.scrollHeight - preview.clientHeight;
+        if (previewMax > 0) scrollRatio = preview.scrollTop / previewMax;
+      }
+    }
+
     currentViewMode = mode;
     workspace.classList.remove('mode-editor-only', 'mode-preview-only');
     document.querySelectorAll('.view-toggle-btn').forEach((b) => b.classList.remove('active'));
@@ -2688,6 +2727,12 @@ function exportDocument(format) {
         cycleBtn.classList.add('active');
       }
       document.getElementById('mobile-tab-editor')?.classList.add('active');
+      if (isSyncScroll && scrollRatio !== null && editor) {
+        requestAnimationFrame(() => {
+          const editorMax = editor.scrollHeight - editor.clientHeight;
+          if (editorMax > 0) editor.scrollTop = scrollRatio * editorMax;
+        });
+      }
     } else if (mode === 'preview') {
       workspace.classList.add('mode-preview-only');
       if (cycleBtn) {
@@ -2698,6 +2743,18 @@ function exportDocument(format) {
       document.getElementById('mobile-tab-preview')?.classList.add('active');
       // Ensure rendered markdown is updated
       renderMarkdown();
+      if (isSyncScroll && scrollRatio !== null && preview) {
+        requestAnimationFrame(() => {
+          const previewMax = preview.scrollHeight - preview.clientHeight;
+          if (previewMax > 0) preview.scrollTop = scrollRatio * previewMax;
+          setTimeout(() => {
+            if (preview && isSyncScroll && scrollRatio !== null) {
+              const pMax = preview.scrollHeight - preview.clientHeight;
+              if (pMax > 0) preview.scrollTop = scrollRatio * pMax;
+            }
+          }, 50);
+        });
+      }
     } else {
       // Split mode (Default)
       if (cycleBtn) {
@@ -2728,29 +2785,73 @@ function exportDocument(format) {
     const classicEditor = document.getElementById('classic-editor');
     const editorTabBtn = document.getElementById('classic-tab-editor-btn');
     const previewTabBtn = document.getElementById('classic-tab-preview-btn');
+    const classicOutput = document.getElementById('classic-preview-output');
+
+    let scrollRatio = null;
+    if (isSyncScroll) {
+      if (tab === 'preview' && classicEditor) {
+        const edMax = classicEditor.scrollHeight - classicEditor.clientHeight;
+        if (edMax > 0) scrollRatio = classicEditor.scrollTop / edMax;
+      } else if (tab === 'editor' && classicOutput) {
+        const outMax = classicOutput.scrollHeight - classicOutput.clientHeight;
+        if (outMax > 0) scrollRatio = classicOutput.scrollTop / outMax;
+      }
+    }
 
     if (tab === 'preview') {
       classicEditor?.classList.add('classic-mode-preview');
       editorTabBtn?.classList.remove('active');
       previewTabBtn?.classList.add('active');
       renderClassicMarkdown();
+      if (isSyncScroll && scrollRatio !== null && classicOutput) {
+        requestAnimationFrame(() => {
+          const outMax = classicOutput.scrollHeight - classicOutput.clientHeight;
+          if (outMax > 0) classicOutput.scrollTop = scrollRatio * outMax;
+          setTimeout(() => {
+            if (classicOutput && isSyncScroll && scrollRatio !== null) {
+              const oMax = classicOutput.scrollHeight - classicOutput.clientHeight;
+              if (oMax > 0) classicOutput.scrollTop = scrollRatio * oMax;
+            }
+          }, 50);
+        });
+      }
     } else {
       classicEditor?.classList.remove('classic-mode-preview');
       editorTabBtn?.classList.add('active');
       previewTabBtn?.classList.remove('active');
+      if (isSyncScroll && scrollRatio !== null && classicEditor) {
+        requestAnimationFrame(() => {
+          const edMax = classicEditor.scrollHeight - classicEditor.clientHeight;
+          if (edMax > 0) classicEditor.scrollTop = scrollRatio * edMax;
+        });
+      }
     }
   };
 
   // Toggle Sync Scroll
-  window.toggleSyncScroll = function () {
-    isSyncScroll = !isSyncScroll;
+  window.toggleSyncScroll = function (forceVal) {
+    if (typeof forceVal === 'boolean') {
+      isSyncScroll = forceVal;
+    } else {
+      isSyncScroll = !isSyncScroll;
+    }
+    if (typeof vienixSettings !== 'undefined') {
+      vienixSettings.syncScroll = isSyncScroll;
+    }
     try {
       localStorage.setItem('vienix_sync_scroll', isSyncScroll);
       localStorage.setItem('yaser_sync_scroll', isSyncScroll);
     } catch (e) {}
+    if (typeof saveSettings === 'function') {
+      saveSettings();
+    }
     const btn = document.getElementById('btn-sync-scroll');
     if (btn) {
       btn.classList.toggle('active', isSyncScroll);
+    }
+    const syncChk = document.getElementById('s-sync-scroll');
+    if (syncChk) {
+      syncChk.checked = isSyncScroll;
     }
     showToast(isSyncScroll ? 'تم تفعيل التمرير المتزامن ✓' : 'تم تعطيل التمرير المتزامن', 'info');
   };
@@ -14404,6 +14505,8 @@ function exportDocument(format) {
     if (accentLabel) accentLabel.textContent = s.accentColor || '#6366f1';
 
     // Editor settings
+    const syncScroll = document.getElementById('s-sync-scroll');
+    if (syncScroll) syncScroll.checked = isSyncScroll !== false;
     const wordWrap = document.getElementById('s-word-wrap');
     if (wordWrap) wordWrap.checked = s.wordWrap !== false;
     const preserveBlankLines = document.getElementById('s-preserve-blank-lines');
@@ -15843,12 +15946,12 @@ function exportDocument(format) {
         const parent = node.parentElement;
         if (!parent) return NodeFilter.FILTER_REJECT;
         const tag = parent.tagName;
-        // تجاهل العناصر التقنية والكود والأزرار والحقول
-        if (['CODE', 'PRE', 'SCRIPT', 'STYLE', 'SVG', 'BUTTON', 'INPUT', 'TEXTAREA'].includes(tag)) return NodeFilter.FILTER_REJECT;
+        // تجاهل العناصر التقنية وكتل الأكواد متعددة الأسطر <pre> والأزرار والحقول (مع إتاحة وسم code المضمن للنطق الصوتي)
+        if (['PRE', 'SCRIPT', 'STYLE', 'SVG', 'BUTTON', 'INPUT', 'TEXTAREA'].includes(tag)) return NodeFilter.FILTER_REJECT;
         // تجاهل الروابط <a> بالكامل — لا نطق إطلاقاً على أي رابط
         if (tag === 'A' || parent.closest('a')) return NodeFilter.FILTER_REJECT;
-        // تجاهل أي نص يقع داخل كتل الأكواد أو المخططات أو عناصر النطق الموجودة مسبقاً
-        if (parent.closest('pre, code, a, .mermaid, .mermaid-wrapper, script, style, .diagram-zoom-controls, .preview-tools, .image-resizer-wrapper, .pronunciation-phrase, .pronunciation-word, .pronunciation-speaker-btn, .inline-translation-box')) {
+        // تجاهل أي نص يقع داخل كتل الأكواد المتعددة <pre> أو المخططات أو عناصر النطق الموجودة مسبقاً
+        if (parent.closest('pre, a, .mermaid, .mermaid-wrapper, script, style, .diagram-zoom-controls, .preview-tools, .image-resizer-wrapper, .pronunciation-phrase, .pronunciation-word, .pronunciation-speaker-btn, .inline-translation-box')) {
           return NodeFilter.FILTER_REJECT;
         }
         return NodeFilter.FILTER_ACCEPT;
