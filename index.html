@@ -31,7 +31,7 @@
     href="https://fonts.googleapis.com/css2?family=Almarai:wght@400;700&family=Cairo:wght@400;600;700&family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&family=Noto+Sans+Arabic:wght@300;400;500;600;700&family=Tajawal:wght@400;500;700;800&family=JetBrains+Mono:wght@400;500;600&family=Fira+Code:wght@400;500&display=swap">
   <link rel="stylesheet" href="https://fonts.googleapis.com/earlyaccess/droidarabicnaskh.css">
   <link rel="stylesheet" href="assets/fonts/tajawal.css">
-  <link rel="stylesheet" href="app/css/style.css?v=obsidian83">
+  <link rel="stylesheet" href="app/css/style.css?v=obsidian84">
   <link rel="stylesheet" href="app/css/classic.css?v=obsidian4">
 </head>
 
@@ -2492,6 +2492,34 @@
         <polyline points="20 6 9 17 4 12"></polyline>
       </svg>
     </button>
+    <button type="button" class="wysiwyg-tool-btn wysiwyg-dir-btn is-disabled" id="wysiwyg-btn-align-rtl"
+      data-command="setDirection" data-value="rtl" disabled
+      title="محاذاة لليمين (RTL) — يتفعّل فقط عند تحديد السطر كاملاً" aria-label="محاذاة لليمين RTL">
+      <span class="wysiwyg-dir-icon">
+        <svg viewBox="0 0 24 12" width="15" height="8" fill="none" stroke="currentColor" stroke-width="2.2"
+          stroke-linecap="round" stroke-linejoin="round">
+          <line x1="11" y1="3" x2="22" y2="3"></line>
+          <line x1="14" y1="9" x2="22" y2="9"></line>
+          <polyline points="6 2 2 6 6 10"></polyline>
+          <line x1="2" y1="6" x2="10" y2="6"></line>
+        </svg>
+        <span class="wysiwyg-dir-label">RTL</span>
+      </span>
+    </button>
+    <button type="button" class="wysiwyg-tool-btn wysiwyg-dir-btn is-disabled" id="wysiwyg-btn-align-ltr"
+      data-command="setDirection" data-value="ltr" disabled
+      title="محاذاة لليسار (LTR) — يتفعّل فقط عند تحديد السطر كاملاً" aria-label="محاذاة لليسار LTR">
+      <span class="wysiwyg-dir-icon">
+        <svg viewBox="0 0 24 12" width="15" height="8" fill="none" stroke="currentColor" stroke-width="2.2"
+          stroke-linecap="round" stroke-linejoin="round">
+          <line x1="2" y1="3" x2="13" y2="3"></line>
+          <line x1="2" y1="9" x2="10" y2="9"></line>
+          <polyline points="18 2 22 6 18 10"></polyline>
+          <line x1="14" y1="6" x2="22" y2="6"></line>
+        </svg>
+        <span class="wysiwyg-dir-label">LTR</span>
+      </span>
+    </button>
   </div>
 
   <!-- لوحة اختيار الألوان المنبثقة للشريط العائم (Color Palette Popover) -->
@@ -3876,7 +3904,7 @@
   <script src="app/js/vienix-idb.js?v=2.2"></script>
 
   <!-- Application Main Script -->
-  <script src="app/js/rtlmd.js?v=obsidian114"></script>
+  <script src="app/js/rtlmd.js?v=obsidian115"></script>
 
   <!-- Storage Health Monitor & Full Workspace Backup Module (Phase 0) -->
   <script src="app/js/storage-backup.js?v=2.3"></script>

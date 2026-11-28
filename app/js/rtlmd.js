@@ -1041,9 +1041,14 @@
 
     if (dirSetting === 'rtl') {
       container.dir = 'rtl';
-      container.querySelectorAll('p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote, table').forEach(el => {
+      container.querySelectorAll('p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote, table, div[data-manual-dir], li[data-manual-dir]').forEach(el => {
         if (!el.closest('pre, code, .mermaid, .mermaid-wrapper')) {
-          el.removeAttribute('dir');
+          const manualDir = el.getAttribute('data-manual-dir');
+          if (manualDir === 'rtl' || manualDir === 'ltr') {
+            el.setAttribute('dir', manualDir);
+          } else {
+            el.removeAttribute('dir');
+          }
         }
       });
       return;
@@ -1051,9 +1056,14 @@
 
     if (dirSetting === 'ltr') {
       container.dir = 'ltr';
-      container.querySelectorAll('p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote, table').forEach(el => {
+      container.querySelectorAll('p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote, table, div[data-manual-dir], li[data-manual-dir]').forEach(el => {
         if (!el.closest('pre, code, .mermaid, .mermaid-wrapper')) {
-          el.removeAttribute('dir');
+          const manualDir = el.getAttribute('data-manual-dir');
+          if (manualDir === 'rtl' || manualDir === 'ltr') {
+            el.setAttribute('dir', manualDir);
+          } else {
+            el.removeAttribute('dir');
+          }
         }
       });
       return;
@@ -1062,11 +1072,16 @@
     // النمط الافتراضي الذكي (Auto):
     container.dir = 'auto';
 
-    const blocks = container.querySelectorAll('p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote, table');
+    const blocks = container.querySelectorAll('p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote, table, div[data-manual-dir], li[data-manual-dir]');
     blocks.forEach(el => {
       if (el.classList.contains('md-blank-line')) return;
       if (el.closest('pre, code, .mermaid, .mermaid-wrapper')) return;
-      el.setAttribute('dir', 'auto');
+      const manualDir = el.getAttribute('data-manual-dir');
+      if (manualDir === 'rtl' || manualDir === 'ltr') {
+        el.setAttribute('dir', manualDir);
+      } else {
+        el.setAttribute('dir', 'auto');
+      }
     });
   }
 
@@ -1871,6 +1886,57 @@ function exportDocument(format) {
     finishInit();
   }
 
+  // حقن اتجاه المحاذاة اليدوي (RTL / LTR) من تعليقات الماركداون المحفوظة
+  function injectManualDirections(html) {
+    if (!html || typeof html !== 'string') return html;
+    return html.replace(
+      /<!--\s*vienix-dir:(rtl|ltr)\s*-->\s*(<(p|h[1-6]|blockquote|ul|ol|table|div)\b([^>]*)>)/gi,
+      (full, dir, openTag, tagName, attrs) => {
+        const d = dir.toLowerCase();
+        const cleanedAttrs = (attrs || '')
+          .replace(/\s+dir\s*=\s*["'][^"']*["']/gi, '')
+          .replace(/\s+data-manual-dir\s*=\s*["'][^"']*["']/gi, '');
+        return `<${tagName}${cleanedAttrs} dir="${d}" data-manual-dir="${d}">`;
+      }
+    );
+  }
+
+  // تطبيق تعليقات الاتجاه اليدوي المضمنة داخل عناصر القوائم <li> وتنظيف عقد التعليق من الـ DOM
+  function applyInlineListDirections(container) {
+    if (!container) return;
+    try {
+      const walker = document.createTreeWalker(container, NodeFilter.SHOW_COMMENT, null);
+      const comments = [];
+      let cur;
+      while ((cur = walker.nextNode())) {
+        const m = (cur.nodeValue || '').trim().match(/^vienix-dir:(rtl|ltr)$/i);
+        if (m) comments.push({ node: cur, dir: m[1].toLowerCase() });
+      }
+      comments.forEach(({ node, dir }) => {
+        const parent = node.parentElement;
+        const li = parent ? parent.closest('li') : null;
+        if (li && container.contains(li)) {
+          li.setAttribute('dir', dir);
+          li.setAttribute('data-manual-dir', dir);
+        } else if (parent && parent !== container && container.contains(parent)) {
+          // إذا كان التعليق داخل كتلة فارغة تسبق كتلة أخرى
+          const onlyThis = parent.textContent.trim() === '' && parent.children.length === 0;
+          if (onlyThis && parent.nextElementSibling) {
+            parent.nextElementSibling.setAttribute('dir', dir);
+            parent.nextElementSibling.setAttribute('data-manual-dir', dir);
+            parent.remove();
+            return;
+          }
+        }
+        // إزالة المسافة الزائدة قبل تعليق القائمة مباشرة إن وجدت
+        if (node.previousSibling && node.previousSibling.nodeType === Node.TEXT_NODE) {
+          node.previousSibling.textContent = node.previousSibling.textContent.replace(/[ \t]+$/, '');
+        }
+        node.remove();
+      });
+    } catch (_) {}
+  }
+
   // Render Markdown with Mermaid & Syntax Highlighting
   function renderMarkdown() {
     // تطهير فوري من أي أسطر أرقام أو مقاسات مسربة من أشرطة الأدوات
@@ -1934,7 +2000,13 @@ function exportDocument(format) {
         `<!-- vienix-tbl:border=${border},rounded=${rounded} -->${tblTag} data-border="${border}" data-rounded="${rounded}"`
     );
 
+    // حقن اتجاه المحاذاة اليدوي (RTL / LTR) من تعليقات الماركداون
+    html = injectManualDirections(html);
+
     previewContent.innerHTML = html;
+
+    // استخراج تعليقات الاتجاه اليدوي لعناصر القوائم وتنظيفها
+    applyInlineListDirections(previewContent);
 
     // تطبيق الاتجاه الذكي على المعاينة (Smart Bidirectional)
     applyDirectionToContainer(previewContent);
@@ -2100,6 +2172,8 @@ function exportDocument(format) {
       `;
       html = html.replace(new RegExp(`<p>\\s*${placeholder}\\s*<\\/p>|${placeholder}`, 'g'), replacement);
     });
+
+    html = injectManualDirections(html);
 
     return html;
   }
@@ -11359,6 +11433,27 @@ function exportDocument(format) {
         return `![${alt}](${attachmentUrl})`;
       }
     });
+
+    // قاعدة الحفاظ على علامات اتجاه المحاذاة اليدوي (RTL / LTR) عند المزامنة للماركداون
+    turndownService.addRule('preserveVienixDirMarkers', {
+      filter: function (node) {
+        return (
+          node.nodeType === 1 &&
+          (node.hasAttribute('data-vienix-dir-marker') || node.hasAttribute('data-vienix-dir-block'))
+        );
+      },
+      replacement: function (content, node) {
+        if (node.hasAttribute('data-vienix-dir-marker')) {
+          const d = node.getAttribute('data-vienix-dir-marker');
+          return d === 'rtl' || d === 'ltr' ? ` <!-- vienix-dir:${d} -->` : '';
+        }
+        if (node.hasAttribute('data-vienix-dir-block')) {
+          const d = node.getAttribute('data-vienix-dir-block');
+          return d === 'rtl' || d === 'ltr' ? `\n\n<!-- vienix-dir:${d} -->\n` : '';
+        }
+        return '';
+      }
+    });
   }
 
   // حماية العناصر غير القابلة للتحرير المباشر داخل المعاينة
@@ -11507,9 +11602,11 @@ function exportDocument(format) {
           parent.removeChild(span);
         });
 
-        // 5. إزالة خصائص dir و style.direction من جميع العناصر لمنع Turndown من إضافة مسافات بادئة زائدة
+        // 5. إزالة خصائص dir و style.direction التلقائية مع الحفاظ على الاتجاه اليدوي (data-manual-dir)
         clone.querySelectorAll('[dir]').forEach(el => {
-          el.removeAttribute('dir');
+          if (!el.hasAttribute('data-manual-dir')) {
+            el.removeAttribute('dir');
+          }
         });
         clone.querySelectorAll('[style]').forEach(el => {
           if (el.style.direction) el.style.removeProperty('direction');
@@ -11521,11 +11618,37 @@ function exportDocument(format) {
           }
         });
 
+        // 5b. حقن علامات الاتجاه اليدوي قبل الكتل أو في نهاية عناصر القوائم لتحويلها إلى <!-- vienix-dir:... -->
+        clone.querySelectorAll('[data-manual-dir]').forEach(el => {
+          const manualDir = (el.getAttribute('data-manual-dir') || '').toLowerCase();
+          el.removeAttribute('data-manual-dir');
+          el.removeAttribute('dir');
+          if (manualDir !== 'rtl' && manualDir !== 'ltr') return;
+          if (el.tagName === 'LI') {
+            const marker = document.createElement('span');
+            marker.setAttribute('data-vienix-dir-marker', manualDir);
+            marker.textContent = `vienix-dir:${manualDir}`;
+            const nestedList = el.querySelector(':scope > ul, :scope > ol');
+            if (nestedList) {
+              el.insertBefore(marker, nestedList);
+            } else {
+              el.appendChild(marker);
+            }
+          } else {
+            const blockMarker = document.createElement('div');
+            blockMarker.setAttribute('data-vienix-dir-block', manualDir);
+            blockMarker.textContent = `vienix-dir:${manualDir}`;
+            if (el.parentNode) {
+              el.parentNode.insertBefore(blockMarker, el);
+            }
+          }
+        });
+
         // 6. تفكيك أي عناصر div عادية أضافها المتصفح أثناء التحرير (عند ضغط Enter)
-        // ولكن الحفاظ على العناصر الخاصة (mermaid, image-resizer, arrow-resizer, etc.)
+        // ولكن الحفاظ على العناصر الخاصة (mermaid, image-resizer, arrow-resizer, dir markers, etc.)
         clone.querySelectorAll('div').forEach(div => {
           // لا تلمس العناصر الخاصة
-          if (div.classList.length > 0 || div.hasAttribute('data-diagram') || div.hasAttribute('data-arrow-id')) return;
+          if (div.classList.length > 0 || div.hasAttribute('data-diagram') || div.hasAttribute('data-arrow-id') || div.hasAttribute('data-vienix-dir-block')) return;
           if (div.closest('.mermaid-wrapper, .mermaid, .image-resizer-wrapper, .arrow-resizer-wrapper')) return;
           // تحويل div العادي إلى p
           const p = document.createElement('p');
@@ -11535,6 +11658,7 @@ function exportDocument(format) {
 
         // تحويل شجرة HTML إلى نصوص ماركداون دقيقة
         let md = turndownService.turndown(clone.innerHTML);
+        md = md.replace(/(<!--\s*vienix-dir:(?:rtl|ltr)\s*-->)[ \t]*\n{2,}/gi, '$1\n');
 
         // تنظيف المسافات البادئة الزائدة التي تُحوَّل لأكواد (4+ مسافات في بداية السطر)
         // مع الحفاظ على المسافات داخل كتل الأكواد الحقيقية (بين ```)
@@ -11609,6 +11733,389 @@ function exportDocument(format) {
     }
   }
 
+  // فحص هل التحديد يشمل كامل محتوى السطر (جملة كاملة أو كلمة واحدة وحدها على السطر)
+  const LINE_IGNORED_UI_SELECTOR = '.pronunciation-speaker-btn, .pronunciation-trans-btn, .resizer-handle, .resizer-corner-rotate-handle, .image-resizer-toolbar, .arrow-resizer-toolbar, .table-resizer-toolbar, .diagram-zoom-controls, .code-copy-btn';
+  const NON_WS_REGEX = /[^\s\u00A0\u200B-\u200D\uFEFF]/;
+
+  function isIgnorableLineUiNode(node) {
+    const el = node && node.nodeType === 1 ? node : node?.parentElement;
+    return !!(el && el.closest(LINE_IGNORED_UI_SELECTOR));
+  }
+
+  function isProtectedLineNode(node) {
+    const el = node && node.nodeType === 1 ? node : node?.parentElement;
+    return !!(el && el.closest('pre, .mermaid, .mermaid-wrapper, .inline-translation-box, .itb-outer-wrapper'));
+  }
+
+  function getEnclosingLineBlock(node) {
+    let cur = node && node.nodeType === 1 ? node : node?.parentElement;
+    while (cur && cur !== previewContent) {
+      if (/^(P|H[1-6]|LI|BLOCKQUOTE|TD|TH|DIV)$/.test(cur.tagName)) {
+        if (!cur.classList.contains('image-resizer-wrapper') &&
+            !cur.classList.contains('arrow-resizer-wrapper') &&
+            !cur.classList.contains('mermaid-wrapper') &&
+            !cur.classList.contains('mermaid') &&
+            !cur.classList.contains('inline-translation-box') &&
+            !cur.classList.contains('itb-outer-wrapper')) {
+          return cur;
+        }
+      }
+      cur = cur.parentElement;
+    }
+    return null;
+  }
+
+  function getFirstLastSelectedPieces(range) {
+    if (!range || range.collapsed || !previewContent) return null;
+    let firstPiece = null;
+    let lastPiece = null;
+
+    function visit(node) {
+      if (!node || !previewContent.contains(node)) return;
+      if (isIgnorableLineUiNode(node) || isProtectedLineNode(node)) return;
+
+      if (node.nodeType === Node.TEXT_NODE) {
+        let intersects = false;
+        try { intersects = range.intersectsNode(node); } catch (_) { intersects = false; }
+        if (!intersects) return;
+
+        const txt = node.textContent || '';
+        const sOff = (node === range.startContainer) ? range.startOffset : 0;
+        const eOff = (node === range.endContainer) ? range.endOffset : txt.length;
+        if (eOff <= sOff) return;
+
+        const slice = txt.slice(sOff, eOff);
+        const firstMatch = slice.match(NON_WS_REGEX);
+        if (!firstMatch) return;
+
+        let lastIdx = -1;
+        for (let i = slice.length - 1; i >= 0; i--) {
+          if (NON_WS_REGEX.test(slice[i])) {
+            lastIdx = i;
+            break;
+          }
+        }
+        if (lastIdx === -1) return;
+
+        const piece = {
+          type: 'text',
+          node: node,
+          startOff: sOff + firstMatch.index,
+          endOff: sOff + lastIdx + 1
+        };
+        if (!firstPiece) firstPiece = piece;
+        lastPiece = piece;
+        return;
+      }
+
+      if (node.nodeType === Node.ELEMENT_NODE) {
+        if (node.tagName === 'IMG' || node.classList.contains('vienix-arrow')) {
+          try {
+            if (range.intersectsNode(node)) {
+              const piece = { type: 'el', node: node };
+              if (!firstPiece) firstPiece = piece;
+              lastPiece = piece;
+            }
+          } catch (_) {}
+          return;
+        }
+        const children = node.childNodes;
+        for (let i = 0; i < children.length; i++) {
+          visit(children[i]);
+        }
+      }
+    }
+
+    let root = range.commonAncestorContainer;
+    if (root && root.nodeType !== Node.ELEMENT_NODE) root = root.parentElement;
+    if (!root || !previewContent.contains(root)) return null;
+    visit(root);
+    return firstPiece && lastPiece ? { firstPiece, lastPiece } : null;
+  }
+
+  function inspectBeforeSelectionInBlock(block, firstPiece) {
+    let sawContentOnLine = false;
+    let lineStartBr = null;
+    let reached = false;
+
+    function walk(node) {
+      if (reached || !node) return;
+      if (isIgnorableLineUiNode(node)) return;
+      if (node !== block && block.tagName === 'LI' && (node.tagName === 'UL' || node.tagName === 'OL')) return;
+
+      if (firstPiece.type === 'el' && node === firstPiece.node) {
+        reached = true;
+        return;
+      }
+
+      if (node.nodeType === Node.TEXT_NODE) {
+        const txt = node.textContent || '';
+        if (firstPiece.type === 'text' && node === firstPiece.node) {
+          if (NON_WS_REGEX.test(txt.slice(0, firstPiece.startOff))) {
+            sawContentOnLine = true;
+          }
+          reached = true;
+          return;
+        }
+        if (NON_WS_REGEX.test(txt)) {
+          sawContentOnLine = true;
+        }
+        return;
+      }
+
+      if (node.nodeType === Node.ELEMENT_NODE) {
+        if (node.tagName === 'BR') {
+          sawContentOnLine = false;
+          lineStartBr = node;
+          return;
+        }
+        if (node.tagName === 'IMG' || node.classList.contains('vienix-arrow')) {
+          sawContentOnLine = true;
+          return;
+        }
+        const children = node.childNodes;
+        for (let i = 0; i < children.length; i++) {
+          walk(children[i]);
+          if (reached) return;
+        }
+      }
+    }
+
+    walk(block);
+    return { hasBefore: sawContentOnLine, lineStartBr };
+  }
+
+  function inspectAfterSelectionInBlock(block, lastPiece) {
+    let passed = false;
+    let sawContentAfter = false;
+    let lineEndBr = null;
+    let done = false;
+
+    function walk(node) {
+      if (done || !node) return;
+      if (isIgnorableLineUiNode(node)) return;
+      if (node !== block && block.tagName === 'LI' && (node.tagName === 'UL' || node.tagName === 'OL')) {
+        if (passed) { done = true; }
+        return;
+      }
+
+      if (lastPiece.type === 'el' && node === lastPiece.node) {
+        passed = true;
+        return;
+      }
+
+      if (node.nodeType === Node.TEXT_NODE) {
+        const txt = node.textContent || '';
+        if (lastPiece.type === 'text' && node === lastPiece.node) {
+          passed = true;
+          if (NON_WS_REGEX.test(txt.slice(lastPiece.endOff))) {
+            sawContentAfter = true;
+            done = true;
+          }
+          return;
+        }
+        if (passed && NON_WS_REGEX.test(txt)) {
+          sawContentAfter = true;
+          done = true;
+        }
+        return;
+      }
+
+      if (node.nodeType === Node.ELEMENT_NODE) {
+        if (node.tagName === 'BR') {
+          if (passed) {
+            lineEndBr = node;
+            done = true;
+          }
+          return;
+        }
+        if (node.tagName === 'IMG' || node.classList.contains('vienix-arrow')) {
+          if (passed) {
+            sawContentAfter = true;
+            done = true;
+          }
+          return;
+        }
+        const children = node.childNodes;
+        for (let i = 0; i < children.length; i++) {
+          walk(children[i]);
+          if (done) return;
+        }
+      }
+    }
+
+    walk(block);
+    return { hasAfter: sawContentAfter, lineEndBr };
+  }
+
+  function collectCoveredLineBlocks(firstBlock, lastBlock) {
+    if (firstBlock === lastBlock) return [firstBlock];
+    const all = Array.from(previewContent.querySelectorAll('p, h1, h2, h3, h4, h5, h6, li, blockquote'));
+    const startIdx = all.indexOf(firstBlock);
+    const endIdx = all.indexOf(lastBlock);
+    if (startIdx === -1 || endIdx === -1 || endIdx < startIdx) return [firstBlock];
+
+    const selected = [];
+    for (let i = startIdx; i <= endIdx; i++) {
+      const b = all[i];
+      if (b.classList.contains('md-blank-line')) continue;
+      if (b.closest('pre, .mermaid, .mermaid-wrapper')) continue;
+      // إذا كان العنصر الأب ضمن القائمة نفسها لا تكرره
+      if (selected.some(parent => parent.contains(b))) continue;
+      if (b.contains(firstBlock) || b.contains(lastBlock)) continue;
+      selected.push(b);
+    }
+    return selected.length > 0 ? selected : [firstBlock];
+  }
+
+  function evaluateFullLineSelection(range) {
+    if (!isWysiwygActive || !previewContent || !range || range.collapsed) {
+      return { valid: false, blocks: [] };
+    }
+    if (isProtectedLineNode(range.startContainer) || isProtectedLineNode(range.endContainer)) {
+      return { valid: false, blocks: [] };
+    }
+
+    const pieces = getFirstLastSelectedPieces(range);
+    if (!pieces) return { valid: false, blocks: [] };
+
+    const firstBlock = getEnclosingLineBlock(pieces.firstPiece.node);
+    const lastBlock = getEnclosingLineBlock(pieces.lastPiece.node);
+    if (!firstBlock || !lastBlock) return { valid: false, blocks: [] };
+
+    // حماية خلايا الجداول من الاختيار المتقاطع بين الخلايا
+    if ((firstBlock.tagName === 'TD' || firstBlock.tagName === 'TH' || lastBlock.tagName === 'TD' || lastBlock.tagName === 'TH') && firstBlock !== lastBlock) {
+      return { valid: false, blocks: [] };
+    }
+
+    const beforeRes = inspectBeforeSelectionInBlock(firstBlock, pieces.firstPiece);
+    if (beforeRes.hasBefore) return { valid: false, blocks: [] };
+
+    const afterRes = inspectAfterSelectionInBlock(lastBlock, pieces.lastPiece);
+    if (afterRes.hasAfter) return { valid: false, blocks: [] };
+
+    // إذا كان التحديد سطراً واحداً مفصولاً بـ <br> داخل كتلة متعددة الأسطر
+    if (firstBlock === lastBlock && (beforeRes.lineStartBr || afterRes.lineEndBr)) {
+      return {
+        valid: true,
+        blocks: [firstBlock],
+        lineStartBr: beforeRes.lineStartBr,
+        lineEndBr: afterRes.lineEndBr
+      };
+    }
+
+    // في حال اختيار متعدد الأسطر، يشترط ألا يبدأ أو ينتهي في منتصف كتلة بها <br>
+    if (firstBlock !== lastBlock && (beforeRes.lineStartBr || afterRes.lineEndBr)) {
+      return { valid: false, blocks: [] };
+    }
+
+    return {
+      valid: true,
+      blocks: collectCoveredLineBlocks(firstBlock, lastBlock),
+      lineStartBr: null,
+      lineEndBr: null
+    };
+  }
+
+  function hasMeaningfulDomContent(container) {
+    if (!container) return false;
+    if (container.querySelector && container.querySelector('img, .vienix-arrow')) return true;
+    return NON_WS_REGEX.test(container.textContent || '');
+  }
+
+  function applyDirectionToSelection(dir) {
+    if (!isWysiwygActive || (dir !== 'rtl' && dir !== 'ltr')) return false;
+    const sel = window.getSelection();
+    if (!sel || !sel.rangeCount) return false;
+    const range = sel.getRangeAt(0);
+    const evalRes = evaluateFullLineSelection(range);
+    if (!evalRes.valid || !evalRes.blocks.length) return false;
+
+    const targetAlign = dir === 'rtl' ? 'right' : 'left';
+    const alignedEls = [];
+
+    if (evalRes.blocks.length === 1 && (evalRes.lineStartBr || evalRes.lineEndBr)) {
+      const block = evalRes.blocks[0];
+      const { lineStartBr, lineEndBr } = evalRes;
+
+      if (block.tagName === 'LI' || block.tagName === 'TD' || block.tagName === 'TH' || block.tagName === 'BLOCKQUOTE') {
+        // داخل LI أو خلية جدول: نغلف السطر نفسه في div مستقل بالاتجاه المحدد
+        const segRange = document.createRange();
+        if (lineStartBr) segRange.setStartAfter(lineStartBr);
+        else segRange.setStart(block, 0);
+        if (lineEndBr) segRange.setEndBefore(lineEndBr);
+        else segRange.setEnd(block, block.childNodes.length);
+
+        const frag = segRange.extractContents();
+        const wrapper = document.createElement('div');
+        wrapper.setAttribute('dir', dir);
+        wrapper.setAttribute('data-manual-dir', dir);
+        wrapper.style.direction = dir;
+        wrapper.style.textAlign = targetAlign;
+        wrapper.appendChild(frag);
+        segRange.insertNode(wrapper);
+        if (lineStartBr && lineStartBr.parentNode) lineStartBr.remove();
+        if (lineEndBr && lineEndBr.parentNode) lineEndBr.remove();
+        alignedEls.push(wrapper);
+      } else {
+        // فقرة متعددة الأسطر بوسوم <br>: نقسّمها نظيفاً إلى فقرات مستقلة حتى لا يتأثر ما قبلها أو ما بعدها
+        if (lineEndBr && lineEndBr.parentNode) {
+          const afterRange = document.createRange();
+          afterRange.setStartAfter(lineEndBr);
+          afterRange.setEnd(block, block.childNodes.length);
+          const afterFrag = afterRange.extractContents();
+          if (lineEndBr.parentNode) lineEndBr.remove();
+          if (hasMeaningfulDomContent(afterFrag)) {
+            const afterP = document.createElement(block.tagName === 'DIV' ? 'div' : 'p');
+            afterP.appendChild(afterFrag);
+            if (block.parentNode) block.parentNode.insertBefore(afterP, block.nextSibling);
+          }
+        }
+        if (lineStartBr && lineStartBr.parentNode) {
+          const beforeRange = document.createRange();
+          beforeRange.setStart(block, 0);
+          beforeRange.setEndBefore(lineStartBr);
+          const beforeFrag = beforeRange.extractContents();
+          if (lineStartBr.parentNode) lineStartBr.remove();
+          if (hasMeaningfulDomContent(beforeFrag)) {
+            const beforeP = document.createElement(block.tagName === 'DIV' ? 'div' : 'p');
+            beforeP.appendChild(beforeFrag);
+            if (block.parentNode) block.parentNode.insertBefore(beforeP, block);
+          }
+        }
+        block.setAttribute('dir', dir);
+        block.setAttribute('data-manual-dir', dir);
+        block.style.direction = dir;
+        block.style.textAlign = targetAlign;
+        alignedEls.push(block);
+      }
+    } else {
+      evalRes.blocks.forEach(el => {
+        el.setAttribute('dir', dir);
+        el.setAttribute('data-manual-dir', dir);
+        el.style.direction = dir;
+        el.style.textAlign = targetAlign;
+        alignedEls.push(el);
+      });
+    }
+
+    if (alignedEls.length > 0) {
+      try {
+        const newRange = document.createRange();
+        newRange.setStart(alignedEls[0], 0);
+        const lastEl = alignedEls[alignedEls.length - 1];
+        newRange.setEnd(lastEl, lastEl.childNodes.length);
+        sel.removeAllRanges();
+        sel.addRange(newRange);
+        savedWysiwygSelectionRange = newRange.cloneRange();
+      } catch (_) {}
+    }
+
+    syncPreviewToMarkdown(true);
+    updateToolbarButtonStates();
+    return true;
+  }
+
   // فحص وتحديث حالة أزرار شريط التنسيق العائم
   function updateToolbarButtonStates() {
     const toolbar = document.getElementById('wysiwyg-floating-toolbar');
@@ -11626,6 +12133,30 @@ function exportDocument(format) {
         } catch (_) {}
       }
     });
+
+    const rtlBtn = document.getElementById('wysiwyg-btn-align-rtl');
+    const ltrBtn = document.getElementById('wysiwyg-btn-align-ltr');
+    if (rtlBtn && ltrBtn) {
+      const sel = window.getSelection();
+      const range = (sel && !sel.isCollapsed && sel.rangeCount > 0) ? sel.getRangeAt(0) : null;
+      const evalRes = evaluateFullLineSelection(range);
+
+      rtlBtn.disabled = !evalRes.valid;
+      ltrBtn.disabled = !evalRes.valid;
+      rtlBtn.classList.toggle('is-disabled', !evalRes.valid);
+      ltrBtn.classList.toggle('is-disabled', !evalRes.valid);
+
+      if (evalRes.valid && evalRes.blocks.length > 0) {
+        const activeManualDirs = evalRes.blocks.map(b => (b.getAttribute('data-manual-dir') || '').toLowerCase());
+        const allRtl = activeManualDirs.every(d => d === 'rtl');
+        const allLtr = activeManualDirs.every(d => d === 'ltr');
+        rtlBtn.classList.toggle('active', allRtl);
+        ltrBtn.classList.toggle('active', allLtr);
+      } else {
+        rtlBtn.classList.remove('active');
+        ltrBtn.classList.remove('active');
+      }
+    }
   }
 
   // تهيئة شريط التنسيق العائم (Floating Formatting Bar - المرحلة 3)
@@ -11703,6 +12234,35 @@ function exportDocument(format) {
     });
 
     // ربط أوامر التنسيق بأزرار الشريط
+    toolbar.querySelectorAll('.wysiwyg-tool-btn').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        if (!isWysiwygActive || btn.disabled) return;
+
+        const cmd = btn.getAttribute('data-command');
+        const val = btn.getAttribute('data-value') || null;
+
+        if (cmd === 'setDirection') {
+          applyDirectionToSelection(val);
+          return;
+        } else if (cmd === 'createLink') {
+          openWysiwygLinkModal();
+          return;
+        } else if (cmd === 'removeFormat') {
+          // مسح التنسيق الشامل الاحترافي
+          const sel = window.getSelection();
+          if (sel && sel.rangeCount) {
+            document.execCommand('removeFormat', false, null);
+            document.execCommand('unlink', false, null);
+            document.execCommand('formatBlock', false, 'P');
+            const range = sel.getRangeAt(0);
+            let container = range.commonAncestorContainer;
+            if (container) {
+              const codeParent = (container.nodeType === Node.ELEMENT_NODE ? container : container.parentElement)?.closest('code');
+              if (codeParent && previewContent.contains(codeParent)) {
+                const textNode = document.createTextNode(codeParent.textContent);
+                codeParent.parentNode.replaceChild(textNode, codeParent);
+              }
               const markParent = (container.nodeType === Node.ELEMENT_NODE ? container : container.parentElement)?.closest('mark');
               if (markParent && previewContent.contains(markParent)) {
                 const textNode = document.createTextNode(markParent.textContent);

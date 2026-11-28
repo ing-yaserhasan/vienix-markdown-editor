@@ -5978,6 +5978,68 @@ body.hide-pron-phrase-icons .pronunciation-trans-btn {
   height: 14px;
 }
 
+/* أزرار محاذاة السطر RTL / LTR في الشريط العائم */
+.wysiwyg-dir-btn {
+  width: auto !important;
+  min-width: 31px;
+  padding: 0 5px !important;
+  color: #e2e8f0;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.wysiwyg-dir-btn .wysiwyg-dir-icon {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  line-height: 1;
+}
+
+.wysiwyg-dir-btn .wysiwyg-dir-icon svg {
+  width: 15px;
+  height: 8px;
+}
+
+.wysiwyg-dir-btn .wysiwyg-dir-label {
+  font-size: 7.5px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  line-height: 1;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+.wysiwyg-dir-btn:not(:disabled):hover {
+  background: rgba(16, 185, 129, 0.28);
+  border-color: rgba(52, 211, 153, 0.55);
+  color: #ffffff;
+}
+
+.wysiwyg-dir-btn.active:not(:disabled) {
+  background: #2563eb;
+  border-color: #60a5fa;
+  color: #ffffff;
+}
+
+.wysiwyg-dir-btn:disabled,
+.wysiwyg-dir-btn.is-disabled {
+  opacity: 0.28 !important;
+  cursor: not-allowed !important;
+  background: transparent !important;
+  border-color: transparent !important;
+  color: #94a3b8 !important;
+  filter: grayscale(0.8);
+  transform: none !important;
+}
+
+.wysiwyg-dir-btn:disabled:hover,
+.wysiwyg-dir-btn.is-disabled:hover {
+  background: transparent !important;
+  color: #94a3b8 !important;
+  transform: none !important;
+}
+
 /* أزرار الحافظة (نسخ، قص، لصق، حذف) */
 .wysiwyg-clipboard-btn {
   color: #94a3b8;
@@ -10964,6 +11026,12 @@ body.wysiwyg-active .arrow-resizer-wrapper.active .resizer-corner-rotate-handle 
     flex-shrink: 0 !important;
   }
 
+  .wysiwyg-floating-toolbar .wysiwyg-dir-btn {
+    width: auto !important;
+    min-width: 31px !important;
+    padding: 0 4px !important;
+  }
+
   .wysiwyg-floating-toolbar .wysiwyg-toolbar-divider {
     height: 16px !important;
     margin: 0 1px !important;
@@ -10993,6 +11061,12 @@ body.wysiwyg-active .arrow-resizer-wrapper.active .resizer-corner-rotate-handle 
   .wysiwyg-floating-toolbar .wysiwyg-tool-btn {
     width: 26px !important;
     height: 26px !important;
+  }
+
+  .wysiwyg-floating-toolbar .wysiwyg-dir-btn {
+    width: auto !important;
+    min-width: 28px !important;
+    padding: 0 3px !important;
   }
 }
 
@@ -12166,6 +12240,33 @@ body:not(.comfort-reading-mode):not([data-theme="dark"]) #classic-markdown-input
 .markdown-body[dir="rtl"] h6 {
   text-align: right;
   direction: rtl;
+}
+
+/* احترام اتجاه المحاذاة اليدوي المحدد من الشريط العائم وتجاوز unicode-bidi: plaintext */
+.markdown-body [data-manual-dir="ltr"],
+.markdown-body blockquote[data-manual-dir="ltr"] p {
+  direction: ltr !important;
+  text-align: left !important;
+  unicode-bidi: isolate !important;
+}
+
+.markdown-body [data-manual-dir="rtl"],
+.markdown-body blockquote[data-manual-dir="rtl"] p {
+  direction: rtl !important;
+  text-align: right !important;
+  unicode-bidi: isolate !important;
+}
+
+.markdown-body li[data-manual-dir="ltr"] {
+  direction: ltr !important;
+  text-align: left !important;
+  unicode-bidi: isolate !important;
+}
+
+.markdown-body li[data-manual-dir="rtl"] {
+  direction: rtl !important;
+  text-align: right !important;
+  unicode-bidi: isolate !important;
 }
 
 .comfort-reading-mode .markdown-body li {
