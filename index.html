@@ -31,7 +31,7 @@
     href="https://fonts.googleapis.com/css2?family=Almarai:wght@400;700&family=Cairo:wght@400;600;700&family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&family=Noto+Sans+Arabic:wght@300;400;500;600;700&family=Tajawal:wght@400;500;700;800&family=JetBrains+Mono:wght@400;500;600&family=Fira+Code:wght@400;500&display=swap">
   <link rel="stylesheet" href="https://fonts.googleapis.com/earlyaccess/droidarabicnaskh.css">
   <link rel="stylesheet" href="assets/fonts/tajawal.css">
-  <link rel="stylesheet" href="app/css/style.css?v=obsidian81">
+  <link rel="stylesheet" href="app/css/style.css?v=obsidian82">
   <link rel="stylesheet" href="app/css/classic.css?v=obsidian4">
 </head>
 
@@ -2785,6 +2785,31 @@
               </div>
             </div>
 
+            <!-- خيار نمط العرض الواضح (EdgeEver Reading Style - قسم العرض فقط) -->
+            <div class="settings-group settings-edgeever-mode-card">
+              <div class="settings-toggle-row">
+                <div class="settings-toggle-info">
+                  <span class="settings-label" style="margin: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 6px;">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"
+                      style="color: #16a06e;">
+                      <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                      <circle cx="12" cy="12" r="3"></circle>
+                    </svg>
+                    نمط العرض الواضح (EdgeEver Style)
+                    <span class="settings-tab-badge" style="background: rgba(22, 160, 110, 0.14); color: #11694a;">قسم العرض فقط</span>
+                  </span>
+                  <span class="settings-toggle-desc">
+                    يجعل قسم العرض والمعاينة فقط مطابقاً لوضوح موقع EdgeEver (خلفية #f8fafb، خط نظامي واضح بحجم 18px ووزن 400 وتباين #212121) دون المساس بقسم المحرر أبداً، ومع استثناء كامل لجميع المخططات وبلوكات الأكواد.
+                  </span>
+                </div>
+                <label class="settings-toggle" style="flex-shrink: 0;">
+                  <input type="checkbox" id="s-edgeever-preview-mode"
+                    onchange="applySetting('edgeeverPreviewMode', this.checked)">
+                  <span class="settings-toggle-slider"></span>
+                </label>
+              </div>
+            </div>
+
             <!-- خيارات المعاينة السريعة في مستكشف الملفات -->
             <div class="settings-group">
               <label class="settings-label" style="display: flex; align-items: center; gap: 6px;">
@@ -3819,7 +3844,7 @@
   <script src="app/js/vienix-idb.js?v=2.2"></script>
 
   <!-- Application Main Script -->
-  <script src="app/js/rtlmd.js?v=obsidian112"></script>
+  <script src="app/js/rtlmd.js?v=obsidian113"></script>
 
   <!-- Storage Health Monitor & Full Workspace Backup Module (Phase 0) -->
   <script src="app/js/storage-backup.js?v=2.3"></script>

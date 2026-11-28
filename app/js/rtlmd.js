@@ -43,6 +43,7 @@
     theme: 'dark',
     comfortReadingMode: true, // وضع القراءة المريح فائق الأناقة (مفعّل افتراضياً)
     comfortReadingColor: '#F8F9FA', // لون خلفية وضع القراءة المريح الافتراضي (#F8F8F7 / #FCFCFC / #F8F9FA / #FAF6EE)
+    edgeeverPreviewMode: false, // نمط العرض الواضح (EdgeEver Style) لقسم العرض فقط مع استثناء المخططات والأكواد
     previewFont: 'system',
     previewFontSize: '16',
     editorFontSize: '15',
@@ -210,6 +211,10 @@
         setComfortReadingColor(value);
         break;
 
+      case 'edgeeverPreviewMode':
+        applyEdgeeverPreviewMode(!!value);
+        break;
+
       case 'previewFont':
         applyPreviewFont(value);
         break;
@@ -280,6 +285,13 @@
     const selectedColor = color || vienixSettings.comfortReadingColor || '#F8F9FA';
     applyComfortReadingColor(selectedColor);
     updateComfortColorButtonsUI(selectedColor);
+  };
+
+  window.applyEdgeeverPreviewMode = function (enabled) {
+    const isEnabled = enabled === true;
+    document.body.classList.toggle('edgeever-preview-mode', isEnabled);
+    const chk = document.getElementById('s-edgeever-preview-mode');
+    if (chk) chk.checked = isEnabled;
   };
 
   window.applyComfortReadingColor = function (color) {
@@ -393,6 +405,9 @@
       if (typeof window.applyComfortReadingMode === 'function') {
         window.applyComfortReadingMode(vienixSettings.comfortReadingMode !== false, vienixSettings.comfortReadingColor);
       }
+      if (typeof window.applyEdgeeverPreviewMode === 'function') {
+        window.applyEdgeeverPreviewMode(vienixSettings.edgeeverPreviewMode === true);
+      }
       if (typeof window.applyPreviewFont === 'function') {
         window.applyPreviewFont(vienixSettings.previewFont || 'system');
       }
@@ -400,6 +415,9 @@
   } else {
     if (typeof window.applyComfortReadingMode === 'function') {
       window.applyComfortReadingMode(vienixSettings.comfortReadingMode !== false, vienixSettings.comfortReadingColor);
+    }
+    if (typeof window.applyEdgeeverPreviewMode === 'function') {
+      window.applyEdgeeverPreviewMode(vienixSettings.edgeeverPreviewMode === true);
     }
     if (typeof window.applyPreviewFont === 'function') {
       window.applyPreviewFont(vienixSettings.previewFont || 'system');
@@ -434,6 +452,9 @@
     }
     if (typeof applyComfortReadingMode === 'function') {
       applyComfortReadingMode(vienixSettings.comfortReadingMode !== false, vienixSettings.comfortReadingColor);
+    }
+    if (typeof applyEdgeeverPreviewMode === 'function') {
+      applyEdgeeverPreviewMode(vienixSettings.edgeeverPreviewMode === true);
     }
     if (typeof applyPreviewFont === 'function') {
       applyPreviewFont(vienixSettings.previewFont || 'system');
@@ -14480,6 +14501,10 @@ function exportDocument(format) {
     if (typeof updateComfortColorButtonsUI === 'function') {
       updateComfortColorButtonsUI(s.comfortReadingColor || '#F8F9FA');
     }
+
+    // EdgeEver Preview Mode
+    const edgeeverChk = document.getElementById('s-edgeever-preview-mode');
+    if (edgeeverChk) edgeeverChk.checked = s.edgeeverPreviewMode === true;
 
     // Quick Preview settings
     const qpEnabled = document.getElementById('s-quick-preview-enabled');

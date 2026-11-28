@@ -12657,3 +12657,298 @@ body:not(.wysiwyg-active) .image-resizer-wrapper.is-emoji-wrapper img,
 .vienix-quick-preview-body::-webkit-scrollbar-track { background: transparent; }
 .vienix-quick-preview-body::-webkit-scrollbar-thumb { background: rgba(0, 0, 0, 0.12); border-radius: 4px; }
 [data-theme="dark"] .vienix-quick-preview-body::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.12); }
+
+/* =========================================================================
+   نمط العرض الواضح (EdgeEver Reading Style) — قسم العرض فقط
+   يطبق خصائص القراءة من https://demo.edgeever.org/ على قسم المعاينة حصراً
+   دون المساس بقسم المحرر، ومع استثناء كامل لجميع المخططات وبلوكات الأكواد.
+   ========================================================================= */
+
+.settings-edgeever-mode-card {
+  background: rgba(22, 160, 110, 0.05);
+  border: 1px solid rgba(22, 160, 110, 0.22);
+  border-radius: var(--radius-md);
+  padding: 13px 15px;
+  margin-bottom: 14px;
+  transition: all 0.2s ease;
+}
+
+[data-theme="dark"] .settings-edgeever-mode-card {
+  background: rgba(22, 160, 110, 0.1);
+  border-color: rgba(22, 160, 110, 0.32);
+}
+
+.settings-edgeever-mode-card .settings-toggle-desc {
+  line-height: 1.5;
+  margin-top: 4px;
+}
+
+@media screen {
+  /* 1. خلفية قسم العرض فقط (دون لمس #panel-editor أو #markdown-input) */
+  :root:not([data-theme="dark"]) body.edgeever-preview-mode #panel-preview,
+  :root:not([data-theme="dark"]) body.edgeever-preview-mode #preview-output,
+  :root:not([data-theme="dark"]) body.edgeever-preview-mode .preview-container {
+    background-color: #f8fafb !important;
+  }
+
+  :root:not([data-theme="dark"]) body.edgeever-preview-mode #preview-output {
+    color: #212121 !important;
+  }
+
+  [data-theme="dark"] body.edgeever-preview-mode #panel-preview,
+  [data-theme="dark"] body.edgeever-preview-mode #preview-output,
+  [data-theme="dark"] body.edgeever-preview-mode .preview-container {
+    background-color: #222325 !important;
+  }
+
+  [data-theme="dark"] body.edgeever-preview-mode #preview-output {
+    color: #dedede !important;
+  }
+
+  /* 2. الخط الأساسي، المقاس، الوزن، اللون وخصائص العرض على نص المعاينة */
+  body.edgeever-preview-mode #preview-output .markdown-body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, ui-sans-serif, system-ui, sans-serif !important;
+    font-size: 18px !important;
+    font-weight: 400 !important;
+    font-style: normal;
+    font-variant: none;
+    font-kerning: auto;
+    font-optical-sizing: auto;
+    font-stretch: 100%;
+    font-variation-settings: normal;
+    font-feature-settings: "liga" 0;
+    text-transform: none;
+    text-indent: 0px;
+    line-height: 1.65 !important;
+    letter-spacing: normal;
+  }
+
+  :root:not([data-theme="dark"]) body.edgeever-preview-mode #preview-output .markdown-body {
+    color: #212121 !important;
+  }
+
+  [data-theme="dark"] body.edgeever-preview-mode #preview-output .markdown-body {
+    color: #dedede !important;
+  }
+
+  /* الفقرات والقوائم والاقتباسات والنصوص النثرية (مع استثناء المخططات والأكواد وبطاقات الترجمة) */
+  body.edgeever-preview-mode #preview-output .markdown-body :is(p:not(.md-blank-line), li, blockquote, dt, dd, figcaption):not(.mermaid):not(.mermaid *):not(.mermaid-wrapper):not(.mermaid-wrapper *):not(pre):not(pre *):not(code):not(code *):not(.itb-outer-wrapper):not(.itb-outer-wrapper *):not(.inline-translation-box):not(.inline-translation-box *) {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, ui-sans-serif, system-ui, sans-serif !important;
+    font-size: 18px !important;
+    font-weight: 400 !important;
+    font-style: normal;
+    font-variant: none;
+    font-kerning: auto;
+    font-optical-sizing: auto;
+    font-stretch: 100%;
+    font-variation-settings: normal;
+    font-feature-settings: "liga" 0;
+    text-transform: none;
+    text-decoration: none;
+    text-indent: 0px;
+    line-height: 1.65 !important;
+    letter-spacing: normal;
+  }
+
+  :root:not([data-theme="dark"]) body.edgeever-preview-mode #preview-output .markdown-body :is(p:not(.md-blank-line), li, blockquote, dt, dd, figcaption):not(.mermaid):not(.mermaid *):not(.mermaid-wrapper):not(.mermaid-wrapper *):not(pre):not(pre *):not(code):not(code *):not(.itb-outer-wrapper):not(.itb-outer-wrapper *):not(.inline-translation-box):not(.inline-translation-box *) {
+    color: #212121 !important;
+  }
+
+  [data-theme="dark"] body.edgeever-preview-mode #preview-output .markdown-body :is(p:not(.md-blank-line), li, blockquote, dt, dd, figcaption):not(.mermaid):not(.mermaid *):not(.mermaid-wrapper):not(.mermaid-wrapper *):not(pre):not(pre *):not(code):not(code *):not(.itb-outer-wrapper):not(.itb-outer-wrapper *):not(.inline-translation-box):not(.inline-translation-box *) {
+    color: #dedede !important;
+  }
+
+  body.edgeever-preview-mode #preview-output .markdown-body p:not(.md-blank-line):not(.mermaid *):not(.mermaid-wrapper *):not(pre *):not(.itb-outer-wrapper *) {
+    margin-bottom: 0.9em !important;
+  }
+
+  body.edgeever-preview-mode #preview-output .markdown-body li:not(.mermaid *):not(.mermaid-wrapper *):not(pre *) {
+    margin-bottom: 0.35em !important;
+  }
+
+  /* العناصر المضمنة داخل النصوص (منع قاعدة * من إرجاع خط Tajawal على span و strong و em وعبارات النطق) */
+  body.edgeever-preview-mode #preview-output .markdown-body :is(a, strong, b, em, i, u, s, del, ins, mark, small, sub, sup, span, li > span):not(.mermaid):not(.mermaid *):not(.mermaid-wrapper):not(.mermaid-wrapper *):not(pre):not(pre *):not(code):not(code *):not(kbd):not(samp):not(.vienix-arrow):not(.arrow-anchor):not(.arrow-resizer-wrapper):not(.arrow-resizer-wrapper *):not(.image-resizer-toolbar):not(.image-resizer-toolbar *):not(.resizer-size-badge):not(.itb-outer-wrapper):not(.itb-outer-wrapper *):not(.inline-translation-box):not(.inline-translation-box *):not(.pronunciation-speaker-btn):not(.pronunciation-speaker-btn *):not(.pronunciation-trans-btn):not(.pronunciation-trans-btn *):not(.diagram-zoom-controls):not(.diagram-zoom-controls *):not(.code-copy-btn):not(.code-copy-btn *) {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, ui-sans-serif, system-ui, sans-serif !important;
+    font-variant: none;
+    font-kerning: auto;
+    font-optical-sizing: auto;
+    font-stretch: 100%;
+    font-variation-settings: normal;
+    font-feature-settings: "liga" 0;
+  }
+
+  body.edgeever-preview-mode #preview-output .markdown-body :is(strong, b):not(.mermaid *):not(.mermaid-wrapper *):not(pre *):not(code):not(code *):not(.itb-outer-wrapper *) {
+    font-weight: 600 !important;
+  }
+
+  :root:not([data-theme="dark"]) body.edgeever-preview-mode #preview-output .markdown-body :is(strong, b):not(.mermaid *):not(.mermaid-wrapper *):not(pre *):not(code):not(code *):not(.itb-outer-wrapper *) {
+    color: #212121 !important;
+  }
+
+  [data-theme="dark"] body.edgeever-preview-mode #preview-output .markdown-body :is(strong, b):not(.mermaid *):not(.mermaid-wrapper *):not(pre *):not(code):not(code *):not(.itb-outer-wrapper *) {
+    color: #ffffff !important;
+  }
+
+  body.edgeever-preview-mode #preview-output .markdown-body :is(em, i):not(.mermaid *):not(.mermaid-wrapper *):not(pre *):not(code *):not(.itb-outer-wrapper *) {
+    font-style: italic !important;
+  }
+
+  /* العناوين والجداول والاقتباسات */
+  body.edgeever-preview-mode #preview-output .markdown-body :is(h1, h2, h3, h4, h5, h6):not(.mermaid *):not(.mermaid-wrapper *):not(pre *):not(.itb-outer-wrapper *) {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, ui-sans-serif, system-ui, sans-serif !important;
+    font-weight: 600 !important;
+    font-variant: none;
+    font-feature-settings: "liga" 0;
+    line-height: 1.4 !important;
+    letter-spacing: normal;
+  }
+
+  :root:not([data-theme="dark"]) body.edgeever-preview-mode #preview-output .markdown-body :is(h1, h2, h3, h4, h5, h6):not(.mermaid *):not(.mermaid-wrapper *):not(pre *):not(.itb-outer-wrapper *) {
+    color: #212121 !important;
+  }
+
+  [data-theme="dark"] body.edgeever-preview-mode #preview-output .markdown-body :is(h1, h2, h3, h4, h5, h6):not(.mermaid *):not(.mermaid-wrapper *):not(pre *):not(.itb-outer-wrapper *) {
+    color: #f8fafc !important;
+  }
+
+  body.edgeever-preview-mode #preview-output .markdown-body :is(table, th, td):not(.mermaid *):not(.mermaid-wrapper *) {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, ui-sans-serif, system-ui, sans-serif !important;
+    font-feature-settings: "liga" 0;
+  }
+
+  body.edgeever-preview-mode #preview-output .markdown-body td:not(.mermaid *):not(.mermaid-wrapper *) {
+    font-weight: 400;
+  }
+
+  body.edgeever-preview-mode #preview-output .markdown-body th:not(.mermaid *):not(.mermaid-wrapper *) {
+    font-weight: 600;
+  }
+
+  :root:not([data-theme="dark"]) body.edgeever-preview-mode #preview-output .markdown-body :is(th, td):not(.mermaid *):not(.mermaid-wrapper *) {
+    color: #212121;
+  }
+
+  [data-theme="dark"] body.edgeever-preview-mode #preview-output .markdown-body :is(th, td):not(.mermaid *):not(.mermaid-wrapper *) {
+    color: #dedede;
+  }
+
+  :root:not([data-theme="dark"]) body.edgeever-preview-mode #preview-output .markdown-body blockquote:not(.mermaid *):not(.mermaid-wrapper *) {
+    background: rgba(0, 0, 0, 0.025) !important;
+    color: #374151 !important;
+  }
+
+  [data-theme="dark"] body.edgeever-preview-mode #preview-output .markdown-body blockquote:not(.mermaid *):not(.mermaid-wrapper *) {
+    background: rgba(255, 255, 255, 0.04) !important;
+    color: #d1d5db !important;
+  }
+
+  /* 3. حماية صارمة ومطلقة لجميع المخططات (Mermaid Diagrams & Controls) */
+  body.edgeever-preview-mode #preview-output .markdown-body .mermaid-wrapper {
+    background: var(--bg-surface) !important;
+    color: var(--text-primary) !important;
+    font-family: var(--font-arabic) !important;
+    font-size: 16px !important;
+    font-weight: 400 !important;
+    line-height: 1.5 !important;
+    font-variant: normal !important;
+    font-feature-settings: normal !important;
+  }
+
+  [data-theme="dark"] body.edgeever-preview-mode #preview-output .markdown-body .mermaid-wrapper {
+    background: var(--bg-surface-elevated, #1a2434) !important;
+    color: var(--text-primary) !important;
+  }
+
+  body.edgeever-preview-mode #preview-output .markdown-body .mermaid,
+  body.edgeever-preview-mode #preview-output .markdown-body .mermaid *,
+  body.edgeever-preview-mode #preview-output .markdown-body .mermaid svg,
+  body.edgeever-preview-mode #preview-output .markdown-body .mermaid svg text,
+  body.edgeever-preview-mode #preview-output .markdown-body .mermaid foreignObject,
+  body.edgeever-preview-mode #preview-output .markdown-body .mermaid foreignObject div,
+  body.edgeever-preview-mode #preview-output .markdown-body .mermaid foreignObject p,
+  body.edgeever-preview-mode #preview-output .markdown-body .mermaid foreignObject span,
+  body.edgeever-preview-mode #preview-output .markdown-body .mermaid .nodeLabel,
+  body.edgeever-preview-mode #preview-output .markdown-body .mermaid .edgeLabel,
+  body.edgeever-preview-mode #preview-output .markdown-body .mermaid .label {
+    font-family: 'Tajawal', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
+    letter-spacing: normal !important;
+    font-variant: normal !important;
+    font-feature-settings: normal !important;
+  }
+
+  body.edgeever-preview-mode #preview-output .markdown-body .mermaid {
+    font-size: 16px !important;
+    line-height: 1.5 !important;
+  }
+
+  body.edgeever-preview-mode #preview-output .markdown-body .mermaid svg foreignObject > *,
+  body.edgeever-preview-mode #preview-output .markdown-body .mermaid svg foreignObject div,
+  body.edgeever-preview-mode #preview-output .markdown-body .mermaid svg foreignObject p {
+    line-height: 1.5 !important;
+  }
+
+  body.edgeever-preview-mode #preview-output .markdown-body .mermaid-error {
+    font-family: var(--font-mono) !important;
+    font-size: 0.85rem !important;
+    color: var(--danger-color) !important;
+  }
+
+  /* 4. حماية صارمة ومطلقة لجميع بلوكات الأكواد والأكواد المضمنة */
+  body.edgeever-preview-mode #preview-output .markdown-body pre,
+  body.edgeever-preview-mode #preview-output .markdown-body pre code,
+  body.edgeever-preview-mode #preview-output .markdown-body code,
+  body.edgeever-preview-mode #preview-output .markdown-body kbd,
+  body.edgeever-preview-mode #preview-output .markdown-body samp {
+    font-family: var(--font-mono) !important;
+    font-feature-settings: "liga" 1, "calt" 1 !important;
+    font-variant: normal !important;
+    font-variant-numeric: tabular-nums !important;
+    text-transform: none;
+  }
+
+  body.edgeever-preview-mode #preview-output .markdown-body pre {
+    background: #1e1e1e !important;
+    font-size: 0.9rem !important;
+    font-weight: 400 !important;
+    line-height: 1.6 !important;
+    color: #f8fafc !important;
+  }
+
+  body.edgeever-preview-mode #preview-output .markdown-body code {
+    font-size: 0.88em !important;
+    font-weight: 400 !important;
+  }
+
+  body.edgeever-preview-mode #preview-output .markdown-body pre code {
+    background: transparent !important;
+    font-size: 0.9rem !important;
+    font-weight: 400 !important;
+    line-height: 1.6 !important;
+    color: #f8fafc;
+  }
+
+  body.edgeever-preview-mode #preview-output .markdown-body pre code span,
+  body.edgeever-preview-mode #preview-output .markdown-body pre code .token {
+    font-family: var(--font-mono) !important;
+    font-feature-settings: "liga" 1, "calt" 1 !important;
+  }
+
+  body.edgeever-preview-mode #preview-output .markdown-body code strong,
+  body.edgeever-preview-mode #preview-output .markdown-body code b {
+    font-family: var(--font-mono) !important;
+    font-weight: 700 !important;
+    color: inherit !important;
+  }
+
+  body.edgeever-preview-mode #preview-output .markdown-body .code-copy-btn,
+  body.edgeever-preview-mode #preview-output .markdown-body .code-copy-btn * {
+    font-family: var(--font-arabic), sans-serif !important;
+    font-size: 0.75rem !important;
+  }
+
+  /* 5. حماية الأسهم التفاعلية وأيقونات النطق وبطاقات الترجمة */
+  body.edgeever-preview-mode #preview-output .markdown-body .vienix-arrow {
+    font-family: var(--font-arabic) !important;
+    line-height: 1 !important;
+  }
+}
