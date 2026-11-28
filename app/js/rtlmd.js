@@ -1926,7 +1926,7 @@ function exportDocument(format) {
     );
   }
 
-  // تطبيق تعليقات الاتجاه اليدوي المضمنة داخل عناصر القوائم <li> وتنظيف عقد التعليق من الـ DOM
+  // تطبيق تعليقات الاتجاه اليدوي المضمنة داخل عناصر القوائم <li> (السطر الكامل أو أسطر <br> المستقلة) وتنظيف عقد التعليق
   function applyInlineListDirections(container) {
     if (!container) return;
     try {
@@ -1934,12 +1934,76 @@ function exportDocument(format) {
       const comments = [];
       let cur;
       while ((cur = walker.nextNode())) {
-        const m = (cur.nodeValue || '').trim().match(/^vienix-dir:(rtl|ltr)$/i);
-        if (m) comments.push({ node: cur, dir: m[1].toLowerCase() });
+        const m = (cur.nodeValue || '').trim().match(/^(vienix-dir|vienix-dir-line):(rtl|ltr)$/i);
+        if (m) comments.push({ node: cur, kind: m[1].toLowerCase(), dir: m[2].toLowerCase() });
       }
-      comments.forEach(({ node, dir }) => {
+      comments.forEach(({ node, kind, dir }) => {
         const parent = node.parentElement;
         const li = parent ? parent.closest('li') : null;
+        if (kind === 'vienix-dir-line' && li && container.contains(li)) {
+          // تحديد السطر المحدود بوسم <br> داخل <li> (أو داخل <p> وحيدة بداخلها) وتغليفه بـ div.vienix-dir-line
+          const directP = parent ? parent.closest('p') : null;
+          const segmentHost = (directP && directP.parentElement === li) ? directP : li;
+          let topNode = node;
+          while (topNode && topNode.parentElement !== segmentHost) {
+            topNode = topNode.parentElement;
+          }
+          if (topNode && topNode.parentElement === segmentHost) {
+            const kids = Array.from(segmentHost.childNodes);
+            const idx = kids.indexOf(topNode);
+            if (node.previousSibling && node.previousSibling.nodeType === Node.TEXT_NODE) {
+              node.previousSibling.textContent = node.previousSibling.textContent.replace(/[ \t]+$/, '');
+            }
+            node.remove();
+
+            if (idx !== -1) {
+              let startIdx = idx;
+              while (startIdx > 0) {
+                const prev = kids[startIdx - 1];
+                if ((prev.nodeType === 1 && (prev.tagName === 'BR' || prev.tagName === 'UL' || prev.tagName === 'OL' || prev.classList.contains('vienix-dir-line')))) {
+                  break;
+                }
+                startIdx--;
+              }
+              let endIdx = idx;
+              while (endIdx < kids.length - 1) {
+                const nxt = kids[endIdx + 1];
+                if ((nxt.nodeType === 1 && (nxt.tagName === 'BR' || nxt.tagName === 'UL' || nxt.tagName === 'OL' || nxt.classList.contains('vienix-dir-line')))) {
+                  break;
+                }
+                endIdx++;
+              }
+              const segmentNodes = kids.slice(startIdx, endIdx + 1).filter(n => n !== node);
+              const hasOtherNonWs = kids.some((k, i) => k !== node && (i < startIdx || i > endIdx) &&
+                !((k.nodeType === 1 && k.tagName === 'BR')) &&
+                ((k.textContent || '').trim().length > 0 || (k.nodeType === 1 && k.querySelector && k.querySelector('img, .vienix-arrow'))));
+
+              if (!hasOtherNonWs) {
+                li.setAttribute('dir', dir);
+                li.setAttribute('data-manual-dir', dir);
+              } else if (segmentNodes.length > 0) {
+                const prevBoundary = startIdx > 0 ? kids[startIdx - 1] : null;
+                const nextBoundary = endIdx < kids.length - 1 ? kids[endIdx + 1] : null;
+                const lineWrap = document.createElement('div');
+                lineWrap.className = 'vienix-dir-line';
+                lineWrap.setAttribute('dir', dir);
+                lineWrap.setAttribute('data-manual-dir', dir);
+                segmentHost.insertBefore(lineWrap, segmentNodes[0]);
+                segmentNodes.forEach(sn => lineWrap.appendChild(sn));
+                if (prevBoundary && prevBoundary.nodeType === 1 && prevBoundary.tagName === 'BR') {
+                  prevBoundary.remove();
+                }
+                if (nextBoundary && nextBoundary.nodeType === 1 && nextBoundary.tagName === 'BR') {
+                  nextBoundary.remove();
+                }
+              }
+            }
+          } else {
+            node.remove();
+          }
+          return;
+        }
+
         if (li && container.contains(li)) {
           li.setAttribute('dir', dir);
           li.setAttribute('data-manual-dir', dir);
@@ -11479,6 +11543,25 @@ function exportDocument(format) {
         return '';
       }
     });
+
+    // قاعدة الحفاظ على أسطر الاتجاه المستقلة داخل عناصر القوائم (دون إخراج السطر من القائمة)
+    turndownService.addRule('preserveVienixDirLineInList', {
+      filter: function (node) {
+        return (
+          node.nodeType === 1 &&
+          node.classList &&
+          node.classList.contains('vienix-dir-line') &&
+          !!node.closest('li')
+        );
+      },
+      replacement: function (content, node) {
+        const d = (node.getAttribute('data-vienix-dir-line') || node.getAttribute('data-manual-dir') || '').toLowerCase();
+        const cleaned = (content || '').replace(/^\n+|\n+$/g, '').trim();
+        if (!cleaned) return '';
+        const suffix = (d === 'rtl' || d === 'ltr') ? ` <!-- vienix-dir-line:${d} -->` : '';
+        return `\n${cleaned}${suffix}`;
+      }
+    });
   }
 
   // حماية العناصر غير القابلة للتحرير المباشر داخل المعاينة
@@ -11514,12 +11597,14 @@ function exportDocument(format) {
     if (!md || typeof md !== 'string') return md;
     const lines = md.split('\n');
     let inCodeBlock = false;
+    let inListItem = false;
     const result = [];
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
       // تتبع كتل الأكواد (```)
       if (/^(`{3,}|~{3,})/.test(line.trim())) {
         inCodeBlock = !inCodeBlock;
+        inListItem = false;
         result.push(line);
         continue;
       }
@@ -11527,8 +11612,12 @@ function exportDocument(format) {
         result.push(line);
         continue;
       }
+      const trimmedCheck = line.trim();
+      if (/^[-*+]\s|^\d+[.)]\s/.test(trimmedCheck)) {
+        inListItem = true;
+      }
       // خارج كتل الأكواد: إزالة المسافات البادئة الزائدة (4+ spaces)
-      // ولكن الحفاظ على المسافات في عناصر القوائم (تبدأ بـ - أو * أو رقم.)
+      // مع الحفاظ على انتماء أسطر المتابعة داخل عناصر القوائم (بمسافتين فقط)
       if (/^( {4,}|\t+)/.test(line)) {
         const trimmed = line.trimStart();
         // إذا كان السطر يبدأ بعلامة قائمة بعد التقليم، أبقِ مسافتين فقط (قائمة فرعية)
@@ -11537,11 +11626,23 @@ function exportDocument(format) {
           const indent = line.length - line.trimStart().length;
           const level = Math.floor(indent / 4);
           result.push('  '.repeat(level) + trimmed);
+          inListItem = true;
+        } else if (inListItem) {
+          // سطر تابع لنفس عنصر القائمة: مسافتين تحافظ على بقائه داخل <li> ولا تحوّله لكتلة كود
+          result.push('  ' + trimmed);
         } else {
           // ليس عنصر قائمة → إزالة المسافات البادئة كلياً
           result.push(trimmed);
         }
       } else {
+        if (trimmedCheck === '') {
+          const nextLine = i + 1 < lines.length ? lines[i + 1] : '';
+          if (!/^( {2,}|\t)/.test(nextLine) && !/^[-*+]\s|^\d+[.)]\s/.test(nextLine.trim())) {
+            inListItem = false;
+          }
+        } else if (!/^ {2,}/.test(line) && !/^[-*+]\s|^\d+[.)]\s/.test(trimmedCheck)) {
+          inListItem = false;
+        }
         result.push(line);
       }
     }
@@ -11649,13 +11750,17 @@ function exportDocument(format) {
           el.removeAttribute('data-manual-dir');
           el.removeAttribute('dir');
           if (manualDir !== 'rtl' && manualDir !== 'ltr') return;
+          if (el.classList.contains('vienix-dir-line') && el.closest('li')) {
+            el.setAttribute('data-vienix-dir-line', manualDir);
+            return;
+          }
           if (el.tagName === 'LI') {
             const marker = document.createElement('span');
             marker.setAttribute('data-vienix-dir-marker', manualDir);
             marker.textContent = `vienix-dir:${manualDir}`;
-            const nestedList = el.querySelector(':scope > ul, :scope > ol');
-            if (nestedList) {
-              el.insertBefore(marker, nestedList);
+            const firstSplit = el.querySelector(':scope > .vienix-dir-line, :scope > br, :scope > ul, :scope > ol');
+            if (firstSplit) {
+              el.insertBefore(marker, firstSplit);
             } else {
               el.appendChild(marker);
             }
@@ -11683,6 +11788,9 @@ function exportDocument(format) {
 
         // تحويل شجرة HTML إلى نصوص ماركداون دقيقة
         let md = turndownService.turndown(clone.innerHTML);
+        md = md.replace(/^[ \t]+$/gm, '');
+        md = md.replace(/(<!--\s*vienix-dir:(?:rtl|ltr)\s*-->)[ \t]*\n{2,}([ \t]+[^\n]*<!--\s*vienix-dir-line:(?:rtl|ltr)\s*-->)/gi, '$1\n$2');
+        md = md.replace(/(<!--\s*vienix-dir-line:(?:rtl|ltr)\s*-->)[ \t]*\n{2,}(?=\s*(?:[-*+]|\d+[.)])\s)/gi, '$1\n');
         md = md.replace(/(<!--\s*vienix-dir:(?:rtl|ltr)\s*-->)[ \t]*\n{2,}/gi, '$1\n');
 
         // تنظيف المسافات البادئة الزائدة التي تُحوَّل لأكواد (4+ مسافات في بداية السطر)
@@ -11866,7 +11974,7 @@ function exportDocument(format) {
     function walk(node) {
       if (reached || !node) return;
       if (isIgnorableLineUiNode(node)) return;
-      if (node !== block && block.tagName === 'LI' && (node.tagName === 'UL' || node.tagName === 'OL')) return;
+      if (node !== block && (block.tagName === 'LI' || block.tagName === 'P') && (node.tagName === 'UL' || node.tagName === 'OL' || node.classList?.contains('vienix-dir-line'))) return;
 
       if (firstPiece.type === 'el' && node === firstPiece.node) {
         reached = true;
@@ -11910,7 +12018,7 @@ function exportDocument(format) {
     return { hasBefore: sawContentOnLine, lineStartBr };
   }
 
-  function inspectAfterSelectionInBlock(block, lastPiece) {
+  function inspectAfterSelectionInBlock(block, lastPiece, findBreakOnly = false) {
     let passed = false;
     let sawContentAfter = false;
     let lineEndBr = null;
@@ -11919,7 +12027,7 @@ function exportDocument(format) {
     function walk(node) {
       if (done || !node) return;
       if (isIgnorableLineUiNode(node)) return;
-      if (node !== block && block.tagName === 'LI' && (node.tagName === 'UL' || node.tagName === 'OL')) {
+      if (node !== block && (block.tagName === 'LI' || block.tagName === 'P') && (node.tagName === 'UL' || node.tagName === 'OL' || node.classList?.contains('vienix-dir-line'))) {
         if (passed) { done = true; }
         return;
       }
@@ -11933,13 +12041,13 @@ function exportDocument(format) {
         const txt = node.textContent || '';
         if (lastPiece.type === 'text' && node === lastPiece.node) {
           passed = true;
-          if (NON_WS_REGEX.test(txt.slice(lastPiece.endOff))) {
+          if (!findBreakOnly && NON_WS_REGEX.test(txt.slice(lastPiece.endOff))) {
             sawContentAfter = true;
             done = true;
           }
           return;
         }
-        if (passed && NON_WS_REGEX.test(txt)) {
+        if (passed && !findBreakOnly && NON_WS_REGEX.test(txt)) {
           sawContentAfter = true;
           done = true;
         }
@@ -11955,7 +12063,7 @@ function exportDocument(format) {
           return;
         }
         if (node.tagName === 'IMG' || node.classList.contains('vienix-arrow')) {
-          if (passed) {
+          if (passed && !findBreakOnly) {
             sawContentAfter = true;
             done = true;
           }
@@ -12048,6 +12156,139 @@ function exportDocument(format) {
     return NON_WS_REGEX.test(container.textContent || '');
   }
 
+  function getLineEndpointsInBlock(block, lineStartBr, lineEndBr) {
+    if (!block) return null;
+    let pastStart = !lineStartBr;
+    let stop = false;
+    let first = null;
+    let last = null;
+
+    function walk(node) {
+      if (stop || !node) return;
+      if (node === lineStartBr) {
+        pastStart = true;
+        return;
+      }
+      if (node === lineEndBr) {
+        if (pastStart) stop = true;
+        return;
+      }
+      if (isIgnorableLineUiNode(node) || isProtectedLineNode(node)) return;
+      if (node !== block && (block.tagName === 'LI' || block.tagName === 'P') && (node.tagName === 'UL' || node.tagName === 'OL' || node.classList?.contains('vienix-dir-line'))) {
+        if (pastStart) stop = true;
+        return;
+      }
+
+      if (node.nodeType === Node.TEXT_NODE) {
+        if (!pastStart) return;
+        const txt = node.textContent || '';
+        const mFirst = txt.match(NON_WS_REGEX);
+        if (!mFirst) return;
+        let lastIdx = -1;
+        for (let i = txt.length - 1; i >= 0; i--) {
+          if (NON_WS_REGEX.test(txt[i])) {
+            lastIdx = i;
+            break;
+          }
+        }
+        if (lastIdx === -1) return;
+        if (!first) first = { type: 'text', node, offset: mFirst.index };
+        last = { type: 'text', node, offset: lastIdx + 1 };
+        return;
+      }
+
+      if (node.nodeType === Node.ELEMENT_NODE) {
+        if (node.tagName === 'BR') return;
+        if (node.tagName === 'IMG' || node.classList.contains('vienix-arrow')) {
+          if (pastStart) {
+            if (!first) first = { type: 'el', node };
+            last = { type: 'el', node };
+          }
+          return;
+        }
+        const children = node.childNodes;
+        for (let i = 0; i < children.length; i++) {
+          walk(children[i]);
+          if (stop) return;
+        }
+      }
+    }
+
+    walk(block);
+    return (first && last) ? { first, last } : null;
+  }
+
+  function selectFullLineFromSelection() {
+    if (!isWysiwygActive || !previewContent) return false;
+    const sel = window.getSelection();
+    let range = (sel && sel.rangeCount > 0 && previewContent.contains(sel.getRangeAt(0).commonAncestorContainer))
+      ? sel.getRangeAt(0)
+      : savedWysiwygSelectionRange;
+    if (!range || !previewContent.contains(range.commonAncestorContainer)) return false;
+
+    let firstPiece = null;
+    let lastPiece = null;
+    if (!range.collapsed) {
+      const pieces = getFirstLastSelectedPieces(range);
+      if (pieces) {
+        firstPiece = pieces.firstPiece;
+        lastPiece = pieces.lastPiece;
+      }
+    }
+    if (!firstPiece || !lastPiece) {
+      const sc = range.startContainer;
+      const ec = range.endContainer;
+      if (isProtectedLineNode(sc) || isProtectedLineNode(ec)) return false;
+      firstPiece = sc.nodeType === Node.TEXT_NODE
+        ? { type: 'text', node: sc, startOff: range.startOffset, endOff: range.startOffset }
+        : { type: 'el', node: sc };
+      lastPiece = ec.nodeType === Node.TEXT_NODE
+        ? { type: 'text', node: ec, startOff: range.endOffset, endOff: range.endOffset }
+        : { type: 'el', node: ec };
+    }
+
+    const firstBlock = getEnclosingLineBlock(firstPiece.node);
+    const lastBlock = getEnclosingLineBlock(lastPiece.node);
+    if (!firstBlock || !lastBlock) return false;
+
+    const beforeRes = inspectBeforeSelectionInBlock(firstBlock, firstPiece);
+    const afterRes = inspectAfterSelectionInBlock(lastBlock, lastPiece, true);
+
+    const startLine = getLineEndpointsInBlock(firstBlock, beforeRes.lineStartBr, firstBlock === lastBlock ? afterRes.lineEndBr : null);
+    const endLine = (firstBlock === lastBlock)
+      ? startLine
+      : getLineEndpointsInBlock(lastBlock, null, afterRes.lineEndBr);
+
+    if (!startLine || !endLine) return false;
+
+    const fullRange = document.createRange();
+    if (startLine.first.type === 'text') {
+      fullRange.setStart(startLine.first.node, startLine.first.offset);
+    } else {
+      fullRange.setStartBefore(startLine.first.node);
+    }
+    if (endLine.last.type === 'text') {
+      fullRange.setEnd(endLine.last.node, endLine.last.offset);
+    } else {
+      fullRange.setEndAfter(endLine.last.node);
+    }
+
+    if ('ontouchstart' in window || navigator.maxTouchPoints > 0) {
+      previewContent.setAttribute('inputmode', 'none');
+    }
+    if (document.activeElement !== previewContent) {
+      try { previewContent.focus({ preventScroll: true }); } catch (_) {}
+    }
+
+    if (sel) {
+      sel.removeAllRanges();
+      sel.addRange(fullRange);
+    }
+    savedWysiwygSelectionRange = fullRange.cloneRange();
+    updateToolbarButtonStates();
+    return true;
+  }
+
   function applyDirectionToSelection(dir) {
     if (!isWysiwygActive || (dir !== 'rtl' && dir !== 'ltr')) return false;
     const sel = window.getSelection();
@@ -12059,12 +12300,77 @@ function exportDocument(format) {
     const targetAlign = dir === 'rtl' ? 'right' : 'left';
     const alignedEls = [];
 
-    if (evalRes.blocks.length === 1 && (evalRes.lineStartBr || evalRes.lineEndBr)) {
-      const block = evalRes.blocks[0];
+    // ترقية <p> الوحيدة داخل <li> لتغيير اتجاه عنصر القائمة نفسه مع علامة الترقيم
+    const targetBlocks = evalRes.blocks.map(b => {
+      if (b.tagName === 'P' && b.parentElement && b.parentElement.tagName === 'LI') {
+        const li = b.parentElement;
+        const blockKids = Array.from(li.children).filter(c => !/^(UL|OL)$/.test(c.tagName));
+        if (blockKids.length === 1 && !(evalRes.lineStartBr || evalRes.lineEndBr)) {
+          return li;
+        }
+      }
+      return b;
+    });
+
+    if (targetBlocks.length === 1 && (evalRes.lineStartBr || evalRes.lineEndBr)) {
+      const block = targetBlocks[0];
       const { lineStartBr, lineEndBr } = evalRes;
 
-      if (block.tagName === 'LI' || block.tagName === 'TD' || block.tagName === 'TH' || block.tagName === 'BLOCKQUOTE') {
-        // داخل LI أو خلية جدول: نغلف السطر نفسه في div مستقل بالاتجاه المحدد
+      if (block.tagName === 'LI') {
+        if (!lineStartBr && lineEndBr) {
+          // السطر الأول داخل <li> (يحمل الترقيم/النقطة): نُحاذي <li> نفسها ونحافظ على الأسطر التالية داخل .vienix-dir-line
+          const nextLimit = block.querySelector(':scope > .vienix-dir-line, :scope > ul, :scope > ol');
+          const afterRange = document.createRange();
+          afterRange.setStartAfter(lineEndBr);
+          if (nextLimit) afterRange.setEndBefore(nextLimit);
+          else afterRange.setEnd(block, block.childNodes.length);
+          const afterFrag = afterRange.extractContents();
+          if (lineEndBr.parentNode) lineEndBr.remove();
+
+          if (hasMeaningfulDomContent(afterFrag)) {
+            const afterDir = detectDocumentDirection(afterFrag.textContent || '');
+            const afterDiv = document.createElement('div');
+            afterDiv.className = 'vienix-dir-line';
+            afterDiv.setAttribute('dir', afterDir);
+            afterDiv.setAttribute('data-manual-dir', afterDir);
+            afterDiv.style.direction = afterDir;
+            afterDiv.style.textAlign = afterDir === 'rtl' ? 'right' : 'left';
+            afterDiv.appendChild(afterFrag);
+            if (nextLimit) block.insertBefore(afterDiv, nextLimit);
+            else block.appendChild(afterDiv);
+          }
+
+          block.setAttribute('dir', dir);
+          block.setAttribute('data-manual-dir', dir);
+          block.style.direction = dir;
+          block.style.textAlign = targetAlign;
+          alignedEls.push(block);
+        } else {
+          // سطر لاحق داخل <li>: نغلفه في div.vienix-dir-line داخل نفس عنصر القائمة
+          const segRange = document.createRange();
+          if (lineStartBr) segRange.setStartAfter(lineStartBr);
+          else segRange.setStart(block, 0);
+          if (lineEndBr) segRange.setEndBefore(lineEndBr);
+          else {
+            const nextLimit = block.querySelector(':scope > ul, :scope > ol');
+            if (nextLimit) segRange.setEndBefore(nextLimit);
+            else segRange.setEnd(block, block.childNodes.length);
+          }
+
+          const frag = segRange.extractContents();
+          const wrapper = document.createElement('div');
+          wrapper.className = 'vienix-dir-line';
+          wrapper.setAttribute('dir', dir);
+          wrapper.setAttribute('data-manual-dir', dir);
+          wrapper.style.direction = dir;
+          wrapper.style.textAlign = targetAlign;
+          wrapper.appendChild(frag);
+          segRange.insertNode(wrapper);
+          if (lineStartBr && lineStartBr.parentNode) lineStartBr.remove();
+          if (lineEndBr && lineEndBr.parentNode) lineEndBr.remove();
+          alignedEls.push(wrapper);
+        }
+      } else if (block.tagName === 'TD' || block.tagName === 'TH' || block.tagName === 'BLOCKQUOTE') {
         const segRange = document.createRange();
         if (lineStartBr) segRange.setStartAfter(lineStartBr);
         else segRange.setStart(block, 0);
@@ -12115,7 +12421,7 @@ function exportDocument(format) {
         alignedEls.push(block);
       }
     } else {
-      evalRes.blocks.forEach(el => {
+      targetBlocks.forEach(el => {
         el.setAttribute('dir', dir);
         el.setAttribute('data-manual-dir', dir);
         el.style.direction = dir;
@@ -12126,10 +12432,19 @@ function exportDocument(format) {
 
     if (alignedEls.length > 0) {
       try {
+        const firstEndpoints = getLineEndpointsInBlock(alignedEls[0], null, null);
+        const lastEndpoints = getLineEndpointsInBlock(alignedEls[alignedEls.length - 1], null, null);
         const newRange = document.createRange();
-        newRange.setStart(alignedEls[0], 0);
-        const lastEl = alignedEls[alignedEls.length - 1];
-        newRange.setEnd(lastEl, lastEl.childNodes.length);
+        if (firstEndpoints && lastEndpoints) {
+          if (firstEndpoints.first.type === 'text') newRange.setStart(firstEndpoints.first.node, firstEndpoints.first.offset);
+          else newRange.setStartBefore(firstEndpoints.first.node);
+          if (lastEndpoints.last.type === 'text') newRange.setEnd(lastEndpoints.last.node, lastEndpoints.last.offset);
+          else newRange.setEndAfter(lastEndpoints.last.node);
+        } else {
+          newRange.setStart(alignedEls[0], 0);
+          const lastEl = alignedEls[alignedEls.length - 1];
+          newRange.setEnd(lastEl, lastEl.childNodes.length);
+        }
         sel.removeAllRanges();
         sel.addRange(newRange);
         savedWysiwygSelectionRange = newRange.cloneRange();
@@ -12267,7 +12582,10 @@ function exportDocument(format) {
         const cmd = btn.getAttribute('data-command');
         const val = btn.getAttribute('data-value') || null;
 
-        if (cmd === 'setDirection') {
+        if (cmd === 'selectLine') {
+          selectFullLineFromSelection();
+          return;
+        } else if (cmd === 'setDirection') {
           applyDirectionToSelection(val);
           return;
         } else if (cmd === 'createLink') {
