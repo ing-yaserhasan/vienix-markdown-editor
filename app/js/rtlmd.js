@@ -15578,8 +15578,14 @@ function exportDocument(format) {
   // ==========================================================================
   let activeTransBubble = null;
   let activeTransAbortController = null;
+  let activeTransResizeObserver = null;
+  let suppressBubbleScrollCloseUntil = 0;
 
   function closeWordTranslationBubble() {
+    if (activeTransResizeObserver) {
+      try { activeTransResizeObserver.disconnect(); } catch (_) {}
+      activeTransResizeObserver = null;
+    }
     if (activeTransAbortController) {
       try { activeTransAbortController.abort(); } catch (_) {}
       activeTransAbortController = null;
@@ -15820,6 +15826,7 @@ function exportDocument(format) {
   function showWordTranslationBubble(wordElement, word, langCode) {
     if (vienixSettings.wordTranslationBubble === false) return;
     closeWordTranslationBubble();
+    suppressBubbleScrollCloseUntil = Math.max(suppressBubbleScrollCloseUntil, performance.now() + 180);
 
     const rect = wordElement.getBoundingClientRect();
     const bubble = document.createElement('div');
@@ -15859,6 +15866,9 @@ function exportDocument(format) {
           </button>
           <button type="button" class="wtb-close-btn" id="wtb-btn-close" aria-label="إغلاق"><svg class="ui-icon" style="margin:0;" viewBox="0 0 24 24" width="12" height="12"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
           ${aiBtnHtml}
+          <button type="button" class="wtb-speak-btn" id="wtb-btn-speak" title="نطق طبيعي (1.0×)" aria-label="نطق طبيعي">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>
+          </button>
         </div>
       </div>
       <div class="wtb-body">
@@ -15882,7 +15892,33 @@ function exportDocument(format) {
     document.body.appendChild(bubble);
     activeTransBubble = bubble;
 
-    // Slow speech button
+    // Normal speed speech button (1.0×)
+    const normalSpeakBtn = bubble.querySelector('#wtb-btn-speak');
+    if (normalSpeakBtn) {
+      let speakResetTimer = null;
+      normalSpeakBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (speakResetTimer) clearTimeout(speakResetTimer);
+        normalSpeakBtn.classList.add('playing');
+        speakText(word, langCode, {
+          rateOverride: 1.0,
+          onStart: () => {
+            normalSpeakBtn.classList.add('playing');
+          },
+          onEnd: () => {
+            if (speakResetTimer) clearTimeout(speakResetTimer);
+            normalSpeakBtn.classList.remove('playing');
+          },
+          onError: () => {
+            if (speakResetTimer) clearTimeout(speakResetTimer);
+            normalSpeakBtn.classList.remove('playing');
+          }
+        });
+        speakResetTimer = setTimeout(() => normalSpeakBtn.classList.remove('playing'), 1500);
+      });
+    }
+
+    // Slow speech button (0.6×)
     const slowBtn = bubble.querySelector('#wtb-btn-slow');
     if (slowBtn) {
       slowBtn.addEventListener('click', (e) => {
@@ -15926,64 +15962,104 @@ function exportDocument(format) {
       });
     }
 
-    // Measure & calculate coordinates
-    const bubbleRect = bubble.getBoundingClientRect();
-    const margin = 10;
-    let top = rect.top - bubbleRect.height - 10;
-
-    if (top < margin) {
-      top = rect.bottom + 10;
-      bubble.classList.add('arrow-top');
-    } else {
-      bubble.classList.add('arrow-bottom');
-    }
-
-    let left = rect.left + (rect.width / 2) - (bubbleRect.width / 2);
-    if (left < margin) left = margin;
-    if (left + bubbleRect.width > window.innerWidth - margin) {
-      left = window.innerWidth - margin - bubbleRect.width;
-    }
-
-    bubble.style.top = `${top}px`;
-    bubble.style.left = `${left}px`;
-
-    const arrow = bubble.querySelector('.wtb-arrow');
-    if (arrow) {
-      const arrowLeft = rect.left + (rect.width / 2) - left;
-      arrow.style.left = `${Math.max(14, Math.min(bubbleRect.width - 14, arrowLeft))}px`;
-    }
-
-    // ═══ ضمان ظهور الفقاعة بالكامل دون تغطية الكلمة ═══
-    const viewH = window.innerHeight;
-    if (top + bubbleRect.height > viewH - margin) {
-      // الفقاعة تخرج من أسفل الشاشة - نمرر المحتوى لإفساح مجال
-      const scrollEl = wordElement.closest('#preview-content, .preview-content') || document.getElementById('preview-content');
-      if (scrollEl) {
-        const overflow = (top + bubbleRect.height) - viewH + 24;
-        scrollEl.scrollTop += overflow;
-        // إعادة حساب موضع الكلمة بعد التمرير
-        const newRect = wordElement.getBoundingClientRect();
-        // إعادة محاولة الوضع فوق الكلمة أولاً
-        let newTop = newRect.top - bubbleRect.height - 10;
-        if (newTop >= margin) {
-          top = newTop;
-          bubble.classList.remove('arrow-top');
-          bubble.classList.add('arrow-bottom');
-        } else {
-          top = newRect.bottom + 10;
+    // Measure & anchor coordinates cleanly above the word (growing upward on async height changes)
+    const getScrollableAncestor = (el) => {
+      let cur = el ? el.parentElement : null;
+      while (cur && cur !== document.body) {
+        const st = getComputedStyle(cur);
+        if ((st.overflowY === 'auto' || st.overflowY === 'scroll') && cur.scrollHeight > cur.clientHeight + 2) {
+          return cur;
         }
-        left = newRect.left + (newRect.width / 2) - (bubbleRect.width / 2);
-        if (left < margin) left = margin;
-        if (left + bubbleRect.width > window.innerWidth - margin) {
-          left = window.innerWidth - margin - bubbleRect.width;
-        }
-        bubble.style.top = `${top}px`;
-        bubble.style.left = `${left}px`;
-        if (arrow) {
-          const newArrowLeft = newRect.left + (newRect.width / 2) - left;
-          arrow.style.left = `${Math.max(14, Math.min(bubbleRect.width - 14, newArrowLeft))}px`;
+        cur = cur.parentElement;
+      }
+      return document.getElementById('preview-output');
+    };
+
+    const positionWordTransBubble = (allowScroll = true) => {
+      if (!activeTransBubble || activeTransBubble !== bubble || !wordElement || !wordElement.isConnected) return;
+      const anchorRect = wordElement.getBoundingClientRect();
+      const bubbleW = bubble.offsetWidth || bubble.getBoundingClientRect().width || 270;
+      const bubbleH = bubble.offsetHeight || bubble.getBoundingClientRect().height || 80;
+      const margin = 10;
+      const gap = 12;
+      const viewH = window.innerHeight;
+      const scrollEl = getScrollableAncestor(wordElement);
+
+      let placedTop = anchorRect.top - bubbleH - gap;
+
+      // If bubble does not fit above the word in viewport, try scrolling content upward (decreases scrollTop) so word moves down
+      if (placedTop < margin && allowScroll && scrollEl && scrollEl.scrollTop > 0) {
+        const neededUp = (margin - placedTop) + 8;
+        const deltaUp = Math.min(scrollEl.scrollTop, neededUp);
+        if (deltaUp > 0) {
+          suppressBubbleScrollCloseUntil = performance.now() + 250;
+          scrollEl.scrollTop -= deltaUp;
         }
       }
+
+      const freshRect = wordElement.getBoundingClientRect();
+      placedTop = freshRect.top - bubbleH - gap;
+
+      if (placedTop >= margin) {
+        // Anchor by bottom so any future height expansion ("سياق الجملة") grows UPWARD and never covers the word
+        bubble.style.top = 'auto';
+        bubble.style.bottom = `${Math.round(viewH - freshRect.top + gap)}px`;
+        bubble.classList.remove('arrow-top');
+        bubble.classList.add('arrow-bottom');
+      } else {
+        // Only place below if truly no room above even at top of document
+        let belowTop = freshRect.bottom + gap;
+        if (belowTop + bubbleH > viewH - margin && allowScroll && scrollEl) {
+          const overflow = (belowTop + bubbleH) - (viewH - margin) + 12;
+          suppressBubbleScrollCloseUntil = performance.now() + 250;
+          scrollEl.scrollTop += overflow;
+          const afterScrollRect = wordElement.getBoundingClientRect();
+          const retryAbove = afterScrollRect.top - bubbleH - gap;
+          if (retryAbove >= margin) {
+            bubble.style.top = 'auto';
+            bubble.style.bottom = `${Math.round(viewH - afterScrollRect.top + gap)}px`;
+            bubble.classList.remove('arrow-top');
+            bubble.classList.add('arrow-bottom');
+            let leftPos = afterScrollRect.left + (afterScrollRect.width / 2) - (bubbleW / 2);
+            leftPos = Math.max(margin, Math.min(window.innerWidth - margin - bubbleW, leftPos));
+            bubble.style.left = `${leftPos}px`;
+            const arrowEl = bubble.querySelector('.wtb-arrow');
+            if (arrowEl) {
+              const arrowLeftPos = afterScrollRect.left + (afterScrollRect.width / 2) - leftPos;
+              arrowEl.style.left = `${Math.max(14, Math.min(bubbleW - 14, arrowLeftPos))}px`;
+            }
+            return;
+          }
+          belowTop = afterScrollRect.bottom + gap;
+        }
+        bubble.style.bottom = 'auto';
+        bubble.style.top = `${Math.max(margin, belowTop)}px`;
+        bubble.classList.remove('arrow-bottom');
+        bubble.classList.add('arrow-top');
+      }
+
+      const finalRect = wordElement.getBoundingClientRect();
+      let left = finalRect.left + (finalRect.width / 2) - (bubbleW / 2);
+      if (left < margin) left = margin;
+      if (left + bubbleW > window.innerWidth - margin) {
+        left = window.innerWidth - margin - bubbleW;
+      }
+      bubble.style.left = `${left}px`;
+
+      const arrow = bubble.querySelector('.wtb-arrow');
+      if (arrow) {
+        const arrowLeft = finalRect.left + (finalRect.width / 2) - left;
+        arrow.style.left = `${Math.max(14, Math.min(bubbleW - 14, arrowLeft))}px`;
+      }
+    };
+
+    positionWordTransBubble(true);
+
+    if (typeof ResizeObserver !== 'undefined') {
+      activeTransResizeObserver = new ResizeObserver(() => {
+        positionWordTransBubble(false);
+      });
+      activeTransResizeObserver.observe(bubble);
     }
 
     // Fetch Translation (Word + Contextual Phrase)
@@ -16010,6 +16086,7 @@ function exportDocument(format) {
           arabicEl.innerHTML = '<span style="color:var(--text-muted); font-size:0.85rem;">تعذر جلب الترجمة الفورية حالياً.</span>';
         }
       }
+      positionWordTransBubble(true);
 
       // جلب ترجمة الجملة الكاملة في الخلفية لعرض السياق الصحيح
       if (parentPhrase && parentPhrase.length > word.length + 3) {
@@ -16021,6 +16098,7 @@ function exportDocument(format) {
             if (contextBox && contextArabic) {
               contextArabic.textContent = phraseRes.text;
               contextBox.style.display = 'flex';
+              positionWordTransBubble(true);
             }
           }
         }).catch(() => {});
@@ -16035,6 +16113,7 @@ function exportDocument(format) {
       if (arabicEl) {
         arabicEl.innerHTML = '<span style="color:var(--text-muted); font-size:0.85rem;">تعذر الاتصال بخدمة الترجمة.</span>';
       }
+      positionWordTransBubble(true);
     });
   }
 
@@ -16058,11 +16137,11 @@ function exportDocument(format) {
   }, { passive: true, capture: true });
 
   window.addEventListener('scroll', function () {
-    if (activeTransBubble) closeWordTranslationBubble();
+    if (activeTransBubble && !isUpdatingScroll && performance.now() > suppressBubbleScrollCloseUntil) closeWordTranslationBubble();
   }, { passive: true, capture: true });
 
   document.addEventListener('scroll', function () {
-    if (activeTransBubble) closeWordTranslationBubble();
+    if (activeTransBubble && !isUpdatingScroll && performance.now() > suppressBubbleScrollCloseUntil) closeWordTranslationBubble();
   }, { passive: true, capture: true });
 
   document.addEventListener('keydown', function (e) {
