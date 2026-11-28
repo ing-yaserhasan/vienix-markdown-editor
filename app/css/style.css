@@ -12719,7 +12719,7 @@ body:not(.wysiwyg-active) .image-resizer-wrapper.is-emoji-wrapper img,
     font-feature-settings: "liga" 0;
     text-transform: none;
     text-indent: 0px;
-    line-height: 1.65 !important;
+    line-height: var(--workspace-line-height, 1.85) !important;
     letter-spacing: normal;
   }
 
@@ -12746,7 +12746,7 @@ body:not(.wysiwyg-active) .image-resizer-wrapper.is-emoji-wrapper img,
     text-transform: none;
     text-decoration: none;
     text-indent: 0px;
-    line-height: 1.65 !important;
+    line-height: var(--workspace-line-height, 1.85) !important;
     letter-spacing: normal;
   }
 
@@ -12949,6 +12949,42 @@ body:not(.wysiwyg-active) .image-resizer-wrapper.is-emoji-wrapper img,
   /* 5. حماية الأسهم التفاعلية وأيقونات النطق وبطاقات الترجمة */
   body.edgeever-preview-mode #preview-output .markdown-body .vienix-arrow {
     font-family: var(--font-arabic) !important;
+    line-height: 1 !important;
+  }
+
+  /* =========================================================================
+     التحكم الموحد بالمسافة بين الأسطر لكلا القسمين (المحرر والعرض)
+     للحفاظ على دقة التمرير المتزامن دون المساس بالمخططات أو الأكواد
+     ========================================================================= */
+  #markdown-input {
+    line-height: var(--workspace-line-height, 1.85) !important;
+  }
+
+  #preview-output .markdown-body,
+  body.comfort-reading-mode #preview-output .markdown-body {
+    line-height: var(--workspace-line-height, 1.85) !important;
+  }
+
+  #preview-output .markdown-body :is(p:not(.md-blank-line), li, blockquote, dt, dd, figcaption):not(.mermaid):not(.mermaid *):not(.mermaid-wrapper):not(.mermaid-wrapper *):not(pre):not(pre *):not(code):not(code *):not(.itb-outer-wrapper):not(.itb-outer-wrapper *):not(.inline-translation-box):not(.inline-translation-box *),
+  body.comfort-reading-mode #preview-output .markdown-body :is(p:not(.md-blank-line), li, blockquote, dt, dd, figcaption):not(.mermaid):not(.mermaid *):not(.mermaid-wrapper):not(.mermaid-wrapper *):not(pre):not(pre *):not(code):not(code *):not(.itb-outer-wrapper):not(.itb-outer-wrapper *):not(.inline-translation-box):not(.inline-translation-box *) {
+    line-height: var(--workspace-line-height, 1.85) !important;
+  }
+
+  /* تأكيد حماية المخططات والأكواد والأسهم من تأثر ارتفاع الأسطر العام */
+  #preview-output .markdown-body .mermaid-wrapper,
+  #preview-output .markdown-body .mermaid,
+  #preview-output .markdown-body .mermaid svg foreignObject > *,
+  #preview-output .markdown-body .mermaid svg foreignObject div,
+  #preview-output .markdown-body .mermaid svg foreignObject p {
+    line-height: 1.5 !important;
+  }
+
+  #preview-output .markdown-body pre,
+  #preview-output .markdown-body pre code {
+    line-height: 1.6 !important;
+  }
+
+  #preview-output .markdown-body .vienix-arrow {
     line-height: 1 !important;
   }
 }

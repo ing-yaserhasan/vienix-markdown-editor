@@ -44,6 +44,7 @@
     comfortReadingMode: true, // وضع القراءة المريح فائق الأناقة (مفعّل افتراضياً)
     comfortReadingColor: '#F8F9FA', // لون خلفية وضع القراءة المريح الافتراضي (#F8F8F7 / #FCFCFC / #F8F9FA / #FAF6EE)
     edgeeverPreviewMode: false, // نمط العرض الواضح (EdgeEver Style) لقسم العرض فقط مع استثناء المخططات والأكواد
+    workspaceLineHeight: '1.85', // المسافة الموحدة بين الأسطر لكلا القسمين (المحرر والعرض)
     previewFont: 'system',
     previewFontSize: '16',
     editorFontSize: '15',
@@ -215,6 +216,10 @@
         applyEdgeeverPreviewMode(!!value);
         break;
 
+      case 'workspaceLineHeight':
+        applyWorkspaceLineHeight(value);
+        break;
+
       case 'previewFont':
         applyPreviewFont(value);
         break;
@@ -292,6 +297,18 @@
     document.body.classList.toggle('edgeever-preview-mode', isEnabled);
     const chk = document.getElementById('s-edgeever-preview-mode');
     if (chk) chk.checked = isEnabled;
+  };
+
+  window.applyWorkspaceLineHeight = function (value) {
+    const parsed = parseFloat(value);
+    const lh = isNaN(parsed) ? 1.85 : Math.max(1.2, Math.min(2.5, parsed));
+    const formatted = lh.toFixed(2);
+    document.documentElement.style.setProperty('--workspace-line-height', formatted);
+    document.body.style.setProperty('--workspace-line-height', formatted);
+    const slider = document.getElementById('s-workspace-line-height');
+    if (slider) slider.value = formatted;
+    const valLabel = document.getElementById('s-workspace-line-height-val');
+    if (valLabel) valLabel.textContent = formatted;
   };
 
   window.applyComfortReadingColor = function (color) {
@@ -408,6 +425,9 @@
       if (typeof window.applyEdgeeverPreviewMode === 'function') {
         window.applyEdgeeverPreviewMode(vienixSettings.edgeeverPreviewMode === true);
       }
+      if (typeof window.applyWorkspaceLineHeight === 'function') {
+        window.applyWorkspaceLineHeight(vienixSettings.workspaceLineHeight || '1.85');
+      }
       if (typeof window.applyPreviewFont === 'function') {
         window.applyPreviewFont(vienixSettings.previewFont || 'system');
       }
@@ -418,6 +438,9 @@
     }
     if (typeof window.applyEdgeeverPreviewMode === 'function') {
       window.applyEdgeeverPreviewMode(vienixSettings.edgeeverPreviewMode === true);
+    }
+    if (typeof window.applyWorkspaceLineHeight === 'function') {
+      window.applyWorkspaceLineHeight(vienixSettings.workspaceLineHeight || '1.85');
     }
     if (typeof window.applyPreviewFont === 'function') {
       window.applyPreviewFont(vienixSettings.previewFont || 'system');
@@ -455,6 +478,9 @@
     }
     if (typeof applyEdgeeverPreviewMode === 'function') {
       applyEdgeeverPreviewMode(vienixSettings.edgeeverPreviewMode === true);
+    }
+    if (typeof applyWorkspaceLineHeight === 'function') {
+      applyWorkspaceLineHeight(vienixSettings.workspaceLineHeight || '1.85');
     }
     if (typeof applyPreviewFont === 'function') {
       applyPreviewFont(vienixSettings.previewFont || 'system');
@@ -11677,32 +11703,6 @@ function exportDocument(format) {
     });
 
     // ربط أوامر التنسيق بأزرار الشريط
-    toolbar.querySelectorAll('.wysiwyg-tool-btn').forEach(btn => {
-      btn.addEventListener('click', (e) => {
-        e.preventDefault();
-        if (!isWysiwygActive) return;
-
-        const cmd = btn.getAttribute('data-command');
-        const val = btn.getAttribute('data-value') || null;
-
-        if (cmd === 'createLink') {
-          openWysiwygLinkModal();
-          return;
-        } else if (cmd === 'removeFormat') {
-          // مسح التنسيق الشامل الاحترافي
-          const sel = window.getSelection();
-          if (sel && sel.rangeCount) {
-            document.execCommand('removeFormat', false, null);
-            document.execCommand('unlink', false, null);
-            document.execCommand('formatBlock', false, 'P');
-            const range = sel.getRangeAt(0);
-            let container = range.commonAncestorContainer;
-            if (container) {
-              const codeParent = (container.nodeType === Node.ELEMENT_NODE ? container : container.parentElement)?.closest('code');
-              if (codeParent && previewContent.contains(codeParent)) {
-                const textNode = document.createTextNode(codeParent.textContent);
-                codeParent.parentNode.replaceChild(textNode, codeParent);
-              }
               const markParent = (container.nodeType === Node.ELEMENT_NODE ? container : container.parentElement)?.closest('mark');
               if (markParent && previewContent.contains(markParent)) {
                 const textNode = document.createTextNode(markParent.textContent);
@@ -14505,6 +14505,14 @@ function exportDocument(format) {
     // EdgeEver Preview Mode
     const edgeeverChk = document.getElementById('s-edgeever-preview-mode');
     if (edgeeverChk) edgeeverChk.checked = s.edgeeverPreviewMode === true;
+
+    // Workspace Line Height
+    const lhParsed = parseFloat(s.workspaceLineHeight);
+    const lhVal = (isNaN(lhParsed) ? 1.85 : Math.max(1.2, Math.min(2.5, lhParsed))).toFixed(2);
+    const lhSlider = document.getElementById('s-workspace-line-height');
+    if (lhSlider) lhSlider.value = lhVal;
+    const lhLabel = document.getElementById('s-workspace-line-height-val');
+    if (lhLabel) lhLabel.textContent = lhVal;
 
     // Quick Preview settings
     const qpEnabled = document.getElementById('s-quick-preview-enabled');
