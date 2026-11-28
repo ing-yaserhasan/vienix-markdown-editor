@@ -31,7 +31,7 @@
     href="https://fonts.googleapis.com/css2?family=Almarai:wght@400;700&family=Cairo:wght@400;600;700&family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&family=Noto+Sans+Arabic:wght@300;400;500;600;700&family=Tajawal:wght@400;500;700;800&family=JetBrains+Mono:wght@400;500;600&family=Fira+Code:wght@400;500&display=swap">
   <link rel="stylesheet" href="https://fonts.googleapis.com/earlyaccess/droidarabicnaskh.css">
   <link rel="stylesheet" href="assets/fonts/tajawal.css">
-  <link rel="stylesheet" href="app/css/style.css?v=obsidian84">
+  <link rel="stylesheet" href="app/css/style.css?v=obsidian85">
   <link rel="stylesheet" href="app/css/classic.css?v=obsidian4">
 </head>
 
@@ -2838,6 +2838,21 @@
               </div>
             </div>
 
+            <!-- خيار فرعي (يظهر فقط عند تفعيل نمط العرض الواضح): خلفية بيضاء لقسم العرض -->
+            <div class="settings-group settings-edgeever-white-bg-card" id="edgeever-white-bg-group" style="display: none;">
+              <div class="settings-toggle-row">
+                <div class="settings-toggle-info">
+                  <span class="settings-label" style="margin: 0;">خلفية بيضاء لقسم العرض (#FFFFFF)</span>
+                  <span class="settings-toggle-desc">يجعل خلفية قسم العرض بيضاء فقط دون التأثير على المحرر أو المخططات أو الأكواد.</span>
+                </div>
+                <label class="settings-toggle" style="flex-shrink: 0;">
+                  <input type="checkbox" id="s-edgeever-white-bg"
+                    onchange="applySetting('edgeeverWhiteBg', this.checked)">
+                  <span class="settings-toggle-slider"></span>
+                </label>
+              </div>
+            </div>
+
             <!-- شريط التحكم بالمسافة بين الأسطر (ينطبق على قسمي المحرر والعرض معاً) -->
             <div class="settings-group">
               <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px;">
@@ -3904,7 +3919,7 @@
   <script src="app/js/vienix-idb.js?v=2.2"></script>
 
   <!-- Application Main Script -->
-  <script src="app/js/rtlmd.js?v=obsidian115"></script>
+  <script src="app/js/rtlmd.js?v=obsidian116"></script>
 
   <!-- Storage Health Monitor & Full Workspace Backup Module (Phase 0) -->
   <script src="app/js/storage-backup.js?v=2.3"></script>

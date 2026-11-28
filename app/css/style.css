@@ -12784,6 +12784,26 @@ body:not(.wysiwyg-active) .image-resizer-wrapper.is-emoji-wrapper img,
   margin-top: 4px;
 }
 
+.settings-edgeever-white-bg-card {
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgba(22, 160, 110, 0.22);
+  border-radius: var(--radius-md);
+  padding: 10px 15px;
+  margin-top: -6px;
+  margin-bottom: 14px;
+  transition: all 0.2s ease;
+}
+
+[data-theme="dark"] .settings-edgeever-white-bg-card {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(22, 160, 110, 0.32);
+}
+
+.settings-edgeever-white-bg-card .settings-toggle-desc {
+  line-height: 1.45;
+  margin-top: 3px;
+}
+
 @media screen {
   /* 1. خلفية قسم العرض فقط (دون لمس #panel-editor أو #markdown-input) */
   :root:not([data-theme="dark"]) body.edgeever-preview-mode #panel-preview,
@@ -12804,6 +12824,31 @@ body:not(.wysiwyg-active) .image-resizer-wrapper.is-emoji-wrapper img,
 
   [data-theme="dark"] body.edgeever-preview-mode #preview-output {
     color: #dedede !important;
+  }
+
+  /* خيار فرعي (لا يتفعل تلقائياً): يجعل خلفية قسم العرض بيضاء ناصعة (#ffffff) بغض النظر عن أي شيء آخر */
+  :root body.edgeever-preview-mode.edgeever-white-bg #panel-preview,
+  :root body.edgeever-preview-mode.edgeever-white-bg #preview-output,
+  :root body.edgeever-preview-mode.edgeever-white-bg .preview-container,
+  [data-theme="dark"] body.edgeever-preview-mode.edgeever-white-bg #panel-preview,
+  [data-theme="dark"] body.edgeever-preview-mode.edgeever-white-bg #preview-output,
+  [data-theme="dark"] body.edgeever-preview-mode.edgeever-white-bg .preview-container {
+    background-color: #ffffff !important;
+  }
+
+  /* الحفاظ على وضوح النصوص فوق الخلفية البيضاء عند تفعيل الخلفية البيضاء أثناء الوضع الداكن مع استثناء المخططات والأكواد */
+  [data-theme="dark"] body.edgeever-preview-mode.edgeever-white-bg #preview-output,
+  [data-theme="dark"] body.edgeever-preview-mode.edgeever-white-bg #preview-output .markdown-body {
+    color: #212121 !important;
+  }
+
+  [data-theme="dark"] body.edgeever-preview-mode.edgeever-white-bg #preview-output .markdown-body :is(p:not(.md-blank-line), li, blockquote, dt, dd, figcaption, strong, b, h1, h2, h3, h4, h5, h6, th, td):not(.mermaid):not(.mermaid *):not(.mermaid-wrapper):not(.mermaid-wrapper *):not(pre):not(pre *):not(code):not(code *):not(.itb-outer-wrapper):not(.itb-outer-wrapper *):not(.inline-translation-box):not(.inline-translation-box *) {
+    color: #212121 !important;
+  }
+
+  [data-theme="dark"] body.edgeever-preview-mode.edgeever-white-bg #preview-output .markdown-body blockquote:not(.mermaid *):not(.mermaid-wrapper *) {
+    background: rgba(0, 0, 0, 0.025) !important;
+    color: #374151 !important;
   }
 
   /* 2. الخط الأساسي، المقاس، الوزن، اللون وخصائص العرض على نص المعاينة */
