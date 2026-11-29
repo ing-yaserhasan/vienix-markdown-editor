@@ -5581,8 +5581,12 @@ function exportDocument(format) {
         e.target.closest('#btn-chambers-manager') ||
         e.target.closest('#chamber-context-menu') ||
         e.target.closest('#folder-context-menu') ||
+        e.target.closest('#explorer-color-picker-modal') ||
+        e.target.closest('.explorer-color-modal-dialog') ||
+        e.target.closest('.explorer-color-modal-overlay') ||
         e.target.closest('.chamber-modal-dialog') ||
-        e.target.closest('.chamber-modal-overlay')) {
+        e.target.closest('.chamber-modal-overlay') ||
+        e.target.closest('.vienix-custom-modal-overlay')) {
       return;
     }
     window.toggleChambersExplorer(false);
@@ -8085,7 +8089,9 @@ function exportDocument(format) {
       treeHTML += renderFolderNode(rf, 0);
     });
 
+    const prevTreeScroll = treeEl.scrollTop;
     treeEl.innerHTML = treeHTML;
+    treeEl.scrollTop = prevTreeScroll;
     if (typeof updateQuickPreviewToggleBtnUI === 'function') {
       const isQpOn = (typeof vienixSettings !== 'undefined' ? vienixSettings.quickPreviewEnabled : (window.vienixSettings && window.vienixSettings.quickPreviewEnabled)) !== false;
       updateQuickPreviewToggleBtnUI(isQpOn);
