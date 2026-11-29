@@ -1266,6 +1266,9 @@
     }
 
     function handleTableToolbarAction(action, table) {
+      if (typeof isWysiwygActive !== 'undefined' && isWysiwygActive && typeof syncPreviewToMarkdown === 'function') {
+        syncPreviewToMarkdown(true);
+      }
       const activeEl = (typeof isClassicMode !== 'undefined' && isClassicMode && typeof classicEditor !== 'undefined' && classicEditor) ? classicEditor : editor;
       if (!activeEl) return;
 
@@ -1278,16 +1281,16 @@
       const tblMetaRegex = /<!--\s*vienix-tbl:border=(\d+),rounded=(true|false)\s*-->/g;
 
       // عد الجداول في الـ preview لمعرفة index الجدول المستهدف
-      const allTables = Array.from(
-        (table.closest('#preview-content') || table.closest('#classic-output') || document)
-          .querySelectorAll('table[data-border]')
-      );
+      const scopeEl = table.closest('#preview-content') || table.closest('#classic-output') || document;
+      const metaTables = Array.from(scopeEl.querySelectorAll('table[data-border]'));
+      const metaTableIndex = metaTables.indexOf(table);
+      const allTables = Array.from(scopeEl.querySelectorAll('table'));
       const tableIndex = allTables.indexOf(table);
 
       if (action === 'toggle-rounded' || action === 'cycle-border') {
         let matchIdx = 0;
         const newMdText = mdText.replace(tblMetaRegex, function (full, b, r) {
-          if (matchIdx === tableIndex) {
+          if (matchIdx === metaTableIndex) {
             let newBorder = parseInt(b, 10);
             let newRounded = r === 'true';
             if (action === 'toggle-rounded') newRounded = !newRounded;
@@ -1396,6 +1399,10 @@
           const newLines = [...lines.slice(0, tableStart), ...mutableLines, ...lines.slice(tableEnd + 1)];
           recordHistorySnapshot(true);
           activeEl.value = newLines.join('\n');
+          if (typeof setChamberContent === 'function' && typeof activeChamber !== 'undefined') {
+            setChamberContent(activeChamber, activeEl.value);
+          }
+          if (typeof updateStats === 'function') updateStats(activeEl.value);
           if (typeof isClassicMode !== 'undefined' && isClassicMode) {
             if (editor) editor.value = activeEl.value;
             if (typeof renderClassicMarkdown === 'function') renderClassicMarkdown();
@@ -1424,6 +1431,10 @@
           const newLines = [...lines.slice(0, tableStart), ...newTableLines, ...lines.slice(tableEnd + 1)];
           recordHistorySnapshot(true);
           activeEl.value = newLines.join('\n');
+          if (typeof setChamberContent === 'function' && typeof activeChamber !== 'undefined') {
+            setChamberContent(activeChamber, activeEl.value);
+          }
+          if (typeof updateStats === 'function') updateStats(activeEl.value);
           if (typeof isClassicMode !== 'undefined' && isClassicMode) {
             if (editor) editor.value = activeEl.value;
             if (typeof renderClassicMarkdown === 'function') renderClassicMarkdown();
@@ -1500,6 +1511,9 @@
 
   // مزامنة حالة خانة المهمة (Checked / Unchecked) من شاشة المعاينة مباشرة إلى نص الماركداون بالمحرر
   function toggleTaskCheckboxInEditor(taskIndex, isChecked) {
+    if (typeof isWysiwygActive !== 'undefined' && isWysiwygActive && typeof syncPreviewToMarkdown === 'function') {
+      syncPreviewToMarkdown(true);
+    }
     const activeEl = (typeof isClassicMode !== 'undefined' && isClassicMode && typeof classicEditor !== 'undefined' && classicEditor) ? classicEditor : editor;
     if (!activeEl) return;
 
@@ -2150,6 +2164,9 @@ function exportDocument(format) {
         applyGhostIconsMode(true);
       }
     }
+
+    editorModifiedSinceWysiwygSync = false;
+    if (editor) lastSyncedWysiwygMd = editor.value;
   }
 
   // المحافظة الذكية على الأسطر والفواصل الفارغة في المعاينة كما يكتبها المستخدم في المحرر دون تخريب الأكواد
@@ -2468,6 +2485,7 @@ function exportDocument(format) {
   function setupEventListeners() {
     // Input debounced render & history snapshot
     editor.addEventListener('input', () => {
+      editorModifiedSinceWysiwygSync = true;
       if (saveStatus) {
         saveStatus.textContent = 'جارٍ الحفظ والكتابة...';
         saveStatus.className = 'save-badge saving';
@@ -2482,17 +2500,25 @@ function exportDocument(format) {
 
     // Also trigger on keyup & change for maximum reliability
     editor.addEventListener('keyup', () => {
+      if (typeof isWysiwygActive !== 'undefined' && isWysiwygActive && !editorModifiedSinceWysiwygSync && lastSyncedWysiwygMd !== null && editor.value === lastSyncedWysiwygMd) {
+        return;
+      }
       clearTimeout(renderDebounceTimer);
       renderDebounceTimer = setTimeout(renderMarkdown, 200);
     });
 
     editor.addEventListener('change', () => {
+      if (typeof isWysiwygActive !== 'undefined' && isWysiwygActive && !editorModifiedSinceWysiwygSync && lastSyncedWysiwygMd !== null && editor.value === lastSyncedWysiwygMd) {
+        return;
+      }
       renderMarkdown();
     });
 
     // Save immediate snapshot on blur or enter
     editor.addEventListener('blur', () => {
-      renderMarkdown();
+      if (!(typeof isWysiwygActive !== 'undefined' && isWysiwygActive && !editorModifiedSinceWysiwygSync && lastSyncedWysiwygMd !== null && editor.value === lastSyncedWysiwygMd)) {
+        renderMarkdown();
+      }
       if (!isPerformingHistory) {
         recordHistorySnapshot(true);
         persistDocHistory(getActiveDocumentKey());
@@ -2502,6 +2528,7 @@ function exportDocument(format) {
     // Classic Editor Listeners
     if (classicEditor) {
       classicEditor.addEventListener('input', () => {
+        editorModifiedSinceWysiwygSync = true;
         editor.value = classicEditor.value;
         renderClassicMarkdown();
         if (!isPerformingHistory) {
@@ -2603,13 +2630,29 @@ function exportDocument(format) {
         e.preventDefault();
         saveMarkdownFile();
       }
+      const isWysiwygFocused = typeof isWysiwygActive !== 'undefined' && isWysiwygActive && previewContent &&
+        (document.activeElement === previewContent || previewContent.contains(document.activeElement));
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
         e.preventDefault();
-        insertFormat('**', '**');
+        if (isWysiwygFocused) {
+          try { document.execCommand('styleWithCSS', false, false); } catch (_) {}
+          document.execCommand('bold', false, null);
+          syncPreviewToMarkdown(true);
+          if (typeof window.updateWysiwygToolbarStates === 'function') window.updateWysiwygToolbarStates();
+        } else {
+          insertFormat('**', '**');
+        }
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'i') {
         e.preventDefault();
-        insertFormat('*', '*');
+        if (isWysiwygFocused) {
+          try { document.execCommand('styleWithCSS', false, false); } catch (_) {}
+          document.execCommand('italic', false, null);
+          syncPreviewToMarkdown(true);
+          if (typeof window.updateWysiwygToolbarStates === 'function') window.updateWysiwygToolbarStates();
+        } else {
+          insertFormat('*', '*');
+        }
       }
     });
 
@@ -2931,6 +2974,9 @@ function exportDocument(format) {
     const previewSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>';
 
     if (mode === 'editor') {
+      if (typeof isWysiwygActive !== 'undefined' && isWysiwygActive && typeof syncPreviewToMarkdown === 'function') {
+        syncPreviewToMarkdown(true);
+      }
       const dock = document.getElementById('floating-dock-wrapper');
       const panelEditor = document.getElementById('panel-editor');
       if (dock && panelEditor && dock.parentElement !== panelEditor) {
@@ -2958,8 +3004,12 @@ function exportDocument(format) {
         cycleBtn.classList.add('active');
       }
       document.getElementById('mobile-tab-preview')?.classList.add('active');
-      // Ensure rendered markdown is updated
-      renderMarkdown();
+      // في وضع التحرير المباشر: لا نُعيد تصيير المعاينة إذا لم يُعدّل المحرر، حتى لا تُمحى أي تغييرات حية
+      if (typeof isWysiwygActive !== 'undefined' && isWysiwygActive && !editorModifiedSinceWysiwygSync && (lastSyncedWysiwygMd === null || (editor && editor.value === lastSyncedWysiwygMd))) {
+        if (typeof syncPreviewToMarkdown === 'function') syncPreviewToMarkdown(true);
+      } else {
+        renderMarkdown();
+      }
       if (isSyncScroll && scrollRatio !== null && preview) {
         requestAnimationFrame(() => {
           const previewMax = preview.scrollHeight - preview.clientHeight;
@@ -2974,6 +3024,9 @@ function exportDocument(format) {
       }
     } else {
       // Split mode (Default)
+      if (typeof isWysiwygActive !== 'undefined' && isWysiwygActive && typeof syncPreviewToMarkdown === 'function') {
+        syncPreviewToMarkdown(true);
+      }
       if (cycleBtn) {
         cycleBtn.innerHTML = splitSvg;
         cycleBtn.title = 'عرض مزدوج (محرر + معاينة) • انقر للتبديل إلى محرر فقط';
@@ -11174,6 +11227,9 @@ function exportDocument(format) {
   let turndownService = null;
   let wysiwygDebounceTimer = null;
   let isWysiwygSyncing = false;
+  let isWysiwygComposing = false;
+  let editorModifiedSinceWysiwygSync = false;
+  let lastSyncedWysiwygMd = null;
 
   function initTurndown() {
     if (typeof TurndownService === 'undefined') {
@@ -11345,59 +11401,136 @@ function exportDocument(format) {
       }
     });
 
-    // قاعدة الحفاظ على ألوان النصوص والتمييز (Text Colors & Highlights)
+    // قاعدة الحفاظ على التسطير (Underline)
+    turndownService.addRule('preserveUnderline', {
+      filter: function (node) {
+        if (node.nodeName !== 'U' && node.nodeName !== 'INS') return false;
+        const st = node.style;
+        const rawBg = st ? st.backgroundColor : '';
+        const hasBg = !!(rawBg && rawBg !== 'transparent' && rawBg !== 'rgba(0, 0, 0, 0)');
+        return !(st && (st.color || hasBg));
+      },
+      replacement: function (content) {
+        if (!content || !content.trim()) return content;
+        const m = content.match(/^(\s*)([\s\S]*?)(\s*)$/);
+        return (m && m[2]) ? `${m[1]}<u>${m[2]}</u>${m[3]}` : content;
+      }
+    });
+
+    // قاعدة الحفاظ على ألوان النصوص والتمييز وتنسيقات CSS المضمنة (Text Colors, Highlights & Inline CSS Styles)
     turndownService.addRule('preserveColorsAndHighlights', {
       filter: function (node) {
-        if (node.nodeName === 'MARK') return true;
-        if (node.nodeName === 'SPAN' || node.nodeName === 'STRONG' || node.nodeName === 'B') {
-          return !!(node.style && (node.style.color || node.style.backgroundColor));
+        if (!node || node.nodeType !== 1) return false;
+        if (node.classList && (
+          node.classList.contains('pronunciation-phrase') ||
+          node.classList.contains('pronunciation-word') ||
+          node.classList.contains('vienix-arrow') ||
+          node.classList.contains('arrow-anchor')
+        )) {
+          return false;
         }
-        if (node.nodeName === 'FONT' && (node.color || node.getAttribute('color'))) {
+        if (node.nodeName === 'MARK') return true;
+        if (node.nodeName === 'FONT' && (node.color || node.getAttribute('color') || (node.style && (node.style.color || node.style.backgroundColor)))) {
           return true;
+        }
+        const style = node.style;
+        const color = style ? style.color : '';
+        const rawBg = style ? style.backgroundColor : '';
+        const bg = (rawBg && rawBg !== 'transparent' && rawBg !== 'rgba(0, 0, 0, 0)') ? rawBg : '';
+        if (['STRONG', 'B', 'EM', 'I', 'U', 'INS', 'S', 'DEL', 'STRIKE'].includes(node.nodeName)) {
+          return !!(color || bg);
+        }
+        if (node.nodeName === 'SPAN' && style) {
+          const fw = String(style.fontWeight || '').trim().toLowerCase();
+          const fs = String(style.fontStyle || '').trim().toLowerCase();
+          const td = String(style.textDecorationLine || style.textDecoration || '').toLowerCase();
+          const isBold = fw === 'bold' || fw === 'bolder' || (parseInt(fw, 10) >= 600);
+          const isItalic = fs === 'italic' || fs === 'oblique';
+          const isUnderline = /\bunderline\b/.test(td);
+          const isStrike = /\bline-through\b/.test(td);
+          return !!(color || bg || isBold || isItalic || isUnderline || isStrike);
         }
         return false;
       },
       replacement: function (content, node) {
         if (!content) return '';
         if (node.nodeName === 'MARK') {
-          const bg = node.style && node.style.backgroundColor;
-          return bg ? `<mark style="background-color: ${bg};">${content}</mark>` : `<mark>${content}</mark>`;
+          const rawMarkBg = node.style && node.style.backgroundColor;
+          const markBg = (rawMarkBg && rawMarkBg !== 'transparent' && rawMarkBg !== 'rgba(0, 0, 0, 0)') ? rawMarkBg : '';
+          return markBg ? `<mark style="background-color: ${markBg};">${content}</mark>` : `<mark>${content}</mark>`;
         }
-        let styles = [];
-        const color = (node.style && node.style.color) || node.getAttribute('color') || '';
-        const bg = (node.style && node.style.backgroundColor) || '';
+
+        const style = node.style;
+        const color = (style && style.color) || (node.getAttribute && node.getAttribute('color')) || '';
+        const rawBg = (style && style.backgroundColor) || '';
+        const bg = (rawBg && rawBg !== 'transparent' && rawBg !== 'rgba(0, 0, 0, 0)') ? rawBg : '';
+        const fw = String((style && style.fontWeight) || '').trim().toLowerCase();
+        const fs = String((style && style.fontStyle) || '').trim().toLowerCase();
+        const td = String((style && (style.textDecorationLine || style.textDecoration)) || '').toLowerCase();
+
+        const isBoldStyle = fw === 'bold' || fw === 'bolder' || (parseInt(fw, 10) >= 600);
+        const isItalicStyle = fs === 'italic' || fs === 'oblique';
+        const isUnderlineStyle = /\bunderline\b/.test(td);
+        const isStrikeStyle = /\bline-through\b/.test(td);
+
+        const styles = [];
         if (color) styles.push(`color: ${color}`);
         if (bg) styles.push(`background-color: ${bg}`);
+
         if (styles.length > 0) {
           let innerContent = content;
 
           // تحويل علامات markdown إلى HTML tags لأن marked لا يُصيِّر ** أو * داخل HTML spans
-          // الخطوة 1: تحويل **نص** إلى <strong>نص</strong>
           innerContent = innerContent.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
-          // الخطوة 2: تحويل *نص* إلى <em>نص</em> (بعد إزالة **)
           innerContent = innerContent.replace(/\*([^*]+?)\*/g, '<em>$1</em>');
+          innerContent = innerContent.replace(/~~(.+?)~~/g, '<del>$1</del>');
 
-          // فحص font-weight في الستايل (بعض المتصفحات تدمج bold+color في span واحد)
-          const fw = node.style && node.style.fontWeight;
-          const isBoldStyle = fw && (fw === 'bold' || fw === '700' || parseInt(fw) >= 600);
-          if (isBoldStyle && !/\<strong/.test(innerContent)) {
+          if (isUnderlineStyle && !/<u[\s>]/i.test(innerContent)) {
+            innerContent = `<u>${innerContent}</u>`;
+          }
+          if (isStrikeStyle && !/<(?:s|del|strike)[\s>]/i.test(innerContent)) {
+            innerContent = `<del>${innerContent}</del>`;
+          }
+          if ((isItalicStyle || node.nodeName === 'EM' || node.nodeName === 'I') && !/<em[\s>]/i.test(innerContent)) {
+            innerContent = `<em>${innerContent}</em>`;
+          }
+          if (isBoldStyle && !/<strong[\s>]/i.test(innerContent)) {
             innerContent = `<strong>${innerContent}</strong>`;
           }
 
-          // فحص font-style: italic
-          const isItalicStyle = node.style && node.style.fontStyle === 'italic';
-          if (isItalicStyle && !/\<em/.test(innerContent)) {
-            innerContent = `<em>${innerContent}</em>`;
-          }
-
-          // إذا كان العنصر الأصلي STRONG أو B (نص عريض مع لون مباشر)
+          let wrapped = `<span style="${styles.join('; ')}">${innerContent}</span>`;
           if (node.nodeName === 'STRONG' || node.nodeName === 'B') {
-            return `<strong><span style="${styles.join('; ')}">${innerContent}</span></strong>`;
+            wrapped = `<strong>${wrapped}</strong>`;
+          } else if (node.nodeName === 'EM' || node.nodeName === 'I') {
+            wrapped = `<em>${wrapped}</em>`;
+          } else if (node.nodeName === 'U' || node.nodeName === 'INS') {
+            wrapped = `<u>${wrapped}</u>`;
+          } else if (node.nodeName === 'S' || node.nodeName === 'DEL' || node.nodeName === 'STRIKE') {
+            wrapped = `<del>${wrapped}</del>`;
           }
-
-          return `<span style="${styles.join('; ')}">${innerContent}</span>`;
+          return wrapped;
         }
-        return content;
+
+        // تحويل وسوم <span> المنمطة عبر CSS (مثل styleWithCSS) إلى ماركداون قياسي
+        const wrapMd = (str, pre, suf) => {
+          const m = str.match(/^(\s*)([\s\S]*?)(\s*)$/);
+          if (!m || !m[2]) return str;
+          return `${m[1]}${pre}${m[2]}${suf}${m[3]}`;
+        };
+        let out = content;
+        if (isUnderlineStyle && !/^\s*<u>[\s\S]*<\/u>\s*$/i.test(out)) {
+          out = wrapMd(out, '<u>', '</u>');
+        }
+        if (isStrikeStyle && !/^\s*~~[\s\S]*~~\s*$/.test(out)) {
+          out = wrapMd(out, '~~', '~~');
+        }
+        if (isItalicStyle && !/^\s*(?:\*[^*]|\*\*\*)/.test(out)) {
+          out = wrapMd(out, '*', '*');
+        }
+        if (isBoldStyle && !/^\s*\*\*/.test(out)) {
+          out = wrapMd(out, '**', '**');
+        }
+        return out;
       }
     });
 
@@ -11806,6 +11939,8 @@ function exportDocument(format) {
         // تحديث محرر النصوص بدون وميض
         editor.value = md;
         if (classicEditor) classicEditor.value = md;
+        lastSyncedWysiwygMd = md;
+        editorModifiedSinceWysiwygSync = false;
 
         // تحديث الإحصائيات والحجرة النشطة
         updateStats(md);
@@ -12289,11 +12424,52 @@ function exportDocument(format) {
     return true;
   }
 
+  function restoreSavedWysiwygSelection(requireNonCollapsed = false) {
+    if (!isWysiwygActive || !previewContent) return null;
+    const sel = window.getSelection();
+    const hasCurrent = !!(sel && sel.rangeCount > 0 && previewContent.contains(sel.getRangeAt(0).commonAncestorContainer));
+    if (hasCurrent) {
+      const curRange = sel.getRangeAt(0);
+      if (!curRange.collapsed) {
+        savedWysiwygSelectionRange = curRange.cloneRange();
+        if (document.activeElement !== previewContent && !previewContent.contains(document.activeElement)) {
+          if ('ontouchstart' in window || navigator.maxTouchPoints > 0) {
+            previewContent.setAttribute('inputmode', 'none');
+          }
+          try { previewContent.focus({ preventScroll: true }); } catch (_) {}
+        }
+        return sel.rangeCount > 0 ? sel.getRangeAt(0) : curRange;
+      }
+      if (!requireNonCollapsed && (!savedWysiwygSelectionRange || !previewContent.contains(savedWysiwygSelectionRange.commonAncestorContainer))) {
+        return curRange;
+      }
+    }
+    if (savedWysiwygSelectionRange && previewContent.contains(savedWysiwygSelectionRange.commonAncestorContainer)) {
+      if (!requireNonCollapsed || !savedWysiwygSelectionRange.collapsed) {
+        try {
+          if ('ontouchstart' in window || navigator.maxTouchPoints > 0) {
+            previewContent.setAttribute('inputmode', 'none');
+          }
+          if (document.activeElement !== previewContent && !previewContent.contains(document.activeElement)) {
+            previewContent.focus({ preventScroll: true });
+          }
+          const activeSel = window.getSelection();
+          if (activeSel) {
+            activeSel.removeAllRanges();
+            activeSel.addRange(savedWysiwygSelectionRange.cloneRange());
+            return activeSel.rangeCount > 0 ? activeSel.getRangeAt(0) : savedWysiwygSelectionRange;
+          }
+        } catch (_) {}
+      }
+    }
+    return hasCurrent ? sel.getRangeAt(0) : null;
+  }
+
   function applyDirectionToSelection(dir) {
     if (!isWysiwygActive || (dir !== 'rtl' && dir !== 'ltr')) return false;
+    const range = restoreSavedWysiwygSelection(true);
     const sel = window.getSelection();
-    if (!sel || !sel.rangeCount) return false;
-    const range = sel.getRangeAt(0);
+    if (!sel || !range) return false;
     const evalRes = evaluateFullLineSelection(range);
     if (!evalRes.valid || !evalRes.blocks.length) return false;
 
@@ -12478,7 +12654,9 @@ function exportDocument(format) {
     const ltrBtn = document.getElementById('wysiwyg-btn-align-ltr');
     if (rtlBtn && ltrBtn) {
       const sel = window.getSelection();
-      const range = (sel && !sel.isCollapsed && sel.rangeCount > 0) ? sel.getRangeAt(0) : null;
+      let range = (sel && !sel.isCollapsed && sel.rangeCount > 0 && previewContent && previewContent.contains(sel.getRangeAt(0).commonAncestorContainer))
+        ? sel.getRangeAt(0)
+        : (savedWysiwygSelectionRange && !savedWysiwygSelectionRange.collapsed && previewContent && previewContent.contains(savedWysiwygSelectionRange.commonAncestorContainer) ? savedWysiwygSelectionRange : null);
       const evalRes = evaluateFullLineSelection(range);
 
       rtlBtn.disabled = !evalRes.valid;
@@ -12498,6 +12676,7 @@ function exportDocument(format) {
       }
     }
   }
+  window.updateWysiwygToolbarStates = updateToolbarButtonStates;
 
   // تهيئة شريط التنسيق العائم (Floating Formatting Bar - المرحلة 3)
   function setupFloatingFormatToolbar() {
@@ -12568,9 +12747,34 @@ function exportDocument(format) {
       dragHandle.addEventListener('pointercancel', onPointerUp);
     }
 
-    // منع فقدان التحديد عند النقر على أدوات الشريط
+    let _toolbarPointerInteracting = false;
+    const captureCurrentSelection = () => {
+      if (!isWysiwygActive || !previewContent) return;
+      const sel = window.getSelection();
+      if (sel && sel.rangeCount > 0 && !sel.isCollapsed && previewContent.contains(sel.getRangeAt(0).commonAncestorContainer)) {
+        savedWysiwygSelectionRange = sel.getRangeAt(0).cloneRange();
+      }
+    };
+
+    // منع فقدان التحديد عند النقر على أدوات الشريط وحفظ التحديد قبل نقل التركيز على الموبايل
+    toolbar.addEventListener('pointerdown', (e) => {
+      _toolbarPointerInteracting = true;
+      setTimeout(() => { _toolbarPointerInteracting = false; }, 350);
+      captureCurrentSelection();
+      if (e.pointerType !== 'touch' && !e.target.closest('input, textarea, select')) {
+        e.preventDefault();
+      }
+    });
+    toolbar.addEventListener('touchstart', () => {
+      _toolbarPointerInteracting = true;
+      setTimeout(() => { _toolbarPointerInteracting = false; }, 450);
+      captureCurrentSelection();
+    }, { passive: true });
     toolbar.addEventListener('mousedown', (e) => {
-      e.preventDefault();
+      captureCurrentSelection();
+      if (!e.target.closest('input, textarea, select')) {
+        e.preventDefault();
+      }
     });
 
     // ربط أوامر التنسيق بأزرار الشريط
@@ -12591,10 +12795,16 @@ function exportDocument(format) {
         } else if (cmd === 'createLink') {
           openWysiwygLinkModal();
           return;
-        } else if (cmd === 'removeFormat') {
+        }
+
+        // استعادة التحديد والتركيز المحرر على الهاتف وسطح المكتب قبل أي أمر تنفيذ
+        const restoredRange = restoreSavedWysiwygSelection(false);
+        const sel = window.getSelection();
+
+        if (cmd === 'removeFormat') {
           // مسح التنسيق الشامل الاحترافي
-          const sel = window.getSelection();
           if (sel && sel.rangeCount) {
+            try { document.execCommand('styleWithCSS', false, false); } catch (_) {}
             document.execCommand('removeFormat', false, null);
             document.execCommand('unlink', false, null);
             document.execCommand('formatBlock', false, 'P');
@@ -12615,6 +12825,10 @@ function exportDocument(format) {
               if (coloredSpan && previewContent.contains(coloredSpan)) {
                 coloredSpan.style.color = '';
                 coloredSpan.style.backgroundColor = '';
+                coloredSpan.style.fontWeight = '';
+                coloredSpan.style.fontStyle = '';
+                coloredSpan.style.textDecoration = '';
+                coloredSpan.style.textDecorationLine = '';
                 if (!coloredSpan.getAttribute('style') || !coloredSpan.getAttribute('style').trim()) {
                   const textNode = document.createTextNode(coloredSpan.textContent);
                   coloredSpan.parentNode.replaceChild(textNode, coloredSpan);
@@ -12622,18 +12836,24 @@ function exportDocument(format) {
               }
             }
           }
+          captureCurrentSelection();
           syncPreviewToMarkdown(true);
           updateToolbarButtonStates();
           return;
         } else if (cmd === 'code') {
           // تبديل كود مضمن inline code
-          const sel = window.getSelection();
           if (sel && sel.rangeCount) {
-            const range = sel.getRangeAt(0);
-            const parentCode = range.commonAncestorContainer.parentElement?.closest('code');
-            if (parentCode) {
+            const range = restoredRange || sel.getRangeAt(0);
+            const parentCode = (range.commonAncestorContainer.nodeType === Node.ELEMENT_NODE
+              ? range.commonAncestorContainer
+              : range.commonAncestorContainer.parentElement)?.closest('code');
+            if (parentCode && previewContent.contains(parentCode)) {
               const textNode = document.createTextNode(parentCode.textContent);
               parentCode.parentNode.replaceChild(textNode, parentCode);
+              const r = document.createRange();
+              r.selectNodeContents(textNode);
+              sel.removeAllRanges();
+              sel.addRange(r);
             } else {
               const fragment = range.extractContents();
               const codeEl = document.createElement('code');
@@ -12643,9 +12863,11 @@ function exportDocument(format) {
             }
           }
         } else if (cmd) {
+          try { document.execCommand('styleWithCSS', false, false); } catch (_) {}
           document.execCommand(cmd, false, val);
         }
 
+        captureCurrentSelection();
         // المزامنة الفورية مع محرر النصوص بعد التنسيق
         syncPreviewToMarkdown(true);
         updateToolbarButtonStates();
@@ -12661,6 +12883,7 @@ function exportDocument(format) {
 
       const sel = window.getSelection();
       if (!sel || sel.isCollapsed || !sel.rangeCount) {
+        if (_toolbarPointerInteracting) return;
         hideFloatingFormatToolbar();
         return;
       }
@@ -12671,15 +12894,19 @@ function exportDocument(format) {
         container = container.parentElement;
       }
       if (!container || !previewContent.contains(container)) {
+        if (_toolbarPointerInteracting) return;
         hideFloatingFormatToolbar();
         return;
       }
 
       const text = sel.toString().trim();
       if (!text) {
+        if (_toolbarPointerInteracting) return;
         hideFloatingFormatToolbar();
         return;
       }
+
+      savedWysiwygSelectionRange = range.cloneRange();
 
       const rect = range.getBoundingClientRect();
       if (rect.width === 0 && rect.height === 0) {
@@ -12848,12 +13075,18 @@ function exportDocument(format) {
 
       // تمييز ترويسة المعاينة
       updatePreviewHeaderIndicator(true);
+      editorModifiedSinceWysiwygSync = false;
+      lastSyncedWysiwygMd = editor ? editor.value : null;
+      try {
+        document.execCommand('styleWithCSS', false, false);
+      } catch (_) {}
 
       if (saveStatus) {
         saveStatus.textContent = 'وضع التحرير المباشر مفعّل — انقر للتعديل';
         saveStatus.className = 'save-badge';
       }
     } else {
+      isWysiwygComposing = false;
       document.body.classList.remove('wysiwyg-active');
       // إيقاف وضع التحرير المباشر
       if (btn) {
@@ -13113,12 +13346,85 @@ function exportDocument(format) {
           saveStatus.textContent = 'جارٍ الحفظ والكتابة في المعاينة...';
           saveStatus.className = 'save-badge saving';
         }
-        syncPreviewToMarkdown(false);
+        if (!isWysiwygComposing) {
+          syncPreviewToMarkdown(true);
+        }
+      });
+
+      previewContent.addEventListener('compositionstart', () => {
+        isWysiwygComposing = true;
+      });
+
+      previewContent.addEventListener('compositionend', () => {
+        isWysiwygComposing = false;
+        if (!isWysiwygActive) return;
+        syncPreviewToMarkdown(true);
       });
 
       previewContent.addEventListener('blur', () => {
+        isWysiwygComposing = false;
         if (!isWysiwygActive) return;
         syncPreviewToMarkdown(true);
+      });
+
+      // مراقبة طفرات DOM في المعاينة لضمان المزامنة الآنية على الموبايل واللابتوب وPWA (حتى لو تم التعديل بدون حدث input)
+      const isInternalWysiwygUiNode = (node) => {
+        const el = node && (node.nodeType === 1 ? node : node.parentElement);
+        if (!el || !el.closest) return false;
+        return !!el.closest(
+          '.wysiwyg-floating-toolbar, #wysiwyg-link-modal, #wysiwyg-color-popover, ' +
+          '.image-resizer-toolbar, .arrow-resizer-toolbar, .table-resizer-toolbar, [data-vienix-table-toolbar], ' +
+          '.resizer-handle, .resizer-corner-rotate-handle, .resizer-size-badge, .resizer-btn, .resizer-divider, ' +
+          '.diagram-zoom-controls, .code-copy-btn, .img-resize-handle, .image-action-overlay, ' +
+          '.word-trans-bubble, .pronunciation-floating-pill, .inline-translation-box'
+        );
+      };
+
+      let _wysiwygMutationQueued = false;
+      if (typeof MutationObserver !== 'undefined') {
+        const wysiwygMutationObserver = new MutationObserver((mutations) => {
+          if (!isWysiwygActive || isWysiwygSyncing || isWysiwygComposing) return;
+          const hasContentMutation = mutations.some((m) => {
+            if (isInternalWysiwygUiNode(m.target)) return false;
+            if (m.type === 'attributes' && ['class', 'contenteditable', 'inputmode', 'tabindex'].includes(m.attributeName)) {
+              return false;
+            }
+            if (m.type === 'childList') {
+              const changed = [...m.addedNodes, ...m.removedNodes];
+              if (changed.length > 0 && changed.every(n => isInternalWysiwygUiNode(n))) return false;
+            }
+            return true;
+          });
+          if (!hasContentMutation || _wysiwygMutationQueued) return;
+          _wysiwygMutationQueued = true;
+          Promise.resolve().then(() => {
+            _wysiwygMutationQueued = false;
+            if (isWysiwygActive && !isWysiwygSyncing && !isWysiwygComposing) {
+              syncPreviewToMarkdown(true);
+            }
+          });
+        });
+        wysiwygMutationObserver.observe(previewContent, {
+          childList: true,
+          subtree: true,
+          characterData: true,
+          attributes: true,
+          attributeFilter: ['style', 'dir', 'data-manual-dir', 'href', 'src', 'width', 'color']
+        });
+      }
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden' && isWysiwygActive) {
+          isWysiwygComposing = false;
+          syncPreviewToMarkdown(true);
+        }
+      });
+
+      window.addEventListener('pagehide', () => {
+        if (isWysiwygActive) {
+          isWysiwygComposing = false;
+          syncPreviewToMarkdown(true);
+        }
       });
 
       // ══════════════════════════════════════════════════════════════════════
@@ -13560,9 +13866,11 @@ function exportDocument(format) {
 
   window.openWysiwygLinkModal = function () {
     const sel = window.getSelection();
-    if (sel && sel.rangeCount > 0) {
-      savedWysiwygSelectionRange = sel.getRangeAt(0).cloneRange();
-    } else {
+    if (sel && sel.rangeCount > 0 && previewContent && previewContent.contains(sel.getRangeAt(0).commonAncestorContainer)) {
+      if (!sel.isCollapsed || !savedWysiwygSelectionRange || !previewContent.contains(savedWysiwygSelectionRange.commonAncestorContainer)) {
+        savedWysiwygSelectionRange = sel.getRangeAt(0).cloneRange();
+      }
+    } else if (!savedWysiwygSelectionRange || !previewContent || !previewContent.contains(savedWysiwygSelectionRange.commonAncestorContainer)) {
       savedWysiwygSelectionRange = null;
     }
 
@@ -13689,8 +13997,10 @@ function exportDocument(format) {
     }
 
     const sel = window.getSelection();
-    if (sel && sel.rangeCount > 0) {
-      savedWysiwygSelectionRange = sel.getRangeAt(0).cloneRange();
+    if (sel && sel.rangeCount > 0 && previewContent && previewContent.contains(sel.getRangeAt(0).commonAncestorContainer)) {
+      if (!sel.isCollapsed || !savedWysiwygSelectionRange || !previewContent.contains(savedWysiwygSelectionRange.commonAncestorContainer)) {
+        savedWysiwygSelectionRange = sel.getRangeAt(0).cloneRange();
+      }
     }
 
     activeColorType = type;
@@ -13755,12 +14065,8 @@ function exportDocument(format) {
 
   // ── أزرار الحافظة (نسخ، قص، لصق، حذف) للشريط العائم ──
   window.wysiwygClipboardAction = function (action) {
-    // استعادة التحديد المحفوظ إذا وُجد
-    if (savedWysiwygSelectionRange) {
-      const sel = window.getSelection();
-      sel.removeAllRanges();
-      sel.addRange(savedWysiwygSelectionRange);
-    }
+    // استعادة التحديد والتركيز المحفوظ إذا وُجد
+    restoreSavedWysiwygSelection(false);
 
     switch (action) {
       case 'copy':
@@ -13815,11 +14121,7 @@ function exportDocument(format) {
   };
 
   window.applyWysiwygColor = function (colorHex) {
-    if (savedWysiwygSelectionRange) {
-      const sel = window.getSelection();
-      sel.removeAllRanges();
-      sel.addRange(savedWysiwygSelectionRange);
-    }
+    restoreSavedWysiwygSelection(false);
 
     try {
       document.execCommand('styleWithCSS', false, true);
@@ -13853,6 +14155,9 @@ function exportDocument(format) {
     }
 
     closeWysiwygColorPopover();
+    try {
+      document.execCommand('styleWithCSS', false, false);
+    } catch (_) {}
     syncPreviewToMarkdown(true);
   };
 
@@ -14029,8 +14334,10 @@ function exportDocument(format) {
 
     // حفظ التحديد الحالي إن وجد
     const sel = window.getSelection();
-    if (sel && sel.rangeCount > 0) {
-      savedWysiwygSelectionRange = sel.getRangeAt(0).cloneRange();
+    if (sel && sel.rangeCount > 0 && previewContent && previewContent.contains(sel.getRangeAt(0).commonAncestorContainer)) {
+      if (!sel.isCollapsed || !savedWysiwygSelectionRange || !previewContent.contains(savedWysiwygSelectionRange.commonAncestorContainer)) {
+        savedWysiwygSelectionRange = sel.getRangeAt(0).cloneRange();
+      }
     }
 
     currentEmojiCategory = 'flaticon';
@@ -14436,8 +14743,10 @@ function exportDocument(format) {
     }
 
     const sel = window.getSelection();
-    if (sel && sel.rangeCount > 0) {
-      savedWysiwygSelectionRange = sel.getRangeAt(0).cloneRange();
+    if (sel && sel.rangeCount > 0 && previewContent && previewContent.contains(sel.getRangeAt(0).commonAncestorContainer)) {
+      if (!sel.isCollapsed || !savedWysiwygSelectionRange || !previewContent.contains(savedWysiwygSelectionRange.commonAncestorContainer)) {
+        savedWysiwygSelectionRange = sel.getRangeAt(0).cloneRange();
+      }
     }
 
     currentArrowCategory = 'all';
