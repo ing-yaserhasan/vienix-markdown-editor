@@ -2307,6 +2307,8 @@ function exportDocument(format) {
     setupImageResizers(previewContent);
     // تفعيل الأسهم الموجهة التفاعلية مع شريط الأدوات والمقابض
     setupArrowResizers(previewContent);
+    // تفعيل أزرار وإطارات تحويل الروابط إلى مشغل فيديو / إطار عرض
+    setupLinkEmbedFrames(previewContent);
 
     // إذا كان وضع التحرير المباشر مفعلاً، نحافظ على خصائص التحرير وحماية العناصر، وإلا نضمن وضع القراءة المحمي بالكامل
     if (typeof isWysiwygActive !== 'undefined' && isWysiwygActive) {
@@ -3355,8 +3357,8 @@ function exportDocument(format) {
 
   // تحويل فقط مخططات Mermaid الانسيابية إلى صور ثابتة عالية الدقة (High-Res PNG)
   async function convertMermaidSvgsToPngImages(container) {
-    // إزالة أزرار واجهة المستخدم (نسخ الكود والزوم) من نسخة التصدير
-    container.querySelectorAll('.diagram-zoom-controls, .code-copy-btn').forEach((btn) => btn.remove());
+    // إزالة أزرار واجهة المستخدم (نسخ الكود والزوم وشارات الروابط) من نسخة التصدير
+    container.querySelectorAll('.diagram-zoom-controls, .code-copy-btn, .vienix-link-embed-btn, .vienix-embed-bar').forEach((btn) => btn.remove());
 
     const svgs = Array.from(container.querySelectorAll('.mermaid > svg'));
     for (const svg of svgs) {
@@ -3448,11 +3450,31 @@ function exportDocument(format) {
   function getCleanExportHTML(containerElement) {
     const clone = (containerElement || previewContent).cloneNode(true);
 
-    // 1. إزالة جميع أزرار النسخ
-    clone.querySelectorAll('.code-copy-btn').forEach((el) => el.remove());
+    // 1. إزالة جميع أزرار النسخ وشارات تحويل الروابط
+    clone.querySelectorAll('.code-copy-btn, .vienix-link-embed-btn').forEach((el) => el.remove());
 
     // 2. إزالة جميع أزرار التحكم بالمخططات
     clone.querySelectorAll('.diagram-zoom-controls').forEach((el) => el.remove());
+
+    // 2b. تحويل إطارات الفيديو المضمنة إلى روابط واضحة وقابلة للنقر عند التصدير
+    clone.querySelectorAll('.vienix-embed-wrapper').forEach((wrapper) => {
+      const url = wrapper.getAttribute('data-embed-url') || '';
+      const label = wrapper.getAttribute('data-embed-label') || url;
+      const platform = wrapper.getAttribute('data-embed-platform') || 'فيديو';
+      if (url) {
+        const p = document.createElement('p');
+        p.style.cssText = 'margin: 12px 0; padding: 10px 14px; border: 1px solid #cbd5e1; border-radius: 8px; background: #f8fafc;';
+        const a = document.createElement('a');
+        a.href = url;
+        a.target = '_blank';
+        a.rel = 'noopener';
+        a.textContent = `🎬 ${label} (${platform}) ↗`;
+        p.appendChild(a);
+        wrapper.parentNode.replaceChild(p, wrapper);
+      } else {
+        wrapper.remove();
+      }
+    });
 
     // 3. معالجة وتطهير حاويات الصور ومقابض التحجيم لإنتاج كود نظيف وأبعاد دقيقة
     clone.querySelectorAll('.image-resizer-wrapper').forEach((wrapper) => {
@@ -9844,6 +9866,7 @@ function exportDocument(format) {
     }
     setupImageResizers(classicOutput);
     setupArrowResizers(classicOutput);
+    setupLinkEmbedFrames(classicOutput);
     setChamberContent(activeChamber, rawText);
     updateActiveChamberDotState();
   }
@@ -10666,6 +10689,509 @@ function exportDocument(format) {
       };
 
       pre.appendChild(copyBtn);
+    });
+  }
+
+  // ==========================================
+  // SMART LINK-TO-VIDEO / WEB EMBED FRAMES (تحويل الروابط لإطار عرض ذكي)
+  // ==========================================
+  const transientEmbedPrefs = new Map();
+  const VALID_EMBED_ASPECTS = ['16:9', '9:16', '1:1'];
+  const VALID_EMBED_SIZES = ['sm', 'md', 'lg'];
+  const EMBED_WIDTH_MAP = {
+    '16:9': { sm: '360px', md: '580px', lg: '100%' },
+    '9:16': { sm: '240px', md: '320px', lg: '400px' },
+    '1:1': { sm: '280px', md: '400px', lg: '520px' }
+  };
+
+  function normalizeEmbedUrl(rawUrl) {
+    try {
+      const parsed = new URL(String(rawUrl || '').trim());
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+      return parsed.href;
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function parseYoutubeSeconds(tVal) {
+    if (!tVal) return 0;
+    if (/^\d+$/.test(tVal)) return parseInt(tVal, 10);
+    let sec = 0;
+    const h = tVal.match(/(\d+)h/i);
+    const m = tVal.match(/(\d+)m/i);
+    const s = tVal.match(/(\d+)s/i);
+    if (h) sec += parseInt(h[1], 10) * 3600;
+    if (m) sec += parseInt(m[1], 10) * 60;
+    if (s) sec += parseInt(s[1], 10);
+    return sec;
+  }
+
+  function parseEmbedInfo(rawUrl) {
+    const href = normalizeEmbedUrl(rawUrl);
+    if (!href) return null;
+    const u = new URL(href);
+    const host = u.hostname.toLowerCase().replace(/^www\./, '');
+    const path = u.pathname || '';
+
+    // 1. YouTube / YouTube Shorts
+    if (host === 'youtu.be' || host.endsWith('youtube.com') || host === 'youtube-nocookie.com') {
+      let videoId = '';
+      let isShorts = false;
+      if (host === 'youtu.be') {
+        videoId = path.replace(/^\/+/, '').split('/')[0];
+      } else if (path.startsWith('/shorts/')) {
+        videoId = path.slice('/shorts/'.length).split('/')[0];
+        isShorts = true;
+      } else if (path.startsWith('/embed/') || path.startsWith('/live/') || path.startsWith('/v/')) {
+        videoId = path.split('/')[2] || '';
+      } else {
+        videoId = u.searchParams.get('v') || '';
+      }
+      if (/^[A-Za-z0-9_-]{6,20}$/.test(videoId)) {
+        const start = parseYoutubeSeconds(u.searchParams.get('t') || u.searchParams.get('start') || '');
+        return {
+          href, host,
+          platform: isShorts ? 'YouTube Shorts' : 'YouTube',
+          mediaType: 'iframe',
+          embedSrc: `https://www.youtube-nocookie.com/embed/${videoId}?rel=0&playsinline=1&autoplay=1${start ? '&start=' + start : ''}`,
+          thumbSrc: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+          defaultAspect: isShorts ? '9:16' : '16:9',
+          requiresResolve: false,
+          isGenericWeb: false
+        };
+      }
+    }
+
+    // 2. TikTok (Full + Short)
+    if (host === 'vm.tiktok.com' || host === 'vt.tiktok.com') {
+      return {
+        href, host,
+        platform: 'TikTok Short',
+        mediaType: 'iframe',
+        embedSrc: '',
+        thumbSrc: '',
+        defaultAspect: '9:16',
+        requiresResolve: true,
+        isGenericWeb: false
+      };
+    }
+    if (host === 'tiktok.com' || host.endsWith('.tiktok.com')) {
+      const m = path.match(/\/(?:video|v)\/(\d+)/i);
+      if (m) {
+        return {
+          href, host,
+          platform: 'TikTok',
+          mediaType: 'iframe',
+          embedSrc: `https://www.tiktok.com/embed/v2/${m[1]}`,
+          thumbSrc: '',
+          defaultAspect: '9:16',
+          requiresResolve: false,
+          isGenericWeb: false
+        };
+      }
+    }
+
+    // 3. Instagram (Reels / Posts / IGTV)
+    if (host === 'instagram.com' || host.endsWith('.instagram.com') || host === 'instagr.am') {
+      const m = path.match(/^\/(reel|reels|p|tv)\/([A-Za-z0-9_-]+)/i);
+      if (m) {
+        const kind = m[1].toLowerCase();
+        const seg = kind === 'p' ? 'p' : 'reel';
+        return {
+          href, host,
+          platform: kind === 'p' ? 'Instagram' : 'Instagram Reel',
+          mediaType: 'iframe',
+          embedSrc: `https://www.instagram.com/${seg}/${m[2]}/embed/`,
+          thumbSrc: '',
+          defaultAspect: kind === 'p' ? '1:1' : '9:16',
+          requiresResolve: false,
+          isGenericWeb: false
+        };
+      }
+    }
+
+    // 4. Facebook Video / Reels / fb.watch
+    if (host === 'fb.watch' || host === 'facebook.com' || host.endsWith('.facebook.com')) {
+      const isReel = path.includes('/reel/') || path.includes('/share/r/');
+      return {
+        href, host,
+        platform: isReel ? 'Facebook Reel' : 'Facebook',
+        mediaType: 'iframe',
+        embedSrc: `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(href)}&show_text=false&autoplay=true`,
+        thumbSrc: '',
+        defaultAspect: isReel ? '9:16' : '16:9',
+        requiresResolve: false,
+        isGenericWeb: false
+      };
+    }
+
+    // 5. Vimeo
+    if (host === 'vimeo.com' || host === 'player.vimeo.com') {
+      const m = path.match(/\/(?:video\/)?(\d+)/);
+      if (m) {
+        return {
+          href, host,
+          platform: 'Vimeo',
+          mediaType: 'iframe',
+          embedSrc: `https://player.vimeo.com/video/${m[1]}?autoplay=1`,
+          thumbSrc: '',
+          defaultAspect: '16:9',
+          requiresResolve: false,
+          isGenericWeb: false
+        };
+      }
+    }
+
+    // 6. Google Drive Video/File Preview
+    if (host === 'drive.google.com') {
+      const dm = path.match(/\/file\/d\/([A-Za-z0-9_-]+)/) || [null, u.searchParams.get('id')];
+      if (dm && dm[1]) {
+        return {
+          href, host,
+          platform: 'Google Drive',
+          mediaType: 'iframe',
+          embedSrc: `https://drive.google.com/file/d/${dm[1]}/preview`,
+          thumbSrc: '',
+          defaultAspect: '16:9',
+          requiresResolve: false,
+          isGenericWeb: false
+        };
+      }
+    }
+
+    // 7. Direct HTML5 Video
+    if (/\.(mp4|webm|ogg|ogv|m4v|mov)$/i.test(path)) {
+      return {
+        href, host,
+        platform: 'فيديو مباشر',
+        mediaType: 'video',
+        embedSrc: href,
+        thumbSrc: '',
+        defaultAspect: '16:9',
+        requiresResolve: false,
+        isGenericWeb: false
+      };
+    }
+
+    // 8. Generic Web Frame
+    return {
+      href, host,
+      platform: host,
+      mediaType: 'iframe',
+      embedSrc: href,
+      thumbSrc: '',
+      defaultAspect: '16:9',
+      requiresResolve: false,
+      isGenericWeb: true
+    };
+  }
+
+  function parseEmbedAttrString(attrStr, fallbackAspect) {
+    const attrs = String(attrStr || '');
+    const am = attrs.match(/aspect\s*=\s*(16:9|9:16|1:1)/i);
+    const sm = attrs.match(/size\s*=\s*(sm|md|lg)/i);
+    return {
+      aspect: am ? am[1] : (VALID_EMBED_ASPECTS.includes(fallbackAspect) ? fallbackAspect : '16:9'),
+      size: sm ? sm[1].toLowerCase() : 'md'
+    };
+  }
+
+  function findTrailingEmbedCommentNode(linkEl) {
+    let cur = linkEl.nextSibling;
+    while (cur && cur.nodeType === 3 && !cur.nodeValue.trim()) {
+      cur = cur.nextSibling;
+    }
+    if (cur && cur.nodeType === 8) {
+      const m = cur.nodeValue.match(/^\s*vienix-embed:([^>]*)\s*$/i);
+      if (m) return { node: cur, attrs: m[1] };
+    }
+    return null;
+  }
+
+  function updateMarkdownEmbedForLink(rawUrl, occurrenceIdx, metaOrNull) {
+    const targetNorm = normalizeEmbedUrl(rawUrl);
+    if (!targetNorm) return false;
+    const key = `${targetNorm}::${occurrenceIdx}`;
+    if (metaOrNull) {
+      transientEmbedPrefs.set(key, metaOrNull);
+    } else {
+      transientEmbedPrefs.delete(key);
+    }
+
+    const activeEl = (typeof isClassicMode !== 'undefined' && isClassicMode && classicEditor) ? classicEditor : editor;
+    const source = activeEl ? activeEl.value : '';
+    let seen = -1;
+    let changed = false;
+
+    const markerComment = metaOrNull
+      ? ` <!-- vienix-embed:aspect=${metaOrNull.aspect},size=${metaOrNull.size || 'md'} -->`
+      : '';
+
+    // Single left-to-right scan: leave fenced code, inline code, and images untouched; inspect links only
+    const tokenRegex = /(^|\n)(```[\s\S]*?\n```|~~~[\s\S]*?\n~~~)|`[^`\n]+`|!\[[^\]]*\]\((?:[^\s()]+|\([^\s()]*\))+\)|(\[[^\]]*\]\(((?:[^\s()]+|\([^\s()]*\))+)(?:\s+"[^"]*")?\))([ \t]*<!--\s*vienix-embed:[^>]*-->)?|(<(https?:\/\/[^>\s]+)>)([ \t]*<!--\s*vienix-embed:[^>]*-->)?|(https?:\/\/[^\s<>"'`]+)([ \t]*<!--\s*vienix-embed:[^>]*-->)?/g;
+
+    const updated = source.replace(tokenRegex, (full, ls, fence, mdFull, mdUrl, mdMeta, autoFull, autoUrl, autoMeta, bareUrl, bareMeta) => {
+      if (fence || (!mdFull && !autoFull && !bareUrl)) return full;
+
+      let candidateUrl = '';
+      let linkCore = '';
+      let trailing = '';
+
+      if (mdFull) {
+        candidateUrl = mdUrl;
+        linkCore = mdFull;
+      } else if (autoFull) {
+        candidateUrl = autoUrl;
+        linkCore = autoFull;
+      } else if (bareUrl) {
+        let trimmed = bareUrl;
+        while (trimmed.length > 8 && /[.,;:!?)]$/.test(trimmed)) {
+          if (trimmed.endsWith(')') && (trimmed.match(/\(/g) || []).length >= (trimmed.match(/\)/g) || []).length) break;
+          trailing = trimmed.slice(-1) + trailing;
+          trimmed = trimmed.slice(0, -1);
+        }
+        candidateUrl = trimmed;
+        linkCore = trimmed;
+      }
+
+      if (normalizeEmbedUrl(candidateUrl) !== targetNorm) return full;
+      seen++;
+      if (seen !== occurrenceIdx) return full;
+
+      changed = true;
+      return linkCore + trailing + markerComment;
+    });
+
+    if (changed && activeEl) {
+      if (typeof recordHistorySnapshot === 'function') recordHistorySnapshot(true);
+      if (editor) editor.value = updated;
+      if (classicEditor) classicEditor.value = updated;
+      setChamberContent(activeChamber, updated);
+      if (typeof isClassicMode !== 'undefined' && isClassicMode && typeof renderClassicMarkdown === 'function') {
+        renderClassicMarkdown();
+      } else {
+        renderMarkdown();
+      }
+      if (typeof recordHistorySnapshot === 'function') recordHistorySnapshot(true);
+    } else {
+      if (typeof isClassicMode !== 'undefined' && isClassicMode && typeof renderClassicMarkdown === 'function') {
+        renderClassicMarkdown();
+      } else {
+        renderMarkdown();
+      }
+    }
+    return true;
+  }
+
+  function applyEmbedAspectAndSize(wrapper, stage, meta) {
+    const aspect = VALID_EMBED_ASPECTS.includes(meta.aspect) ? meta.aspect : '16:9';
+    const size = VALID_EMBED_SIZES.includes(meta.size) ? meta.size : 'md';
+    const maxW = (EMBED_WIDTH_MAP[aspect] && EMBED_WIDTH_MAP[aspect][size]) || '580px';
+    wrapper.setAttribute('data-embed-aspect', aspect);
+    wrapper.setAttribute('data-embed-size', size);
+    wrapper.style.setProperty('--embed-max-w', maxW);
+    if (stage) {
+      stage.style.aspectRatio = aspect.replace(':', ' / ');
+    }
+    wrapper.querySelectorAll('.vienix-embed-aspect-btn').forEach(b => {
+      b.classList.toggle('active', b.getAttribute('data-aspect') === aspect);
+    });
+    const sizeBtn = wrapper.querySelector('.vienix-embed-size-btn');
+    if (sizeBtn) {
+      const labels = { sm: 'صغير', md: 'متوسط', lg: 'كبير' };
+      sizeBtn.textContent = labels[size] || 'متوسط';
+    }
+  }
+
+  function mountActualMediaIntoStage(stage, info) {
+    if (!stage || stage.getAttribute('data-embed-loaded') === 'true') return;
+    stage.setAttribute('data-embed-loaded', 'true');
+    if (info.mediaType === 'video') {
+      const video = document.createElement('video');
+      video.src = info.embedSrc;
+      video.controls = true;
+      video.autoplay = true;
+      video.playsInline = true;
+      video.className = 'vienix-embed-media';
+      stage.innerHTML = '';
+      stage.appendChild(video);
+      return;
+    }
+    const iframe = document.createElement('iframe');
+    iframe.src = info.embedSrc;
+    iframe.loading = 'lazy';
+    iframe.allowFullscreen = true;
+    iframe.referrerPolicy = 'strict-origin-when-cross-origin';
+    iframe.setAttribute('allow', 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen');
+    if (info.isGenericWeb) {
+      iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-popups allow-presentation');
+    }
+    iframe.className = 'vienix-embed-media';
+    stage.innerHTML = '';
+    stage.appendChild(iframe);
+  }
+
+  function buildEmbedWrapperEl(info, meta, labelText, occurrenceIdx) {
+    const wrapper = document.createElement('div');
+    wrapper.className = 'vienix-embed-wrapper';
+    wrapper.setAttribute('contenteditable', 'false');
+    wrapper.setAttribute('dir', 'ltr');
+    wrapper.setAttribute('data-embed-url', info.href);
+    wrapper.setAttribute('data-embed-label', labelText || info.href);
+    wrapper.setAttribute('data-embed-platform', info.platform);
+
+    const bar = document.createElement('div');
+    bar.className = 'vienix-embed-bar';
+    bar.innerHTML = `
+      <span class="vienix-embed-platform" title="${escapeHtml(info.href)}">${escapeHtml(info.platform)}</span>
+      <div class="vienix-embed-controls">
+        <button type="button" class="vienix-embed-ctrl vienix-embed-aspect-btn" data-aspect="16:9" title="عرضي 16:9">16:9</button>
+        <button type="button" class="vienix-embed-ctrl vienix-embed-aspect-btn" data-aspect="9:16" title="طولي 9:16">9:16</button>
+        <button type="button" class="vienix-embed-ctrl vienix-embed-aspect-btn" data-aspect="1:1" title="مربع 1:1">1:1</button>
+        <button type="button" class="vienix-embed-ctrl vienix-embed-size-btn" title="تغيير حجم الإطار">متوسط</button>
+        <a class="vienix-embed-ctrl vienix-embed-open-ext" href="${escapeHtml(info.href)}" target="_blank" rel="noopener" title="فتح الرابط خارجياً">↗</a>
+        <button type="button" class="vienix-embed-ctrl vienix-embed-revert-btn" title="إرجاع الإطار إلى رابط نصي">🔗</button>
+      </div>
+    `;
+
+    const stage = document.createElement('div');
+    stage.className = 'vienix-embed-stage';
+
+    if (info.requiresResolve) {
+      stage.innerHTML = `
+        <div class="vienix-embed-facade is-notice">
+          <div class="vienix-embed-notice-box">
+            <span class="vienix-embed-notice-title">رابط تيك توك مختصر (${escapeHtml(info.host)})</span>
+            <span class="vienix-embed-notice-desc">افتح الرابط مرة واحدة وانسخ رابط الفيديو الكامل من المتصفح لعرضه هنا مباشرة.</span>
+            <a class="vienix-embed-notice-btn" href="${escapeHtml(info.href)}" target="_blank" rel="noopener">فتح في TikTok ↗</a>
+          </div>
+        </div>
+      `;
+    } else {
+      const thumbImg = info.thumbSrc
+        ? `<img class="vienix-embed-thumb" src="${escapeHtml(info.thumbSrc)}" loading="lazy" alt="${escapeHtml(labelText || info.platform)}" />`
+        : '';
+      const subHint = info.isGenericWeb
+        ? `<span class="vienix-embed-web-hint">${escapeHtml(info.host)} • انقر لفتح الصفحة داخل الإطار</span>`
+        : '';
+      stage.innerHTML = `
+        <button type="button" class="vienix-embed-facade" aria-label="تشغيل ${escapeHtml(info.platform)}">
+          ${thumbImg}
+          <span class="vienix-embed-shade"></span>
+          <span class="vienix-embed-play-circle">
+            <svg viewBox="0 0 24 24" width="32" height="32" fill="currentColor"><polygon points="6,4 20,12 6,20"></polygon></svg>
+          </span>
+          ${subHint}
+          <div class="vienix-embed-mock-chrome" aria-hidden="true">
+            <span class="vienix-embed-mock-play">▶</span>
+            <span class="vienix-embed-mock-track"><span class="vienix-embed-mock-knob"></span></span>
+            <span class="vienix-embed-mock-icons">🔊 &nbsp;⛶ &nbsp;⋮</span>
+          </div>
+        </button>
+      `;
+      const facadeBtn = stage.querySelector('.vienix-embed-facade');
+      if (facadeBtn) {
+        facadeBtn.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          mountActualMediaIntoStage(stage, info);
+        });
+      }
+    }
+
+    wrapper.appendChild(bar);
+    wrapper.appendChild(stage);
+    applyEmbedAspectAndSize(wrapper, stage, meta);
+
+    bar.querySelectorAll('.vienix-embed-aspect-btn').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const nextAspect = btn.getAttribute('data-aspect') || '16:9';
+        meta = { aspect: nextAspect, size: wrapper.getAttribute('data-embed-size') || 'md' };
+        applyEmbedAspectAndSize(wrapper, stage, meta);
+        updateMarkdownEmbedForLink(info.href, occurrenceIdx, meta);
+      });
+    });
+
+    const sizeBtn = bar.querySelector('.vienix-embed-size-btn');
+    if (sizeBtn) {
+      sizeBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const curSize = wrapper.getAttribute('data-embed-size') || 'md';
+        const nextSize = curSize === 'sm' ? 'md' : (curSize === 'md' ? 'lg' : 'sm');
+        meta = { aspect: wrapper.getAttribute('data-embed-aspect') || info.defaultAspect, size: nextSize };
+        applyEmbedAspectAndSize(wrapper, stage, meta);
+        updateMarkdownEmbedForLink(info.href, occurrenceIdx, meta);
+      });
+    }
+
+    const revertBtn = bar.querySelector('.vienix-embed-revert-btn');
+    if (revertBtn) {
+      revertBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        updateMarkdownEmbedForLink(info.href, occurrenceIdx, null);
+      });
+    }
+
+    return wrapper;
+  }
+
+  function setupLinkEmbedFrames(container) {
+    if (!container) return;
+    const seenCounts = new Map();
+    const links = Array.from(container.querySelectorAll('a[href]'));
+
+    links.forEach(a => {
+      if (a.closest('pre, code, .mermaid, .mermaid-wrapper, .diagram-zoom-controls, .image-resizer-wrapper, .arrow-resizer-wrapper, .vienix-embed-wrapper')) {
+        return;
+      }
+      const normHref = normalizeEmbedUrl(a.getAttribute('href') || a.href);
+      if (!normHref) return;
+      const info = parseEmbedInfo(normHref);
+      if (!info) return;
+
+      const occIdx = seenCounts.get(normHref) || 0;
+      seenCounts.set(normHref, occIdx + 1);
+      const labelText = (a.textContent || normHref).trim();
+
+      const commentMatch = findTrailingEmbedCommentNode(a);
+      const transientMeta = transientEmbedPrefs.get(`${normHref}::${occIdx}`) || null;
+      const existingNextBtn = (a.nextElementSibling && a.nextElementSibling.classList && a.nextElementSibling.classList.contains('vienix-link-embed-btn'))
+        ? a.nextElementSibling : null;
+
+      if (commentMatch || transientMeta) {
+        const meta = commentMatch
+          ? parseEmbedAttrString(commentMatch.attrs, info.defaultAspect)
+          : transientMeta;
+        if (existingNextBtn) existingNextBtn.remove();
+        if (commentMatch && commentMatch.node && commentMatch.node.parentNode) {
+          commentMatch.node.parentNode.removeChild(commentMatch.node);
+        }
+        const wrapper = buildEmbedWrapperEl(info, meta, labelText, occIdx);
+        a.replaceWith(wrapper);
+        return;
+      }
+
+      if (!existingNextBtn) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'vienix-link-embed-btn';
+        btn.setAttribute('contenteditable', 'false');
+        btn.title = info.isGenericWeb
+          ? 'عرض الرابط داخل إطار في المعاينة'
+          : `تحويل رابط ${info.platform} إلى إطار فيديو`;
+        btn.innerHTML = '<svg viewBox="0 0 24 24" width="11" height="11" fill="currentColor" aria-hidden="true"><polygon points="6,4 20,12 6,20"></polygon></svg>';
+        btn.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          updateMarkdownEmbedForLink(normHref, occIdx, { aspect: info.defaultAspect, size: 'md' });
+        });
+        a.insertAdjacentElement('afterend', btn);
+      }
     });
   }
 
@@ -11746,6 +12272,8 @@ function exportDocument(format) {
           (node.classList &&
            (node.classList.contains('diagram-zoom-controls') ||
             node.classList.contains('code-copy-btn') ||
+            node.classList.contains('vienix-link-embed-btn') ||
+            node.classList.contains('vienix-embed-bar') ||
             node.classList.contains('img-resize-handle') ||
             node.classList.contains('image-action-overlay') ||
             node.classList.contains('image-resizer-toolbar') ||
@@ -11770,6 +12298,21 @@ function exportDocument(format) {
       },
       replacement: function () {
         return '';
+      }
+    });
+
+    // قاعدة استعادة إطارات الروابط والفيديو المضمنة إلى صيغة الماركداون عند التحرير المباشر
+    turndownService.addRule('preserveVienixEmbedWrapper', {
+      filter: function (node) {
+        return node.classList && node.classList.contains('vienix-embed-wrapper');
+      },
+      replacement: function (content, node) {
+        const url = node.getAttribute('data-embed-url') || '';
+        const label = (node.getAttribute('data-embed-label') || url).replace(/[\[\]]/g, '\\$&');
+        const aspect = node.getAttribute('data-embed-aspect') || '16:9';
+        const size = node.getAttribute('data-embed-size') || 'md';
+        if (!url) return '';
+        return `[${label}](${url}) <!-- vienix-embed:aspect=${aspect},size=${size} -->`;
       }
     });
 
@@ -12118,7 +12661,7 @@ function exportDocument(format) {
   function protectNonEditableElements() {
     if (!previewContent) return;
     const nonEditables = previewContent.querySelectorAll(
-      '.mermaid-wrapper, .mermaid, .diagram-zoom-controls, .code-copy-btn, .img-resize-handle, .image-action-overlay'
+      '.mermaid-wrapper, .mermaid, .diagram-zoom-controls, .code-copy-btn, .img-resize-handle, .image-action-overlay, .vienix-embed-wrapper, .vienix-link-embed-btn'
     );
     nonEditables.forEach(el => {
       el.setAttribute('contenteditable', 'false');
@@ -12218,7 +12761,7 @@ function exportDocument(format) {
         clone.querySelectorAll(
           '.image-resizer-toolbar, .arrow-resizer-toolbar, .table-resizer-toolbar, [data-vienix-table-toolbar], ' +
           '.resizer-handle, .resizer-corner-rotate-handle, .resizer-size-badge, .resizer-btn, .resizer-divider, ' +
-          '.wysiwyg-floating-toolbar, .diagram-zoom-controls, .code-copy-btn, .img-resize-handle, .image-action-overlay, ' +
+          '.wysiwyg-floating-toolbar, .diagram-zoom-controls, .code-copy-btn, .img-resize-handle, .image-action-overlay, .vienix-link-embed-btn, ' +
           '.pronunciation-speaker-btn, .pronunciation-trans-btn, .inline-translation-box, ' +
           '.pronunciation-floating-pill, .word-trans-bubble, .itb-loading, .itb-text, .bilingual-trans-tag'
         ).forEach(el => el.remove());
@@ -12419,7 +12962,7 @@ function exportDocument(format) {
   }
 
   // فحص هل التحديد يشمل كامل محتوى السطر (جملة كاملة أو كلمة واحدة وحدها على السطر)
-  const LINE_IGNORED_UI_SELECTOR = '.pronunciation-speaker-btn, .pronunciation-trans-btn, .resizer-handle, .resizer-corner-rotate-handle, .image-resizer-toolbar, .arrow-resizer-toolbar, .table-resizer-toolbar, .diagram-zoom-controls, .code-copy-btn';
+  const LINE_IGNORED_UI_SELECTOR = '.pronunciation-speaker-btn, .pronunciation-trans-btn, .resizer-handle, .resizer-corner-rotate-handle, .image-resizer-toolbar, .arrow-resizer-toolbar, .table-resizer-toolbar, .diagram-zoom-controls, .code-copy-btn, .vienix-link-embed-btn';
   const NON_WS_REGEX = /[^\s\u00A0\u200B-\u200D\uFEFF]/;
 
   function isIgnorableLineUiNode(node) {
@@ -13792,7 +14335,7 @@ function exportDocument(format) {
           '.wysiwyg-floating-toolbar, #wysiwyg-link-modal, #wysiwyg-color-popover, ' +
           '.image-resizer-toolbar, .arrow-resizer-toolbar, .table-resizer-toolbar, [data-vienix-table-toolbar], ' +
           '.resizer-handle, .resizer-corner-rotate-handle, .resizer-size-badge, .resizer-btn, .resizer-divider, ' +
-          '.diagram-zoom-controls, .code-copy-btn, .img-resize-handle, .image-action-overlay, ' +
+          '.diagram-zoom-controls, .code-copy-btn, .img-resize-handle, .image-action-overlay, .vienix-link-embed-btn, .vienix-embed-wrapper, ' +
           '.word-trans-bubble, .pronunciation-floating-pill, .inline-translation-box'
         );
       };
@@ -17716,7 +18259,7 @@ function exportDocument(format) {
         // تجاهل الروابط <a> بالكامل — لا نطق إطلاقاً على أي رابط
         if (tag === 'A' || parent.closest('a')) return NodeFilter.FILTER_REJECT;
         // تجاهل أي نص يقع داخل كتل الأكواد المتعددة <pre> أو المخططات أو عناصر النطق الموجودة مسبقاً
-        if (parent.closest('pre, a, .mermaid, .mermaid-wrapper, script, style, .diagram-zoom-controls, .preview-tools, .image-resizer-wrapper, .pronunciation-phrase, .pronunciation-word, .pronunciation-speaker-btn, .inline-translation-box')) {
+        if (parent.closest('pre, a, .mermaid, .mermaid-wrapper, script, style, .diagram-zoom-controls, .preview-tools, .image-resizer-wrapper, .vienix-link-embed-btn, .vienix-embed-wrapper, .pronunciation-phrase, .pronunciation-word, .pronunciation-speaker-btn, .inline-translation-box')) {
           return NodeFilter.FILTER_REJECT;
         }
         return NodeFilter.FILTER_ACCEPT;
@@ -18560,7 +19103,7 @@ function exportDocument(format) {
       if (vienixSettings.keepSpeakingOnClick) return;
 
       // Ignore clicks on context menu, resize handles, or preview tools
-      if (e.target.closest('.pronunciation-context-menu, .diagram-zoom-controls, .preview-tools, .image-resizer-wrapper')) {
+      if (e.target.closest('.pronunciation-context-menu, .diagram-zoom-controls, .preview-tools, .image-resizer-wrapper, .vienix-link-embed-btn, .vienix-embed-wrapper')) {
         return;
       }
 
