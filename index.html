@@ -31,7 +31,7 @@
     href="https://fonts.googleapis.com/css2?family=Almarai:wght@400;700&family=Cairo:wght@400;600;700&family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&family=Noto+Sans+Arabic:wght@300;400;500;600;700&family=Tajawal:wght@400;500;700;800&family=JetBrains+Mono:wght@400;500;600&family=Fira+Code:wght@400;500&display=swap">
   <link rel="stylesheet" href="https://fonts.googleapis.com/earlyaccess/droidarabicnaskh.css">
   <link rel="stylesheet" href="assets/fonts/tajawal.css">
-  <link rel="stylesheet" href="app/css/style.css?v=obsidian90">
+  <link rel="stylesheet" href="app/css/style.css?v=obsidian91">
   <link rel="stylesheet" href="app/css/classic.css?v=obsidian4">
 </head>
 
@@ -3031,6 +3031,138 @@
               </div>
             </div>
 
+            <!-- تخصيص خطوط وألوان مستكشف الملفات (البطاقات والشجرة) -->
+            <div class="settings-group settings-explorer-typo-card" id="settings-explorer-typo-group">
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px;">
+                <label class="settings-label" style="margin: 0; display: flex; align-items: center; gap: 6px;">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" style="color: #059669;">
+                    <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+                  </svg>
+                  <span>خطوط وألوان مستكشف الملفات</span>
+                </label>
+                <button type="button" class="settings-mini-btn" onclick="resetExplorerTypographySettings()">إعادة الافتراضي</button>
+              </div>
+              <span class="settings-toggle-desc" style="display: block; margin-bottom: 10px;">
+                تخصيص نوع الخط، ألوان خطوط المجلدات وعناوين الملفات والنص التعريفي الأحمر، بالإضافة للحجم والسماكة.
+              </span>
+
+              <div class="settings-explorer-typo-cell" style="margin-bottom: 10px;">
+                <label class="settings-explorer-sublabel" for="s-explorer-font-family">نوع خط المستكشف</label>
+                <select class="settings-select" id="s-explorer-font-family" onchange="applySetting('explorerFontFamily', this.value)">
+                  <option value="system" selected>الافتراضي (خط العرض الواضح / النظام)</option>
+                  <option value="'Tajawal', sans-serif">Tajawal (تجوال)</option>
+                  <option value="'Cairo', sans-serif">Cairo (القاهرة)</option>
+                  <option value="'IBM Plex Sans Arabic', sans-serif">IBM Plex Sans Arabic</option>
+                  <option value="'Noto Sans Arabic', sans-serif">Noto Sans Arabic</option>
+                  <option value="'Almarai', sans-serif">Almarai (المراعي)</option>
+                  <option value="'Droid Arabic Naskh', serif">Droid Arabic Naskh</option>
+                </select>
+              </div>
+
+              <div class="settings-explorer-typo-grid">
+                <div class="settings-explorer-typo-cell">
+                  <span class="settings-explorer-sublabel">لون خط المجلدات</span>
+                  <div class="settings-color-row">
+                    <input type="color" class="settings-color-picker" id="s-explorer-folder-color" value="#212121"
+                      oninput="applySetting('explorerFolderTextColor', this.value)">
+                    <span class="settings-color-label" id="s-explorer-folder-color-label">افتراضي</span>
+                    <button type="button" class="settings-mini-btn" onclick="applySetting('explorerFolderTextColor', '')">افتراضي</button>
+                  </div>
+                </div>
+
+                <div class="settings-explorer-typo-cell">
+                  <span class="settings-explorer-sublabel">لون عنوان الملف</span>
+                  <div class="settings-color-row">
+                    <input type="color" class="settings-color-picker" id="s-explorer-title-color" value="#212121"
+                      oninput="applySetting('explorerFileTitleColor', this.value)">
+                    <span class="settings-color-label" id="s-explorer-title-color-label">افتراضي</span>
+                    <button type="button" class="settings-mini-btn" onclick="applySetting('explorerFileTitleColor', '')">افتراضي</button>
+                  </div>
+                </div>
+
+                <div class="settings-explorer-typo-cell">
+                  <span class="settings-explorer-sublabel">لون النص التعريفي (النص الأحمر)</span>
+                  <div class="settings-color-row">
+                    <input type="color" class="settings-color-picker" id="s-explorer-subtitle-color" value="#b93855"
+                      oninput="applySetting('explorerSubtitleColor', this.value)">
+                    <span class="settings-color-label" id="s-explorer-subtitle-color-label">افتراضي</span>
+                    <button type="button" class="settings-mini-btn" onclick="applySetting('explorerSubtitleColor', '')">افتراضي</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="settings-explorer-typo-grid" style="margin-top: 12px;">
+                <div class="settings-explorer-typo-cell">
+                  <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <span class="settings-explorer-sublabel">حجم خط المجلد</span>
+                    <span class="settings-slider-value" id="s-explorer-folder-size-val">افتراضي</span>
+                  </div>
+                  <div class="settings-slider-row">
+                    <input type="range" class="settings-slider" id="s-explorer-folder-size" min="13" max="24" value="17" step="1"
+                      oninput="applySetting('explorerFolderFontSize', this.value)">
+                    <button type="button" class="settings-mini-btn" onclick="applySetting('explorerFolderFontSize', '')">افتراضي</button>
+                  </div>
+                </div>
+
+                <div class="settings-explorer-typo-cell">
+                  <label class="settings-explorer-sublabel" for="s-explorer-folder-weight">سماكة خط المجلد</label>
+                  <select class="settings-select" id="s-explorer-folder-weight" onchange="applySetting('explorerFolderFontWeight', this.value)">
+                    <option value="300">خفيف (300)</option>
+                    <option value="400">عادي (400)</option>
+                    <option value="500" selected>متوسط - الافتراضي (500)</option>
+                    <option value="600">شبه عريض (600)</option>
+                    <option value="700">عريض (700)</option>
+                  </select>
+                </div>
+
+                <div class="settings-explorer-typo-cell">
+                  <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <span class="settings-explorer-sublabel">حجم عنوان الملف</span>
+                    <span class="settings-slider-value" id="s-explorer-title-size-val">افتراضي</span>
+                  </div>
+                  <div class="settings-slider-row">
+                    <input type="range" class="settings-slider" id="s-explorer-title-size" min="12" max="24" value="16" step="1"
+                      oninput="applySetting('explorerTitleFontSize', this.value)">
+                    <button type="button" class="settings-mini-btn" onclick="applySetting('explorerTitleFontSize', '')">افتراضي</button>
+                  </div>
+                </div>
+
+                <div class="settings-explorer-typo-cell">
+                  <label class="settings-explorer-sublabel" for="s-explorer-title-weight">سماكة عنوان الملف</label>
+                  <select class="settings-select" id="s-explorer-title-weight" onchange="applySetting('explorerTitleFontWeight', this.value)">
+                    <option value="300">خفيف (300)</option>
+                    <option value="400">عادي (400)</option>
+                    <option value="500" selected>متوسط - الافتراضي (500)</option>
+                    <option value="600">شبه عريض (600)</option>
+                    <option value="700">عريض (700)</option>
+                  </select>
+                </div>
+
+                <div class="settings-explorer-typo-cell">
+                  <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <span class="settings-explorer-sublabel">حجم النص التعريفي</span>
+                    <span class="settings-slider-value" id="s-explorer-subtitle-size-val">افتراضي</span>
+                  </div>
+                  <div class="settings-slider-row">
+                    <input type="range" class="settings-slider" id="s-explorer-subtitle-size" min="11" max="22" value="13" step="1"
+                      oninput="applySetting('explorerSubtitleFontSize', this.value)">
+                    <button type="button" class="settings-mini-btn" onclick="applySetting('explorerSubtitleFontSize', '')">افتراضي</button>
+                  </div>
+                </div>
+
+                <div class="settings-explorer-typo-cell">
+                  <label class="settings-explorer-sublabel" for="s-explorer-subtitle-weight">سماكة النص التعريفي</label>
+                  <select class="settings-select" id="s-explorer-subtitle-weight" onchange="applySetting('explorerSubtitleFontWeight', this.value)">
+                    <option value="300">خفيف (300)</option>
+                    <option value="400" selected>عادي - الافتراضي (400)</option>
+                    <option value="500">متوسط (500)</option>
+                    <option value="600">شبه عريض (600)</option>
+                    <option value="700">عريض (700)</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
             <div class="settings-group">
               <label class="settings-label">وضع المظهر</label>
               <div class="settings-radio-group">
@@ -4030,7 +4162,7 @@
   <script src="app/js/vienix-idb.js?v=2.5"></script>
 
   <!-- Application Main Script -->
-  <script src="app/js/rtlmd.js?v=obsidian125"></script>
+  <script src="app/js/rtlmd.js?v=obsidian126"></script>
 
   <!-- Storage Health Monitor & Full Workspace Backup Module (Phase 0) -->
   <script src="app/js/storage-backup.js?v=2.6"></script>

@@ -13297,6 +13297,17 @@ body:not(.wysiwyg-active) .image-resizer-wrapper.is-emoji-wrapper img,
   color: #1d4ed8 !important;
 }
 
+.explorer-view-mode-btn.is-swapped {
+  background: rgba(16, 185, 129, 0.16) !important;
+  color: #059669 !important;
+  box-shadow: 0 0 0 1.5px rgba(16, 185, 129, 0.48);
+}
+
+.explorer-view-mode-btn.is-swapped:hover {
+  background: rgba(16, 185, 129, 0.24) !important;
+  color: #047857 !important;
+}
+
 [data-theme="dark"] .explorer-view-mode-btn {
   color: #94a3b8;
   background: transparent;
@@ -13317,6 +13328,12 @@ body:not(.wysiwyg-active) .image-resizer-wrapper.is-emoji-wrapper img,
   background: rgba(96, 165, 250, 0.22) !important;
   color: #93c5fd !important;
   box-shadow: 0 0 0 1.5px rgba(96, 165, 250, 0.52);
+}
+
+[data-theme="dark"] .explorer-view-mode-btn.is-swapped {
+  background: rgba(52, 211, 153, 0.22) !important;
+  color: #34d399 !important;
+  box-shadow: 0 0 0 1.5px rgba(52, 211, 153, 0.52);
 }
 
 .explorer-drawer.is-card-view {
@@ -13342,8 +13359,24 @@ body:not(.wysiwyg-active) .image-resizer-wrapper.is-emoji-wrapper img,
   }
 }
 
+.obsidian-tree {
+  font-family: var(--explorer-font-family, inherit);
+}
+
+.obsidian-tree .obsidian-folder-name {
+  color: var(--explorer-folder-color, inherit);
+}
+
+.obsidian-tree .obsidian-item-title {
+  color: var(--explorer-title-color, var(--text-primary, #1e293b));
+}
+
+[data-theme="dark"] .obsidian-tree .obsidian-item-title {
+  color: var(--explorer-title-color, #e2e8f0);
+}
+
 .obsidian-tree.explorer-card-view {
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, ui-sans-serif, system-ui, sans-serif !important;
+  font-family: var(--explorer-font-family, -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, ui-sans-serif, system-ui, sans-serif) !important;
   font-feature-settings: "liga" 0;
   padding: 8px 10px 18px 10px;
   gap: 8px;
@@ -13373,14 +13406,14 @@ body:not(.wysiwyg-active) .image-resizer-wrapper.is-emoji-wrapper img,
 }
 
 .obsidian-tree.explorer-card-view .obsidian-folder-name {
-  font-size: 1.05rem;
-  font-weight: 500;
-  color: #212121;
+  font-size: var(--explorer-folder-size, 1.05rem);
+  font-weight: var(--explorer-folder-weight, 500);
+  color: var(--explorer-folder-color, #212121);
   letter-spacing: 0;
 }
 
 [data-theme="dark"] .obsidian-tree.explorer-card-view .obsidian-folder-name {
-  color: #e5e7eb;
+  color: var(--explorer-folder-color, #e5e7eb);
 }
 
 .obsidian-tree.explorer-card-view .obsidian-folder-count {
@@ -13520,22 +13553,22 @@ body:not(.wysiwyg-active) .image-resizer-wrapper.is-emoji-wrapper img,
 }
 
 .obsidian-tree.explorer-card-view .obsidian-item-title {
-  font-size: 0.98rem;
-  font-weight: 500;
-  color: #212121;
+  font-size: var(--explorer-title-size, 0.98rem);
+  font-weight: var(--explorer-title-weight, 500);
+  color: var(--explorer-title-color, #212121);
   line-height: 1.45;
   width: 100%;
 }
 
 [data-theme="dark"] .obsidian-tree.explorer-card-view .obsidian-item-title {
-  color: #e2e8f0;
+  color: var(--explorer-title-color, #e2e8f0);
 }
 
 .obsidian-tree.explorer-card-view .explorer-card-subtitle {
   display: block;
-  font-size: 0.82rem;
-  font-weight: 400;
-  color: #b93855;
+  font-size: var(--explorer-subtitle-size, 0.82rem);
+  font-weight: var(--explorer-subtitle-weight, 400);
+  color: var(--explorer-subtitle-color, #b93855);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -13544,7 +13577,7 @@ body:not(.wysiwyg-active) .image-resizer-wrapper.is-emoji-wrapper img,
 }
 
 [data-theme="dark"] .obsidian-tree.explorer-card-view .explorer-card-subtitle {
-  color: #fda4af;
+  color: var(--explorer-subtitle-color, #fda4af);
 }
 
 .obsidian-tree.explorer-card-view .obsidian-active-indicator {
@@ -13589,9 +13622,9 @@ body:not(.wysiwyg-active) .image-resizer-wrapper.is-emoji-wrapper img,
   display: contents;
 }
 
-/* نمط البطاقات الموسّع (الوضعية 2): إظهار النص كاملاً متعدد الأسطر وإنزال بلوك الأيقونات تحت النص */
-.obsidian-tree.explorer-card-expanded .obsidian-folder-header,
-.obsidian-tree.explorer-card-expanded .obsidian-folder.sub-folder .obsidian-folder-header {
+/* نمط البطاقات الموسّع (2) + المتبدّل بسطرين (3): المجلدات كبطاقات والنص بدون قص أفقياً */
+.obsidian-tree:is(.explorer-card-expanded, .explorer-card-swapped) .obsidian-folder-header,
+.obsidian-tree:is(.explorer-card-expanded, .explorer-card-swapped) .obsidian-folder.sub-folder .obsidian-folder-header {
   background: #ffffff;
   border: 1px solid rgba(15, 23, 42, 0.06);
   border-radius: 14px;
@@ -13602,22 +13635,22 @@ body:not(.wysiwyg-active) .image-resizer-wrapper.is-emoji-wrapper img,
   row-gap: 6px;
 }
 
-[data-theme="dark"] .obsidian-tree.explorer-card-expanded .obsidian-folder-header,
-[data-theme="dark"] .obsidian-tree.explorer-card-expanded .obsidian-folder.sub-folder .obsidian-folder-header {
+[data-theme="dark"] .obsidian-tree:is(.explorer-card-expanded, .explorer-card-swapped) .obsidian-folder-header,
+[data-theme="dark"] .obsidian-tree:is(.explorer-card-expanded, .explorer-card-swapped) .obsidian-folder.sub-folder .obsidian-folder-header {
   background: #1f2430;
   border-color: rgba(255, 255, 255, 0.07);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.24);
 }
 
-.obsidian-tree.explorer-card-expanded .obsidian-folder-arrow {
+.obsidian-tree:is(.explorer-card-expanded, .explorer-card-swapped) .obsidian-folder-arrow {
   margin-top: 3px;
 }
 
-.obsidian-tree.explorer-card-expanded .obsidian-folder-icon {
+.obsidian-tree:is(.explorer-card-expanded, .explorer-card-swapped) .obsidian-folder-icon {
   margin-top: 1px;
 }
 
-.obsidian-tree.explorer-card-expanded .obsidian-folder-name {
+.obsidian-tree:is(.explorer-card-expanded, .explorer-card-swapped) .obsidian-folder-name {
   flex: 1 1 0;
   min-width: 0;
   white-space: normal;
@@ -13628,7 +13661,7 @@ body:not(.wysiwyg-active) .image-resizer-wrapper.is-emoji-wrapper img,
   line-height: 1.48;
 }
 
-.obsidian-tree.explorer-card-expanded .explorer-folder-card-tail {
+.obsidian-tree:is(.explorer-card-expanded, .explorer-card-swapped) .explorer-folder-card-tail {
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -13638,7 +13671,7 @@ body:not(.wysiwyg-active) .image-resizer-wrapper.is-emoji-wrapper img,
   padding-top: 1px;
 }
 
-.obsidian-tree.explorer-card-expanded .explorer-folder-card-actions {
+.obsidian-tree:is(.explorer-card-expanded, .explorer-card-swapped) .explorer-folder-card-actions {
   margin-inline-start: 0;
 }
 
@@ -13674,6 +13707,109 @@ body:not(.wysiwyg-active) .image-resizer-wrapper.is-emoji-wrapper img,
   justify-content: flex-end;
   gap: 4px;
   margin-top: 2px;
+}
+
+/* نمط البطاقات المتبدّل بسطرين (الوضعية 3 / الشكل الرابع): أيقونة + عنوان ← بلوك الأيقونات ← سطرين نص أحمر مع (...) */
+.obsidian-tree.explorer-card-swapped .obsidian-tree-item {
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 13px 14px 13px 14px;
+  border-radius: 16px;
+  row-gap: 0;
+  column-gap: 10px;
+}
+
+.obsidian-tree.explorer-card-swapped .explorer-card-file-icon {
+  flex: 0 0 auto;
+}
+
+.obsidian-tree.explorer-card-swapped .obsidian-item-title-row {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.obsidian-tree.explorer-card-swapped .obsidian-item-title {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+
+.obsidian-tree.explorer-card-swapped .obsidian-item-actions {
+  flex: 0 0 100%;
+  width: 100%;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 6px;
+  margin-bottom: 10px;
+}
+
+.obsidian-tree.explorer-card-swapped .obsidian-item-actions:last-child {
+  margin-bottom: 0;
+}
+
+.obsidian-tree.explorer-card-swapped .obsidian-action-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+}
+
+.obsidian-tree.explorer-card-swapped .obsidian-action-btn svg {
+  width: 15px;
+  height: 15px;
+}
+
+.obsidian-tree.explorer-card-swapped .explorer-card-subtitle-swapped {
+  flex: 0 0 100%;
+  width: 100%;
+  display: -webkit-box !important;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
+
+/* بطاقة إعدادات خطوط وألوان المستكشف داخل نافذة الإعدادات */
+.settings-explorer-typo-card {
+  background: rgba(16, 185, 129, 0.045);
+  border: 1px solid rgba(16, 185, 129, 0.22);
+  border-radius: var(--radius-md, 10px);
+  padding: 13px 15px;
+  margin-bottom: 14px;
+}
+
+[data-theme="dark"] .settings-explorer-typo-card {
+  background: rgba(16, 185, 129, 0.09);
+  border-color: rgba(52, 211, 153, 0.28);
+}
+
+.settings-explorer-typo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 10px 14px;
+  margin-top: 10px;
+}
+
+.settings-explorer-typo-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.settings-explorer-sublabel {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-secondary, #475569);
+}
+
+[data-theme="dark"] .settings-explorer-sublabel {
+  color: #cbd5e1;
 }
 
 /* نافذة اختيار لون أيقونة المجلد / الملف (مطابقة للصورة 3) */

@@ -85,7 +85,18 @@
     groqKey: '',
     // Quick Preview System
     quickPreviewEnabled: true,
-    quickPreviewSize: 'compact'
+    quickPreviewSize: 'compact',
+    // Explorer Typography & Colors (خطوط وألوان مستكشف الملفات)
+    explorerFontFamily: 'system',
+    explorerFolderTextColor: '',
+    explorerFileTitleColor: '',
+    explorerSubtitleColor: '',
+    explorerFolderFontSize: '',
+    explorerFolderFontWeight: '500',
+    explorerTitleFontSize: '',
+    explorerTitleFontWeight: '500',
+    explorerSubtitleFontSize: '',
+    explorerSubtitleFontWeight: '400'
   };
 
   var vienixSettings = Object.assign({}, SETTINGS_DEFAULTS);
@@ -281,6 +292,24 @@
           updateQuickPreviewSizeUI(value || 'compact');
         }
         break;
+
+      case 'explorerFontFamily':
+      case 'explorerFolderTextColor':
+      case 'explorerFileTitleColor':
+      case 'explorerSubtitleColor':
+      case 'explorerFolderFontSize':
+      case 'explorerFolderFontWeight':
+      case 'explorerTitleFontSize':
+      case 'explorerTitleFontWeight':
+      case 'explorerSubtitleFontSize':
+      case 'explorerSubtitleFontWeight':
+        if (typeof applyExplorerTypographySettings === 'function') {
+          applyExplorerTypographySettings();
+        }
+        if (typeof syncExplorerTypoControlsUI === 'function') {
+          syncExplorerTypoControlsUI();
+        }
+        break;
     }
   }
 
@@ -457,6 +486,83 @@
     }
   };
 
+  /** Maps explorer typography/color settings keys to root CSS custom properties. */
+  const EXPLORER_TYPO_VARS = [
+    ['explorerFontFamily', '--explorer-font-family', v => (v && v !== 'system') ? v : ''],
+    ['explorerFolderTextColor', '--explorer-folder-color', v => (v && String(v).trim()) ? String(v).trim() : ''],
+    ['explorerFileTitleColor', '--explorer-title-color', v => (v && String(v).trim()) ? String(v).trim() : ''],
+    ['explorerSubtitleColor', '--explorer-subtitle-color', v => (v && String(v).trim()) ? String(v).trim() : ''],
+    ['explorerFolderFontSize', '--explorer-folder-size', v => (v && !isNaN(parseFloat(v))) ? `${parseFloat(v)}px` : ''],
+    ['explorerFolderFontWeight', '--explorer-folder-weight', v => (v && String(v).trim()) ? String(v).trim() : ''],
+    ['explorerTitleFontSize', '--explorer-title-size', v => (v && !isNaN(parseFloat(v))) ? `${parseFloat(v)}px` : ''],
+    ['explorerTitleFontWeight', '--explorer-title-weight', v => (v && String(v).trim()) ? String(v).trim() : ''],
+    ['explorerSubtitleFontSize', '--explorer-subtitle-size', v => (v && !isNaN(parseFloat(v))) ? `${parseFloat(v)}px` : ''],
+    ['explorerSubtitleFontWeight', '--explorer-subtitle-weight', v => (v && String(v).trim()) ? String(v).trim() : '']
+  ];
+
+  window.applyExplorerTypographySettings = function () {
+    const rootStyle = document.documentElement.style;
+    const s = vienixSettings || SETTINGS_DEFAULTS;
+    EXPLORER_TYPO_VARS.forEach(([key, cssVar, transform]) => {
+      const resolved = transform(s[key]);
+      if (resolved) {
+        rootStyle.setProperty(cssVar, resolved);
+      } else {
+        rootStyle.removeProperty(cssVar);
+      }
+    });
+  };
+
+  window.syncExplorerTypoControlsUI = function () {
+    const s = vienixSettings || SETTINGS_DEFAULTS;
+    const fontSel = document.getElementById('s-explorer-font-family');
+    if (fontSel) fontSel.value = s.explorerFontFamily || 'system';
+
+    const syncColor = (pickerId, labelId, val, fallbackHex) => {
+      const picker = document.getElementById(pickerId);
+      const label = document.getElementById(labelId);
+      const clean = (val && String(val).trim()) ? String(val).trim() : '';
+      if (picker) picker.value = clean || fallbackHex;
+      if (label) label.textContent = clean || 'افتراضي';
+    };
+    syncColor('s-explorer-folder-color', 's-explorer-folder-color-label', s.explorerFolderTextColor, '#212121');
+    syncColor('s-explorer-title-color', 's-explorer-title-color-label', s.explorerFileTitleColor, '#212121');
+    syncColor('s-explorer-subtitle-color', 's-explorer-subtitle-color-label', s.explorerSubtitleColor, '#b93855');
+
+    const syncSize = (sliderId, labelId, val, defaultNum) => {
+      const slider = document.getElementById(sliderId);
+      const label = document.getElementById(labelId);
+      const num = parseFloat(val);
+      const hasCustom = val !== '' && val !== undefined && val !== null && !isNaN(num);
+      if (slider) slider.value = hasCustom ? String(num) : String(defaultNum);
+      if (label) label.textContent = hasCustom ? `${num}px` : 'افتراضي';
+    };
+    syncSize('s-explorer-folder-size', 's-explorer-folder-size-val', s.explorerFolderFontSize, 17);
+    syncSize('s-explorer-title-size', 's-explorer-title-size-val', s.explorerTitleFontSize, 16);
+    syncSize('s-explorer-subtitle-size', 's-explorer-subtitle-size-val', s.explorerSubtitleFontSize, 13);
+
+    const syncWeight = (selId, val, def) => {
+      const el = document.getElementById(selId);
+      if (el) el.value = val || def;
+    };
+    syncWeight('s-explorer-folder-weight', s.explorerFolderFontWeight, '500');
+    syncWeight('s-explorer-title-weight', s.explorerTitleFontWeight, '500');
+    syncWeight('s-explorer-subtitle-weight', s.explorerSubtitleFontWeight, '400');
+  };
+
+  window.resetExplorerTypographySettings = function () {
+    EXPLORER_TYPO_VARS.forEach(([key]) => {
+      vienixSettings[key] = SETTINGS_DEFAULTS[key];
+    });
+    window.vienixSettings = vienixSettings;
+    saveSettings();
+    applyExplorerTypographySettings();
+    syncExplorerTypoControlsUI();
+    if (typeof showToast === 'function') {
+      showToast('تمت إعادة خطوط وألوان المستكشف للوضع الافتراضي ✓', 'info');
+    }
+  };
+
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', function () {
       if (typeof window.applyComfortReadingMode === 'function') {
@@ -542,6 +648,9 @@
     }
     if (typeof applyPreviewFont === 'function') {
       applyPreviewFont(vienixSettings.previewFont || 'system');
+    }
+    if (typeof applyExplorerTypographySettings === 'function') {
+      applyExplorerTypographySettings();
     }
     if (typeof updateGlobalBilingualBtnVisibility === 'function') {
       updateGlobalBilingualBtnVisibility();
@@ -7393,7 +7502,7 @@ function exportDocument(format) {
         const parsed = JSON.parse(raw);
         if (parsed && typeof parsed === 'object') {
           let viewMode = parsed.viewMode;
-          if (viewMode !== 'compact' && viewMode !== 'card' && viewMode !== 'expanded') {
+          if (viewMode !== 'compact' && viewMode !== 'card' && viewMode !== 'expanded' && viewMode !== 'swapped') {
             viewMode = parsed.cardView ? 'card' : 'compact';
           }
           return {
@@ -7417,36 +7526,44 @@ function exportDocument(format) {
   function applyExplorerViewModeUI() {
     const prefs = getExplorerUiPrefs();
     const viewMode = prefs.viewMode || (prefs.cardView ? 'card' : 'compact');
-    const isCardLike = viewMode === 'card' || viewMode === 'expanded';
+    const isCardLike = viewMode === 'card' || viewMode === 'expanded' || viewMode === 'swapped';
     const isExpanded = viewMode === 'expanded';
+    const isSwapped = viewMode === 'swapped';
     const drawer = document.getElementById('explorer-drawer');
     const tree = document.getElementById('explorer-tree');
     const btn = document.getElementById('btn-toggle-explorer-card-view');
     if (drawer) {
       drawer.classList.toggle('is-card-view', isCardLike);
       drawer.classList.toggle('is-card-expanded', isExpanded);
+      drawer.classList.toggle('is-card-swapped', isSwapped);
     }
     if (tree) {
       tree.classList.toggle('explorer-card-view', isCardLike);
       tree.classList.toggle('explorer-card-expanded', isExpanded);
+      tree.classList.toggle('explorer-card-swapped', isSwapped);
     }
     if (btn) {
       btn.classList.toggle('is-active', viewMode === 'card');
       btn.classList.toggle('is-expanded', isExpanded);
+      btn.classList.toggle('is-swapped', isSwapped);
       btn.setAttribute('aria-pressed', isCardLike ? 'true' : 'false');
       btn.setAttribute('data-view-mode', viewMode);
-      btn.title = viewMode === 'expanded'
-        ? 'عرض البطاقات الموسّع (2) — انقر للإيقاف والعودة للنمط التقليدي'
-        : (viewMode === 'card'
-          ? 'عرض البطاقات (1) — انقر للتبديل إلى العرض الموسّع الكامل (2)'
-          : 'النمط التقليدي — انقر للتبديل إلى عرض البطاقات (1)');
+      const titles = {
+        compact: 'النمط التقليدي — انقر للتبديل إلى عرض البطاقات (1)',
+        card: 'عرض البطاقات (1) — انقر للتبديل إلى العرض الموسّع الكامل (2)',
+        expanded: 'عرض البطاقات الموسّع (2) — انقر للتبديل إلى العرض المتبدّل بسطرين (3)',
+        swapped: 'عرض البطاقات المتبدّل بسطرين (3) — انقر للإطفاء والعودة للنمط التقليدي'
+      };
+      btn.title = titles[viewMode] || titles.compact;
     }
   }
 
   window.toggleExplorerCardView = function () {
     const prefs = getExplorerUiPrefs();
     const current = prefs.viewMode || (prefs.cardView ? 'card' : 'compact');
-    const next = current === 'compact' ? 'card' : (current === 'card' ? 'expanded' : 'compact');
+    const order = ['compact', 'card', 'expanded', 'swapped'];
+    const idx = order.indexOf(current);
+    const next = order[(idx + 1) % order.length];
     prefs.viewMode = next;
     prefs.cardView = next !== 'compact';
     saveExplorerUiPrefs(prefs);
@@ -7568,7 +7685,7 @@ function exportDocument(format) {
       .trim();
   }
 
-  function extractExplorerCardDisplay(rawTitle, rawContent, fallbackTitle, allowFullText = false) {
+  function extractExplorerCardDisplay(rawTitle, rawContent, fallbackTitle, viewMode = 'card') {
     const lines = String(rawContent || '')
       .split(/\r?\n/)
       .map(cleanDisplayMarkdownLine)
@@ -7579,15 +7696,20 @@ function exportDocument(format) {
       ? (lines[0] || fallbackTitle || 'بدون عنوان')
       : cleanedTitle;
     let subtitle = '';
-    for (const l of lines) {
-      if (l !== displayTitle) {
-        subtitle = l;
-        break;
+    if (viewMode === 'swapped') {
+      subtitle = lines.filter(l => l !== displayTitle).join(' ').slice(0, 420);
+    } else {
+      for (const l of lines) {
+        if (l !== displayTitle) {
+          subtitle = l;
+          break;
+        }
       }
     }
+    const isFull = viewMode === 'expanded' || viewMode === 'swapped';
     return {
-      displayTitle: allowFullText ? displayTitle : displayTitle.slice(0, 80),
-      subtitle: allowFullText ? subtitle : subtitle.slice(0, 75)
+      displayTitle: isFull ? displayTitle : displayTitle.slice(0, 80),
+      subtitle: isFull ? subtitle : subtitle.slice(0, 75)
     };
   }
 
@@ -7597,8 +7719,9 @@ function exportDocument(format) {
   function renderChambersExplorerTree() {
     applyExplorerViewModeUI();
     const uiPrefs = getExplorerUiPrefs();
+    const currentViewMode = uiPrefs.viewMode || (uiPrefs.cardView ? 'card' : 'compact');
     const isCardView = !!uiPrefs.cardView;
-    const isExpandedCardView = uiPrefs.viewMode === 'expanded';
+    const isSwappedCardView = currentViewMode === 'swapped';
     const paletteSvg = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><circle cx="13.5" cy="6.5" r=".8" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".8" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".8" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".8" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>`;
     const treeEl = document.getElementById('explorer-tree');
     if (!treeEl) return;
@@ -7729,9 +7852,11 @@ function exportDocument(format) {
       const colorTargetId = `ch_${item.num}`;
       const fileColor = uiPrefs.fileColors[colorTargetId] || '';
       const cardIconSvg = isCardView ? buildExplorerFileCardSvg(fileColor) : '';
-      const cardDisplay = isCardView ? extractExplorerCardDisplay(item.title, item.content, `ملف ${formattedNum}`, isExpandedCardView) : null;
+      const cardDisplay = isCardView ? extractExplorerCardDisplay(item.title, item.content, `ملف ${formattedNum}`, currentViewMode) : null;
       const shownTitle = cardDisplay ? cardDisplay.displayTitle : item.title;
-      const shownSubtitle = (cardDisplay && cardDisplay.subtitle) ? `<span class="explorer-card-subtitle" dir="auto">${escapeHtml(cardDisplay.subtitle)}</span>` : '';
+      const shownSubtitle = (cardDisplay && cardDisplay.subtitle)
+        ? `<span class="explorer-card-subtitle${isSwappedCardView ? ' explorer-card-subtitle-swapped' : ''}" dir="auto">${escapeHtml(cardDisplay.subtitle)}</span>`
+        : '';
 
       return `
         <div class="obsidian-tree-item ${item.isActive ? 'active' : ''}"
@@ -7750,7 +7875,7 @@ function exportDocument(format) {
           <span class="explorer-card-file-icon" title="ملف ${formattedNum}">${cardIconSvg}</span>
           <div class="obsidian-item-title-row" id="tree-title-row-${item.num}">
             <span class="obsidian-item-title" id="tree-title-${item.num}" dir="auto" title="${escapeHtml(item.title)}">${escapeHtml(shownTitle)}</span>
-            ${shownSubtitle}
+            ${isSwappedCardView ? '' : shownSubtitle}
             ${item.isActive ? '<span class="obsidian-active-indicator" title="الملف النشط"></span>' : ''}
           </div>
           <div class="obsidian-item-actions">
@@ -7773,6 +7898,7 @@ function exportDocument(format) {
               ${clearIcon}
             </button>
           </div>
+          ${isSwappedCardView ? shownSubtitle : ''}
         </div>
       `;
     }
@@ -7792,9 +7918,11 @@ function exportDocument(format) {
       const colorTargetId = `file_${file.id}`;
       const fileColor = uiPrefs.fileColors[colorTargetId] || '';
       const cardIconSvg = isCardView ? buildExplorerFileCardSvg(fileColor) : '';
-      const cardDisplay = isCardView ? extractExplorerCardDisplay(file.title, file.content, `ملف ${formattedNum}`, isExpandedCardView) : null;
+      const cardDisplay = isCardView ? extractExplorerCardDisplay(file.title, file.content, `ملف ${formattedNum}`, currentViewMode) : null;
       const shownTitle = cardDisplay ? cardDisplay.displayTitle : file.title;
-      const shownSubtitle = (cardDisplay && cardDisplay.subtitle) ? `<span class="explorer-card-subtitle" dir="auto">${escapeHtml(cardDisplay.subtitle)}</span>` : '';
+      const shownSubtitle = (cardDisplay && cardDisplay.subtitle)
+        ? `<span class="explorer-card-subtitle${isSwappedCardView ? ' explorer-card-subtitle-swapped' : ''}" dir="auto">${escapeHtml(cardDisplay.subtitle)}</span>`
+        : '';
 
       return `
         <div class="obsidian-tree-item is-folder-file ${isViewingInChamber ? 'active' : ''}"
@@ -7814,7 +7942,7 @@ function exportDocument(format) {
           <span class="explorer-card-file-icon" title="ملف ${formattedNum}">${cardIconSvg}</span>
           <div class="obsidian-item-title-row" id="tree-title-row-file-${file.id}">
             <span class="obsidian-item-title" id="tree-title-file-${file.id}" dir="auto" title="${escapeHtml(file.title)}">${escapeHtml(shownTitle)}</span>
-            ${shownSubtitle}
+            ${isSwappedCardView ? '' : shownSubtitle}
             ${isViewingInChamber ? '<span class="obsidian-active-indicator" title="قيد العرض"></span>' : ''}
           </div>
           <div class="obsidian-item-actions">
@@ -7837,6 +7965,7 @@ function exportDocument(format) {
               ${clearIcon}
             </button>
           </div>
+          ${isSwappedCardView ? shownSubtitle : ''}
         </div>
       `;
     }
@@ -16026,6 +16155,10 @@ function exportDocument(format) {
     if (qpEnabled) qpEnabled.checked = s.quickPreviewEnabled !== false;
     const qpSizeRadio = document.querySelector(`input[name="s-quick-preview-size"][value="${s.quickPreviewSize || 'compact'}"]`);
     if (qpSizeRadio) qpSizeRadio.checked = true;
+
+    if (typeof syncExplorerTypoControlsUI === 'function') {
+      syncExplorerTypoControlsUI();
+    }
 
     // Theme
     const themeRadio = document.querySelector(`input[name="s-theme"][value="${s.theme}"]`);
