@@ -3969,7 +3969,7 @@
   <script src="app/js/storage-backup.js?v=2.3"></script>
 
   <!-- Google Drive Personal Cloud Sync Engine (Phase 2) -->
-  <script src="app/js/vienix-drive.js?v=2.5"></script>
+  <script src="app/js/vienix-drive.js?v=2.6"></script>
 
   <!-- ═══════ Vienix AI Engine (Gemini Integration) ═══════ -->
   <script>
@@ -5200,6 +5200,20 @@
             .then(function (reg) {
               console.log('[Vienix PWA] Service Worker registered with scope:', reg.scope);
 
+              var _swReloadScheduled = false;
+              function safeReloadForSwUpdate() {
+                if (_swReloadScheduled) return;
+                _swReloadScheduled = true;
+                var tryReload = function () {
+                  if (window.VienixDrive && window.VienixDrive.isSyncing) {
+                    setTimeout(tryReload, 800);
+                    return;
+                  }
+                  location.reload();
+                };
+                tryReload();
+              }
+
               // Handle SW updates
               reg.addEventListener('updatefound', function () {
                 var newWorker = reg.installing;
@@ -5212,16 +5226,16 @@
                     }
                     if (newWorker.state === 'activated') {
                       console.log('[Vienix PWA] New version activated. Reloading...');
-                      location.reload();
+                      safeReloadForSwUpdate();
                     }
                   });
                 }
               });
 
-              // عند تغيير SW النشط، أعد تحميل الصفحة لتطبيق الكود الجديد
+              // عند تغيير SW النشط، أعد تحميل الصفحة لتطبيق الكود الجديد (بعد انتهاء أي مزامنة جارية)
               navigator.serviceWorker.addEventListener('controllerchange', function () {
                 console.log('[Vienix PWA] Controller changed. Reloading for new version...');
-                location.reload();
+                safeReloadForSwUpdate();
               });
             })
             .catch(function (err) {

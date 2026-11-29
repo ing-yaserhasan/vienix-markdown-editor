@@ -24,6 +24,164 @@
   let tokenClient = null;
   let autoSyncDebounceTimer = null;
   let tokenRequestResolvers = [];
+  let tokenRequestTimer = null;
+  let resumeListenersBound = false;
+
+  const SESSION_ONLY_KEYS = new Set([
+    'vienix_drive_token',
+    'vienix_drive_token_expires',
+    'vienix_drive_profile',
+    'vienix_drive_connected',
+    'vienix_drive_connected_email',
+    'vienix_drive_folder_id',
+    'vienix_drive_last_sync',
+    'vienix_drive_pending_sync',
+    'vienix_drive_last_manifest_hash',
+    'vienix_drive_last_manifest_md5',
+    'vienix_google_client_id',
+    'vienix_pre_pull_backup',
+    'vienix_idb_migrated_v1'
+  ]);
+
+  // Fast UTF-8 MD5 (RFC 1321) matching Google Drive API md5Checksum for diff-skipping unchanged files
+  function md5Utf8(str) {
+    const bytes = (typeof TextEncoder !== 'undefined')
+      ? new TextEncoder().encode(str || '')
+      : (function (s) {
+          const utf8 = unescape(encodeURIComponent(s));
+          const arr = new Uint8Array(utf8.length);
+          for (let i = 0; i < utf8.length; i++) arr[i] = utf8.charCodeAt(i);
+          return arr;
+        })(str || '');
+
+    const origLen = bytes.length;
+    const withOne = origLen + 1;
+    const mod = withOne % 64;
+    const padLen = mod <= 56 ? (56 - mod) : (64 - mod + 56);
+    const totalLen = withOne + padLen + 8;
+    const buf = new Uint8Array(totalLen);
+    buf.set(bytes);
+    buf[origLen] = 0x80;
+
+    const bitLenLow = (origLen << 3) >>> 0;
+    const bitLenHigh = (origLen >>> 29) >>> 0;
+    const dv = new DataView(buf.buffer);
+    dv.setUint32(totalLen - 8, bitLenLow, true);
+    dv.setUint32(totalLen - 4, bitLenHigh, true);
+
+    const s = [
+      7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
+      5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
+      4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
+      6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21
+    ];
+    const K = new Uint32Array(64);
+    for (let i = 0; i < 64; i++) {
+      K[i] = Math.floor(Math.abs(Math.sin(i + 1)) * 4294967296) >>> 0;
+    }
+
+    let a0 = 0x67452301 >>> 0;
+    let b0 = 0xefcdab89 >>> 0;
+    let c0 = 0x98badcfe >>> 0;
+    let d0 = 0x10325476 >>> 0;
+
+    for (let offset = 0; offset < totalLen; offset += 64) {
+      let A = a0, B = b0, C = c0, D = d0;
+      for (let i = 0; i < 64; i++) {
+        let F, g;
+        if (i < 16) {
+          F = (B & C) | ((~B) & D);
+          g = i;
+        } else if (i < 32) {
+          F = (D & B) | ((~D) & C);
+          g = (5 * i + 1) % 16;
+        } else if (i < 48) {
+          F = B ^ C ^ D;
+          g = (3 * i + 5) % 16;
+        } else {
+          F = C ^ (B | (~D));
+          g = (7 * i) % 16;
+        }
+        const M = dv.getUint32(offset + g * 4, true);
+        F = (F + A + K[i] + M) >>> 0;
+        A = D;
+        D = C;
+        C = B;
+        B = (B + ((F << s[i]) | (F >>> (32 - s[i])))) >>> 0;
+      }
+      a0 = (a0 + A) >>> 0;
+      b0 = (b0 + B) >>> 0;
+      c0 = (c0 + C) >>> 0;
+      d0 = (d0 + D) >>> 0;
+    }
+
+    const toHex = (n) => {
+      let out = '';
+      for (let j = 0; j < 4; j++) {
+        out += ((n >>> (j * 8)) & 0xff).toString(16).padStart(2, '0');
+      }
+      return out;
+    };
+    return toHex(a0) + toHex(b0) + toHex(c0) + toHex(d0);
+  }
+
+  function isTransientNetworkError(err) {
+    if (!err) return false;
+    if (err.name === 'AbortError' || err instanceof TypeError) return true;
+    const msg = String(err.message || '').toLowerCase();
+    return msg.includes('failed to fetch') ||
+      msg.includes('networkerror') ||
+      msg.includes('network error') ||
+      msg.includes('load failed') ||
+      msg.includes('err_network') ||
+      msg.includes('timeout');
+  }
+
+  function waitForVisibleAndOnline(maxWaitMs = 180000) {
+    return new Promise((resolve) => {
+      const isReadyNow = () =>
+        (typeof document === 'undefined' || document.visibilityState !== 'hidden') &&
+        (typeof navigator === 'undefined' || navigator.onLine !== false);
+      if (isReadyNow()) return resolve(true);
+
+      let settled = false;
+      const done = (ok) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onCheck);
+        if (typeof window !== 'undefined') {
+          window.removeEventListener('online', onCheck);
+          window.removeEventListener('focus', onCheck);
+        }
+        resolve(ok);
+      };
+      const onCheck = () => {
+        if (isReadyNow()) done(true);
+      };
+      const timer = setTimeout(() => done(false), maxWaitMs);
+      if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onCheck);
+      if (typeof window !== 'undefined') {
+        window.addEventListener('online', onCheck);
+        window.addEventListener('focus', onCheck);
+      }
+    });
+  }
+
+  async function runWithConcurrency(items, limit, worker) {
+    if (!Array.isArray(items) || items.length === 0) return [];
+    const results = new Array(items.length);
+    let idx = 0;
+    const poolSize = Math.max(1, Math.min(limit, items.length));
+    const runners = Array.from({ length: poolSize }, async () => {
+      while (idx < items.length) {
+        const myIdx = idx++;
+        results[myIdx] = await worker(items[myIdx], myIdx);
+      }
+    });
+    await Promise.all(runners);
+    return results;
+  }
 
   const VienixDrive = {
     accessToken: null,
@@ -79,7 +237,7 @@
         if (this.accessToken) {
           setTimeout(() => {
             if (window.showToast) window.showToast('🔀 جارٍ رفع البيانات المدمجة إلى السحابة تلقائياً... ☁️', 'info', 3500);
-            this.syncAllToDrive({ force: true, interactive: false });
+            this.syncAllToDrive({ force: true, interactive: false, manual: false });
           }, 2500);
         }
       }
@@ -94,7 +252,37 @@
       }
 
       this.loadGoogleSDK();
+      this.bindLifecycleResume();
       this.updateUI();
+    },
+
+    bindLifecycleResume: function () {
+      if (resumeListenersBound) return;
+      resumeListenersBound = true;
+
+      const tryResumePendingSync = () => {
+        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+        if (this.isSyncing) return;
+        if (localStorage.getItem('vienix_drive_pending_sync') === 'true' && this.accessToken) {
+          localStorage.removeItem('vienix_drive_pending_sync');
+          setTimeout(() => {
+            if (!this.isSyncing && document.visibilityState !== 'hidden' && navigator.onLine !== false) {
+              this.syncAllToDrive({ force: true, interactive: false, manual: false });
+            }
+          }, 800);
+        }
+      };
+
+      if (typeof document !== 'undefined') {
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') tryResumePendingSync();
+        });
+      }
+      if (typeof window !== 'undefined') {
+        window.addEventListener('online', tryResumePendingSync);
+        window.addEventListener('focus', tryResumePendingSync);
+      }
     },
 
     loadGoogleSDK: function () {
@@ -123,6 +311,7 @@
           client_id: this.clientId,
           scope: DRIVE_SCOPE,
           callback: async (tokenResponse) => {
+            clearTimeout(tokenRequestTimer);
             if (tokenResponse && tokenResponse.access_token) {
               this.accessToken = tokenResponse.access_token;
               this.tokenExpiresAt = Date.now() + (Number(tokenResponse.expires_in) || 3600) * 1000;
@@ -153,6 +342,15 @@
               resolvers.forEach(r => r.reject(new Error(errMsg)));
               this.updateUI();
             }
+          },
+          error_callback: (err) => {
+            clearTimeout(tokenRequestTimer);
+            this.isAutoConnecting = false;
+            const errMsg = (err && (err.message || err.type)) || 'تم إلغاء نافذة تسجيل الدخول إلى Google';
+            const resolvers = tokenRequestResolvers.slice();
+            tokenRequestResolvers = [];
+            resolvers.forEach(r => r.reject(new Error(errMsg)));
+            this.updateUI();
           }
         });
 
@@ -196,7 +394,7 @@
           sessionStorage.removeItem('vienix_post_merge_push_needed');
           setTimeout(() => {
             if (window.showToast) window.showToast('🔀 جارٍ رفع البيانات المدمجة إلى السحابة تلقائياً... ☁️', 'info', 3500);
-            this.syncAllToDrive({ force: true, interactive: false });
+            this.syncAllToDrive({ force: true, interactive: false, manual: false });
           }, 2000);
         }
       } catch (err) {
@@ -206,12 +404,15 @@
       }
     },
 
-    requestToken: function (interactive = false) {
+    requestToken: function (interactive = false, sdkWaitAttempt = 0) {
       return new Promise((resolve, reject) => {
         if (!window.google || !window.google.accounts) {
+          if (sdkWaitAttempt >= 12) {
+            return reject(new Error('تعذر تحميل خدمة Google للمصادقة. تحقق من الاتصال بالإنترنت.'));
+          }
           this.loadGoogleSDK();
           setTimeout(() => {
-            this.requestToken(interactive).then(resolve).catch(reject);
+            this.requestToken(interactive, sdkWaitAttempt + 1).then(resolve).catch(reject);
           }, 500);
           return;
         }
@@ -225,6 +426,15 @@
         }
 
         tokenRequestResolvers.push({ resolve, reject });
+
+        clearTimeout(tokenRequestTimer);
+        tokenRequestTimer = setTimeout(() => {
+          const idx = tokenRequestResolvers.findIndex(r => r.resolve === resolve);
+          if (idx !== -1) {
+            tokenRequestResolvers.splice(idx, 1);
+            reject(new Error('انتهت مهلة انتظار استجابة تسجيل الدخول إلى Google'));
+          }
+        }, interactive ? 45000 : 12000);
 
         const email = (this.userProfile && this.userProfile.email) || localStorage.getItem('vienix_drive_connected_email');
         const reqConfig = {};
@@ -325,7 +535,7 @@
               icon: '✅',
               content: `<p style="color:var(--text-secondary);">أهلاً بك <strong>${this.userProfile ? this.userProfile.name : ''}</strong>! تم ربط حسابك السحابي، وأصبح بإمكانك مزامنة نصوصك وحجراتك مع مجلد <strong>Vienix Notes</strong> على Google Drive بأمان تام.</p>`,
               confirmText: 'ابدأ المزامنة الآن',
-              onConfirm: () => { this.syncAllToDrive({ force: true, interactive: false }); }
+              onConfirm: () => { this.syncAllToDrive({ force: true, interactive: false, manual: true }); }
             });
           }
         } else if (!isLocalEmpty && inventory && inventory.hasRemoteData) {
@@ -341,7 +551,7 @@
               confirmText: '📥 استيراد من السحابة (مع مقارنة بصرية)',
               cancelText: '☁️ رفع ملفات الجهاز إلى السحابة',
               onConfirm: () => { this.pullFromDrive({ force: false, interactive: false }); },
-              onCancel: () => { this.syncAllToDrive({ force: true, interactive: false }); }
+              onCancel: () => { this.syncAllToDrive({ force: true, interactive: false, manual: true }); }
             });
           }
         }
@@ -391,6 +601,9 @@
       localStorage.removeItem('vienix_drive_connected_email');
       localStorage.removeItem('vienix_drive_folder_id');
       localStorage.removeItem('vienix_drive_last_sync');
+      localStorage.removeItem('vienix_drive_pending_sync');
+      localStorage.removeItem('vienix_drive_last_manifest_hash');
+      localStorage.removeItem('vienix_drive_last_manifest_md5');
       sessionStorage.removeItem('vienix_drive_token');
       sessionStorage.removeItem('vienix_drive_token_expires');
       sessionStorage.removeItem('vienix_drive_profile');
@@ -435,15 +648,66 @@
     },
 
     // ─────────────────────────────────────────────────────────────
-    // 3. SECURE DRIVE API FETCH WRAPPER
+    // 3. SECURE DRIVE API FETCH WRAPPER (WITH TIMEOUT & RETRY)
     // ─────────────────────────────────────────────────────────────
-    driveFetch: async function (url, options = {}, isRetry = false) {
+    driveFetch: async function (url, options = {}, isRetry = false, retryAttempt = 0) {
       const token = await this.ensureValidToken(false);
-      const headers = Object.assign({}, options.headers || {}, {
+      const {
+        timeoutMs = (url.includes('/upload/drive/v3/') ? 45000 : 25000),
+        _allowBackgroundResume = true,
+        ...fetchOptions
+      } = options;
+      const headers = Object.assign({}, fetchOptions.headers || {}, {
         Authorization: `Bearer ${token}`
       });
 
-      const res = await fetch(url, Object.assign({}, options, { headers }));
+      const controller = (typeof AbortController !== 'undefined' && !fetchOptions.signal) ? new AbortController() : null;
+      const timeoutTimer = controller ? setTimeout(() => {
+        try { controller.abort(); } catch (_) {}
+      }, timeoutMs) : null;
+
+      let res;
+      try {
+        res = await fetch(url, Object.assign({}, fetchOptions, {
+          headers,
+          signal: fetchOptions.signal || (controller ? controller.signal : undefined)
+        }));
+      } catch (netErr) {
+        if (timeoutTimer) clearTimeout(timeoutTimer);
+        if (isTransientNetworkError(netErr)) {
+          const isScreenHidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
+          const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+
+          // If mobile screen locked mid-request, wait silently for unlock & network recovery instead of failing immediately
+          if ((isScreenHidden || isOffline) && _allowBackgroundResume) {
+            if (isScreenHidden) {
+              const recovered = await waitForVisibleAndOnline(180000);
+              if (recovered) {
+                return await this.driveFetch(url, options, isRetry, retryAttempt + 1);
+              }
+            }
+          }
+
+          if (retryAttempt < 2 && !isScreenHidden && !isOffline) {
+            await new Promise(r => setTimeout(r, 800 * (retryAttempt + 1)));
+            return await this.driveFetch(url, options, isRetry, retryAttempt + 1);
+          }
+
+          const friendlyErr = new Error(
+            isOffline
+              ? 'انقطع الاتصال بالإنترنت أثناء المزامنة (Failed to fetch)'
+              : isScreenHidden
+                ? 'توقف الاتصال مؤقتاً بسبب إغلاق شاشة الهاتف'
+                : 'تعذر الاتصال بخادم Google Drive (Failed to fetch)'
+          );
+          friendlyErr.isNetworkError = true;
+          friendlyErr.isBackgroundSuspend = isScreenHidden;
+          throw friendlyErr;
+        }
+        throw netErr;
+      } finally {
+        if (timeoutTimer) clearTimeout(timeoutTimer);
+      }
 
       if (res.status === 401 && !isRetry) {
         console.warn('[VienixDrive] 401 Unauthorized from Drive API. Attempting silent token renewal...');
@@ -452,12 +716,18 @@
         localStorage.removeItem('vienix_drive_token');
         try {
           await this.ensureValidToken(false);
-          return await this.driveFetch(url, options, true);
+          return await this.driveFetch(url, options, true, retryAttempt);
         } catch (refreshErr) {
           this.lastSyncError = 'انتهت جلسة Google Drive. انقر على زر السحابة لإعادة الاتصال.';
           this.updateUI();
           throw new Error('انتهت جلسة تسجيل الدخول إلى Google Drive (401). يرجى النقر على زر السحابة لإعادة الاتصال.');
         }
+      }
+
+      if ((res.status === 429 || res.status === 502 || res.status === 503 || res.status === 504) && retryAttempt < 2) {
+        const delayMs = 900 * (retryAttempt + 1);
+        await new Promise(r => setTimeout(r, delayMs));
+        return await this.driveFetch(url, options, isRetry, retryAttempt + 1);
       }
 
       if (!res.ok) {
@@ -477,13 +747,14 @@
     // ─────────────────────────────────────────────────────────────
     // 4. DRIVE FOLDER & INVENTORY MANAGEMENT
     // ─────────────────────────────────────────────────────────────
-    ensureAppFolder: async function () {
+    ensureAppFolder: async function (fetchOpts = {}) {
       if (this.appFolderId) {
         try {
-          const res = await this.driveFetch(`https://www.googleapis.com/drive/v3/files/${this.appFolderId}?fields=id,name,trashed`);
+          const res = await this.driveFetch(`https://www.googleapis.com/drive/v3/files/${this.appFolderId}?fields=id,name,trashed`, fetchOpts);
           const data = await res.json();
           if (!data.trashed) return this.appFolderId;
         } catch (e) {
+          if (e && (e.isNetworkError || e.isBackgroundSuspend)) throw e;
           this.appFolderId = null;
           localStorage.removeItem('vienix_drive_folder_id');
         }
@@ -492,7 +763,7 @@
       // Search for folder by name
       try {
         const q = `name='${DRIVE_FOLDER_NAME}' and mimeType='application/vnd.google-apps.folder' and trashed=false`;
-        const searchRes = await this.driveFetch(`https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&fields=files(id,name)`);
+        const searchRes = await this.driveFetch(`https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&fields=files(id,name)`, fetchOpts);
         const searchData = await searchRes.json();
 
         if (searchData.files && searchData.files.length > 0) {
@@ -502,7 +773,7 @@
         }
 
         // Create folder if not found
-        const createRes = await this.driveFetch('https://www.googleapis.com/drive/v3/files', {
+        const createRes = await this.driveFetch('https://www.googleapis.com/drive/v3/files', Object.assign({
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -510,7 +781,7 @@
             mimeType: 'application/vnd.google-apps.folder',
             description: 'Vienix Markdown Editor Workspace Sync Folder'
           })
-        });
+        }, fetchOpts));
         const folderData = await createRes.json();
         this.appFolderId = folderData.id;
         localStorage.setItem('vienix_drive_folder_id', this.appFolderId);
@@ -521,14 +792,25 @@
       }
     },
 
-    getFolderInventory: async function () {
-      const folderId = await this.ensureAppFolder();
+    getFolderInventory: async function (fetchOpts = {}) {
+      const folderId = await this.ensureAppFolder(fetchOpts);
       if (!folderId) throw new Error('تعذر العثور على مجلد Vienix Notes على Google Drive');
 
       const q = `'${folderId}' in parents and trashed=false`;
-      const res = await this.driveFetch(`https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&fields=files(id,name,modifiedTime,size,mimeType)&pageSize=100`);
-      const data = await res.json();
-      const files = data.files || [];
+      const fields = 'nextPageToken,files(id,name,modifiedTime,size,mimeType,md5Checksum)';
+      const files = [];
+      let pageToken = '';
+
+      do {
+        const pageParam = pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : '';
+        const res = await this.driveFetch(
+          `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&fields=${encodeURIComponent(fields)}&pageSize=200${pageParam}`,
+          fetchOpts
+        );
+        const data = await res.json();
+        if (Array.isArray(data.files)) files.push(...data.files);
+        pageToken = data.nextPageToken || '';
+      } while (pageToken);
 
       const manifestFile = files.find(f => f.name === 'vienix_workspace_manifest.json') || null;
 
@@ -566,25 +848,27 @@
       };
     },
 
-    uploadOrUpdateDriveFile: async function (filename, content, mimeType, existingFileId) {
+    uploadOrUpdateDriveFile: async function (filename, content, mimeType, existingFileId, existingFilename = null, fetchOpts = {}) {
       if (existingFileId) {
         // 1. Update file media content (Triggers Drive revision history)
-        await this.driveFetch(`https://www.googleapis.com/upload/drive/v3/files/${existingFileId}?uploadType=media`, {
+        await this.driveFetch(`https://www.googleapis.com/upload/drive/v3/files/${existingFileId}?uploadType=media`, Object.assign({
           method: 'PATCH',
           headers: {
             'Content-Type': mimeType
           },
           body: content
-        });
+        }, fetchOpts));
 
-        // 2. Ensure filename is up-to-date
-        await this.driveFetch(`https://www.googleapis.com/drive/v3/files/${existingFileId}`, {
-          method: 'PATCH',
-          headers: {
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({ name: filename })
-        });
+        // 2. Rename metadata ONLY if filename actually changed (saves 1 extra HTTP request per unchanged name)
+        if (!existingFilename || existingFilename !== filename) {
+          await this.driveFetch(`https://www.googleapis.com/upload/drive/v3/files/${existingFileId}`, Object.assign({
+            method: 'PATCH',
+            headers: {
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({ name: filename })
+          }, fetchOpts));
+        }
 
         return { id: existingFileId, updated: true };
       } else {
@@ -604,13 +888,13 @@
           content + '\r\n' +
           '--' + boundary + '--';
 
-        const res = await this.driveFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart', {
+        const res = await this.driveFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart', Object.assign({
           method: 'POST',
           headers: {
             'Content-Type': `multipart/related; boundary=${boundary}`
           },
           body: multipartBody
-        });
+        }, fetchOpts));
         return await res.json();
       }
     },
@@ -620,22 +904,36 @@
     // ─────────────────────────────────────────────────────────────
     syncAllToDrive: async function (options = {}) {
       if (this.isSyncing) return;
+      const isManual = options.interactive === true || options.manual === true;
+      const fetchOpts = { _allowBackgroundResume: isManual };
+
+      if (!isManual && ((typeof document !== 'undefined' && document.visibilityState === 'hidden') || (typeof navigator !== 'undefined' && navigator.onLine === false))) {
+        localStorage.setItem('vienix_drive_pending_sync', 'true');
+        return;
+      }
+
       this.isSyncing = true;
       this.updateUI();
 
       try {
+        if (window.VienixIDB && typeof window.VienixIDB.openDB === 'function') {
+          try { await window.VienixIDB.openDB(); } catch (_) {}
+        }
+
         await this.ensureValidToken(options.interactive || false);
 
-        console.log('[VienixDrive] Starting full workspace sync to Google Drive...');
-        const inventory = await this.getFolderInventory();
+        console.log('[VienixDrive] Starting workspace sync to Google Drive...');
+        const inventory = await this.getFolderInventory(fetchOpts);
         let syncedChambers = 0;
+        let skippedUnchanged = 0;
 
         const localSnapshot = this._getLocalChamberSnapshot();
         const allTargetNums = new Set([...Array.from({length: 7}, (_, i) => i + 1), ...localSnapshot.keys()]);
-        let maxCh = 8;
-        allTargetNums.forEach(n => { if (n > maxCh) maxCh = n; });
 
-        // 1. Sync every active chamber and folder file
+        const uploadTasks = [];
+        const deleteTasks = [];
+
+        // 1. Plan diffs for every active chamber and folder file
         for (const ch of Array.from(allTargetNums).sort((a, b) => a - b)) {
           let content = '';
           let title = '';
@@ -651,32 +949,36 @@
           if (content.trim().length > 0) {
             const cleanTitle = title.replace(/[/\\?%*:|"<>]/g, '_').trim();
             const targetFilename = `Chamber_${ch}_${cleanTitle}.md`;
-
-            // Existing remote file mapped to this chamber number
             const primaryRemoteFile = remoteFiles.length > 0 ? remoteFiles[0] : null;
+            const localMd5 = md5Utf8(content);
 
-            await this.uploadOrUpdateDriveFile(
-              targetFilename,
-              content,
-              'text/markdown; charset=utf-8',
-              primaryRemoteFile ? primaryRemoteFile.id : null
-            );
-            syncedChambers++;
+            const isUnchanged = !options.forceFull &&
+              primaryRemoteFile &&
+              primaryRemoteFile.name === targetFilename &&
+              primaryRemoteFile.md5Checksum &&
+              primaryRemoteFile.md5Checksum === localMd5;
 
-            // Clean up any extra duplicate files for this chamber (from previous bugs)
+            if (isUnchanged) {
+              skippedUnchanged++;
+            } else {
+              uploadTasks.push({
+                targetFilename,
+                content,
+                existingId: primaryRemoteFile ? primaryRemoteFile.id : null,
+                existingName: primaryRemoteFile ? primaryRemoteFile.name : null
+              });
+            }
+
+            // Clean up any extra duplicate files for this chamber
             if (remoteFiles.length > 1) {
               for (let i = 1; i < remoteFiles.length; i++) {
-                try {
-                  await this.driveFetch(`https://www.googleapis.com/drive/v3/files/${remoteFiles[i].id}`, { method: 'DELETE' });
-                } catch (e) {}
+                deleteTasks.push(remoteFiles[i].id);
               }
             }
           } else if (remoteFiles.length > 0) {
-            // Chamber is empty locally -> ALWAYS delete stale remote files from Google Drive!
+            // Chamber is empty locally -> delete stale remote files from Google Drive
             for (const rf of remoteFiles) {
-              try {
-                await this.driveFetch(`https://www.googleapis.com/drive/v3/files/${rf.id}`, { method: 'DELETE' });
-              } catch (e) {}
+              deleteTasks.push(rf.id);
             }
           }
         }
@@ -685,65 +987,99 @@
         for (const [chNum, files] of inventory.chamberFiles.entries()) {
           if (!allTargetNums.has(chNum)) {
             for (const rf of files) {
-              try {
-                await this.driveFetch(`https://www.googleapis.com/drive/v3/files/${rf.id}`, { method: 'DELETE' });
-              } catch (e) {}
+              deleteTasks.push(rf.id);
             }
           }
         }
 
-        // 2. Upload full workspace snapshot manifest
+        // Execute uploads and deletes with bounded concurrency (4)
+        if (uploadTasks.length > 0) {
+          await runWithConcurrency(uploadTasks, 4, async (task) => {
+            await this.uploadOrUpdateDriveFile(
+              task.targetFilename,
+              task.content,
+              'text/markdown; charset=utf-8',
+              task.existingId,
+              task.existingName,
+              fetchOpts
+            );
+            syncedChambers++;
+          });
+        }
+
+        if (deleteTasks.length > 0) {
+          await runWithConcurrency(deleteTasks, 4, async (fileId) => {
+            try {
+              await this.driveFetch(`https://www.googleapis.com/drive/v3/files/${fileId}`, Object.assign({ method: 'DELETE' }, fetchOpts));
+            } catch (e) {
+              if (e && (e.isNetworkError || e.isBackgroundSuspend)) throw e;
+            }
+          });
+        }
+
+        // 2. Build compact workspace manifest (no auth tokens, no triple duplication, no dead orphan images)
         const manifest = {
           app: 'Vienix Markdown Editor',
-          timestamp: new Date().toISOString(),
           rawKeys: {}
         };
 
         const isLayoutKey = (k) => /^(?:vienix|yaser)_(?:dock_pos|split_pct|dock_version)/.test(k);
+        const isRedundantLegacyKey = (k) => /^yaser_(?:chamber_|md_content)/.test(k);
+        const isTransientOrMediaKey = (k) =>
+          !k ||
+          k.startsWith('vienix_history_') ||
+          k.startsWith('vienix_folder_files_') ||
+          k.startsWith('vienix_image_') ||
+          k.startsWith('vienix_attachment_') ||
+          SESSION_ONLY_KEYS.has(k) ||
+          isLayoutKey(k) ||
+          isRedundantLegacyKey(k);
 
         for (let i = 0; i < localStorage.length; i++) {
           const k = localStorage.key(i);
-          if (k && (k.startsWith('vienix_') || k.startsWith('yaser_')) && !k.startsWith('vienix_history_') && !isLayoutKey(k)) {
+          if (k && (k.startsWith('vienix_') || k.startsWith('yaser_')) && !isTransientOrMediaKey(k)) {
             manifest.rawKeys[k] = localStorage.getItem(k);
           }
         }
 
         if (window.VienixIDB && window.VienixIDB.memoryCache) {
           Object.keys(window.VienixIDB.memoryCache).forEach(k => {
-            if (!k.startsWith('vienix_history_') && !isLayoutKey(k)) {
+            if ((k.startsWith('vienix_') || k.startsWith('yaser_')) && !isTransientOrMediaKey(k)) {
               manifest.rawKeys[k] = window.VienixIDB.memoryCache[k];
             }
           });
         }
 
-        // Explicitly set chambers in manifest from localSnapshot to reflect actual values
+        const referencedImageIds = new Set();
+        const collectImageRefs = (text) => {
+          if (!text || typeof text !== 'string') return;
+          const uriMatches = text.match(/vienix-(?:img|image):\/\/([a-zA-Z0-9_-]+)/g);
+          if (uriMatches) {
+            uriMatches.forEach(m => {
+              const id = m.replace(/^vienix-(?:img|image):\/\//i, '').trim();
+              if (id) referencedImageIds.add(id);
+            });
+          }
+          const attrMatches = text.match(/data-attachment-id=["']?([a-zA-Z0-9_-]+)/g);
+          if (attrMatches) {
+            attrMatches.forEach(m => {
+              const id = m.replace(/^data-attachment-id=["']?/i, '').trim();
+              if (id) referencedImageIds.add(id);
+            });
+          }
+        };
+
+        // Explicitly set active chambers in manifest from localSnapshot
         allTargetNums.forEach(ch => {
           let chVal = '';
           if (localSnapshot.has(ch)) {
             chVal = localSnapshot.get(ch).content || '';
           }
           manifest.rawKeys['vienix_chamber_' + ch] = chVal;
-          manifest.rawKeys['yaser_chamber_' + ch] = chVal;
           if (!chVal || chVal.trim().length === 0) {
             delete manifest.rawKeys['vienix_chamber_meta_' + ch];
-            delete manifest.rawKeys['yaser_chamber_meta_' + ch];
-          }
-
-          // ضمان شمل جميع الصور والمرفقات المشار إليها داخل هذا القسم في ملف المانيفست المرفوع للسحابة
-          if (chVal && window.VienixImages) {
-            const imgMatches = chVal.match(/vienix-(?:img|image):\/\/([a-zA-Z0-9_-]+)/g);
-            if (imgMatches) {
-              imgMatches.forEach(m => {
-                const id = m.replace(/^vienix-(?:img|image):\/\//i, '').trim();
-                const key = 'vienix_image_' + id;
-                if (!manifest.rawKeys[key]) {
-                  const imgData = window.VienixImages.getImage(id);
-                  if (imgData) {
-                    manifest.rawKeys[key] = imgData;
-                  }
-                }
-              });
-            }
+          } else {
+            collectImageRefs(chVal);
           }
         });
 
@@ -771,7 +1107,7 @@
           }
         } catch (e) {}
 
-        // 2c. Explicitly bundle folder files across ALL folders (including custom/nested folders)
+        // 2c. Explicitly bundle folder files across ALL folders
         manifest.folderFiles = {};
         try {
           for (let i = 0; i < localStorage.length; i++) {
@@ -796,7 +1132,6 @@
             });
           }
 
-          // Ensure latest content of active explorer file in Chamber 8 is embedded in manifest.folderFiles
           let activeExpFile = null;
           const rawAct = localStorage.getItem('vienix_active_explorer_file');
           if (rawAct) activeExpFile = JSON.parse(rawAct);
@@ -814,39 +1149,125 @@
               }
             }
           }
+
+          Object.keys(manifest.folderFiles).forEach(fk => {
+            const arr = manifest.folderFiles[fk];
+            if (Array.isArray(arr)) {
+              arr.forEach(item => { if (item && item.content) collectImageRefs(item.content); });
+            }
+          });
         } catch (e) {}
 
-        await this.uploadOrUpdateDriveFile(
-          'vienix_workspace_manifest.json',
-          JSON.stringify(manifest, null, 2),
-          'application/json; charset=utf-8',
-          inventory.manifestFile ? inventory.manifestFile.id : null
-        );
+        // Include ONLY referenced images/attachments (prevents deleted orphan Base64 blobs from bloating every sync)
+        if (window.VienixImages) {
+          referencedImageIds.forEach(id => {
+            const key = 'vienix_image_' + id;
+            const imgData = window.VienixImages.getImage(id);
+            if (imgData) manifest.rawKeys[key] = imgData;
+          });
+        }
+        if (window.VienixIDB && window.VienixIDB.memoryCache) {
+          referencedImageIds.forEach(id => {
+            const imgKey = 'vienix_image_' + id;
+            const attKey = 'vienix_attachment_' + id;
+            if (!manifest.rawKeys[imgKey] && window.VienixIDB.memoryCache[imgKey]) {
+              manifest.rawKeys[imgKey] = window.VienixIDB.memoryCache[imgKey];
+            }
+            if (window.VienixIDB.memoryCache[attKey]) {
+              manifest.rawKeys[attKey] = window.VienixIDB.memoryCache[attKey];
+            }
+          });
+        }
+
+        // Stable hash excluding timestamp so unchanged workspaces skip redundant manifest upload
+        const stablePayloadStr = JSON.stringify({
+          rawKeys: manifest.rawKeys,
+          customFolders: manifest.customFolders || null,
+          folderNameOverrides: manifest.folderNameOverrides || null,
+          deletedDefaultFolders: manifest.deletedDefaultFolders || null,
+          folderFiles: manifest.folderFiles
+        });
+        const contentHash = md5Utf8(stablePayloadStr);
+        const lastManifestHash = localStorage.getItem('vienix_drive_last_manifest_hash');
+        const lastManifestMd5 = localStorage.getItem('vienix_drive_last_manifest_md5');
+
+        const canSkipManifestUpload = !options.forceFull &&
+          uploadTasks.length === 0 &&
+          deleteTasks.length === 0 &&
+          inventory.manifestFile &&
+          lastManifestHash === contentHash &&
+          inventory.manifestFile.md5Checksum &&
+          inventory.manifestFile.md5Checksum === lastManifestMd5;
+
+        if (!canSkipManifestUpload) {
+          manifest.timestamp = new Date().toISOString();
+          const manifestStr = JSON.stringify(manifest);
+          const existingManifestName = inventory.manifestFile ? inventory.manifestFile.name : null;
+          await this.uploadOrUpdateDriveFile(
+            'vienix_workspace_manifest.json',
+            manifestStr,
+            'application/json; charset=utf-8',
+            inventory.manifestFile ? inventory.manifestFile.id : null,
+            existingManifestName,
+            fetchOpts
+          );
+          localStorage.setItem('vienix_drive_last_manifest_hash', contentHash);
+          localStorage.setItem('vienix_drive_last_manifest_md5', md5Utf8(manifestStr));
+        }
 
         // 3. Mark success
         this.lastSyncTime = new Date();
         this.lastSyncError = null;
+        localStorage.removeItem('vienix_drive_pending_sync');
         localStorage.setItem('vienix_drive_last_sync', this.lastSyncTime.toISOString());
-        console.log(`[VienixDrive] Sync finished: ${syncedChambers} chambers and manifest updated on Drive.`);
+        console.log(`[VienixDrive] Sync finished: ${syncedChambers} uploaded, ${skippedUnchanged} unchanged skipped.`);
 
         if (window.VienixStorage && typeof window.VienixStorage.updateStatusMeter === 'function') {
           window.VienixStorage.updateStatusMeter();
         }
 
-        if (window.showToast) {
-          window.showToast(`تمت مزامنة ورفع مساحة العمل (${syncedChambers} حجرة) إلى Google Drive بنجاح ☁️✓`, 'success', 2500);
+        if (isManual || syncedChambers > 0 || !canSkipManifestUpload) {
+          if (window.showToast) {
+            const msg = syncedChambers === 0 && skippedUnchanged > 0
+              ? `السحابة محدثة بالفعل (${skippedUnchanged} حجرة متطابقة) ☁️✓`
+              : `تمت مزامنة ورفع مساحة العمل (${syncedChambers} محدثة / ${skippedUnchanged} مطابقة) إلى Google Drive بنجاح ☁️✓`;
+            window.showToast(msg, 'success', 2500);
+          }
         }
       } catch (err) {
         console.error('[VienixDrive] Sync failed:', err);
-        this.lastSyncError = err.message;
-        if (window.showToast) {
-          window.showToast(`تعذر إتمام المزامنة مع Google Drive: ${err.message} ⚠️`, 'error', 4500);
+        const isTransient = isTransientNetworkError(err) || (err && err.isNetworkError);
+        const isBackgroundSuspend = (err && err.isBackgroundSuspend) || (typeof document !== 'undefined' && document.visibilityState === 'hidden');
+
+        if (isTransient) {
+          localStorage.setItem('vienix_drive_pending_sync', 'true');
         }
-        // Always alert on push failure so user knows it didn't work
-        alert(`تعذر إتمام المزامنة مع Google Drive:\n${err.message}`);
-      } finally {
+
+        // Always reset syncing flag & refresh UI BEFORE any alert so button never freezes on "جارِ المزامنة..."
         this.isSyncing = false;
+        this.lastSyncError = (!isManual && isBackgroundSuspend)
+          ? 'في انتظار عودة الشاشة أو الاتصال لاستكمال المزامنة تلقائياً'
+          : err.message;
         this.updateUI();
+
+        if (!isManual) {
+          // Background auto-sync never interrupts the user with a blocking alert() dialog
+          if (isBackgroundSuspend || isTransient) {
+            if (window.showToast && !isBackgroundSuspend) {
+              window.showToast('توقفت المزامنة التلقائية مؤقتاً وستستكمل فور عودة الاتصال ☁️', 'info', 3000);
+            }
+          }
+        } else {
+          if (window.showToast) {
+            window.showToast(`تعذر إتمام المزامنة مع Google Drive: ${err.message} ⚠️`, 'error', 4500);
+          }
+          alert(`تعذر إتمام المزامنة مع Google Drive:\n${err.message}`);
+        }
+      } finally {
+        if (this.isSyncing) {
+          this.isSyncing = false;
+          this.updateUI();
+        }
       }
     },
 
@@ -1356,20 +1777,26 @@
     },
 
     pullFromDrive: async function (options = {}) {
+      if (this.isSyncing) return;
       this.isSyncing = true;
       this.updateUI();
 
       try {
+        if (window.VienixIDB && typeof window.VienixIDB.openDB === 'function') {
+          try { await window.VienixIDB.openDB(); } catch (_) {}
+        }
+
         await this.ensureValidToken(options.interactive || false);
-        const inventory = await this.getFolderInventory();
+        const inventory = await this.getFolderInventory({ _allowBackgroundResume: true });
         let manifest = null;
 
         // 1. Read manifest if present
         if (inventory.manifestFile) {
           try {
-            const res = await this.driveFetch('https://www.googleapis.com/drive/v3/files/' + inventory.manifestFile.id + '?alt=media');
+            const res = await this.driveFetch('https://www.googleapis.com/drive/v3/files/' + inventory.manifestFile.id + '?alt=media', { _allowBackgroundResume: true });
             manifest = await res.json();
           } catch (e) {
+            if (e && (e.isNetworkError || e.isBackgroundSuspend)) throw e;
             console.warn('[VienixDrive] Could not parse manifest from Drive:', e);
           }
         }
@@ -1381,14 +1808,15 @@
 
         let hasChambers = false;
 
-        // 2. Read every chamber file directly from Drive inventory (all chambers and files)
-        for (const [chNum, files] of inventory.chamberFiles.entries()) {
+        // 2. Read every chamber file directly from Drive inventory in bounded concurrency (4)
+        const chamberEntries = Array.from(inventory.chamberFiles.entries());
+        await runWithConcurrency(chamberEntries, 4, async ([chNum, files]) => {
           const file = files[0];
           const match = file.name.match(/^Chamber_(\d+)(?:_(.*))?\.md$/i);
           const title = match && match[2] ? match[2].replace(/_/g, ' ') : '';
 
           try {
-            const res = await this.driveFetch('https://www.googleapis.com/drive/v3/files/' + file.id + '?alt=media');
+            const res = await this.driveFetch('https://www.googleapis.com/drive/v3/files/' + file.id + '?alt=media', { _allowBackgroundResume: true });
             const text = await res.text();
             const cleanText = (text !== null && text !== undefined) ? text : '';
             manifest.rawKeys['vienix_chamber_' + chNum] = cleanText;
@@ -1430,9 +1858,10 @@
             }
             hasChambers = true;
           } catch (err) {
+            if (err && (err.isNetworkError || err.isBackgroundSuspend)) throw err;
             console.warn('[VienixDrive] Failed reading chamber file from Drive:', file.name, err);
           }
-        }
+        });
 
         // Preserve custom folders and overrides into rawKeys for full restore
         if (manifest.customFolders && !manifest.rawKeys['vienix_custom_folders']) {
@@ -1565,11 +1994,15 @@
         return;
       } catch (err) {
         console.error('[VienixDrive] Pull error:', err);
+        this.isSyncing = false;
         this.lastSyncError = err.message;
+        this.updateUI();
         alert('\u062d\u062f\u062b \u062e\u0637\u0623 \u0623\u062b\u0646\u0627\u0621 \u0627\u0644\u0627\u0633\u062a\u064a\u0631\u0627\u062f \u0645\u0646 Google Drive: ' + err.message);
       } finally {
-        this.isSyncing = false;
-        this.updateUI();
+        if (this.isSyncing) {
+          this.isSyncing = false;
+          this.updateUI();
+        }
       }
     },
 
@@ -1589,8 +2022,12 @@
       this.updateUI();
 
       try {
+        if (window.VienixIDB && typeof window.VienixIDB.openDB === 'function') {
+          try { await window.VienixIDB.openDB(); } catch (_) {}
+        }
+
         const isLocalEmpty = this.isLocalWorkspaceEmpty();
-        const inventory = await this.getFolderInventory();
+        const inventory = await this.getFolderInventory({ _allowBackgroundResume: true });
 
         // 1. Local is completely empty, and Drive has files -> Auto PULL
         if (isLocalEmpty && inventory.hasRemoteData) {
@@ -1604,7 +2041,7 @@
         if (!isLocalEmpty && !inventory.hasRemoteData) {
           console.log('[VienixDrive] SmartSync: Drive is empty and Local has files -> Pushing to Drive...');
           this.isSyncing = false;
-          await this.syncAllToDrive({ force: true, interactive: false });
+          await this.syncAllToDrive({ force: true, interactive: false, manual: true });
           return;
         }
 
@@ -1643,14 +2080,14 @@
                 this.pullFromDrive({ force: true, interactive: false });
               },
               onCancel: () => {
-                this.syncAllToDrive({ force: true, interactive: false });
+                this.syncAllToDrive({ force: true, interactive: false, manual: true });
               }
             });
           } else {
             if (confirm(`توجد نسخة أحدث على Google Drive بتاريخ ${dateStr}. هل ترغب في تنزيلها؟`)) {
               await this.pullFromDrive({ force: true, interactive: false });
             } else {
-              await this.syncAllToDrive({ force: true, interactive: false });
+              await this.syncAllToDrive({ force: true, interactive: false, manual: true });
             }
           }
           return;
@@ -1659,16 +2096,20 @@
         // Local is newer or equal -> Push local changes to Drive
         console.log('[VienixDrive] SmartSync: Local is up-to-date or newer -> Pushing to Drive...');
         this.isSyncing = false;
-        await this.syncAllToDrive({ force: true, interactive: false });
+        await this.syncAllToDrive({ force: true, interactive: false, manual: true });
       } catch (err) {
         console.error('[VienixDrive] SmartSync error:', err);
+        this.isSyncing = false;
         this.lastSyncError = err.message;
+        this.updateUI();
         if (window.showToast) {
           window.showToast(`تعذر إتمام المزامنة الذكية: ${err.message} ⚠️`, 'error', 4000);
         }
       } finally {
-        this.isSyncing = false;
-        this.updateUI();
+        if (this.isSyncing) {
+          this.isSyncing = false;
+          this.updateUI();
+        }
       }
     },
 
@@ -1680,7 +2121,11 @@
 
       if (autoSyncDebounceTimer) clearTimeout(autoSyncDebounceTimer);
       autoSyncDebounceTimer = setTimeout(() => {
-        this.syncAllToDrive({ force: true, interactive: false });
+        if ((typeof document !== 'undefined' && document.visibilityState === 'hidden') || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+          localStorage.setItem('vienix_drive_pending_sync', 'true');
+          return;
+        }
+        this.syncAllToDrive({ force: true, interactive: false, manual: false });
       }, 120000); // 2 minutes debounce
     },
 
