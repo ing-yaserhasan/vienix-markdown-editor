@@ -143,6 +143,10 @@
         for (let i = 0; i < localStorage.length; i++) {
           const key = localStorage.key(i);
           if (key && (key.startsWith('vienix_') || key.startsWith('yaser_'))) {
+            // Never clobber authoritative keys already hydrated from IndexedDB
+            if (this.memoryCache[key] !== undefined && this.memoryCache[key] !== null) {
+              continue;
+            }
             const val = localStorage.getItem(key);
             if (val !== null) {
               this.memoryCache[key] = val;
@@ -220,11 +224,14 @@
           store.put(value, key);
 
           tx.oncomplete = () => {
-            // Also attempt to keep light items in localStorage for dual-layer safety
-            // but ignore quota errors silently because IndexedDB has the true copy!
-            // IMPORTANT: Exclude large history snapshots from localStorage to prevent quota exhaustion
+            // Keep lightweight settings and core chambers (1..7) in localStorage for dual-layer safety,
+            // while keeping overflow chambers (>=8), duplicate yaser_ keys >=8, and large payloads strictly in IDB
+            // to prevent 5MB localStorage quota exhaustion from blocking folder/settings saves on mobile.
             try {
-              if (!isHistoryKey && typeof value === 'string' && value.length < 50000) {
+              const isOverflowChamberKey = /^(?:vienix|yaser)_chamber_(?:meta_)?(\d+)$/.test(key) &&
+                parseInt(key.match(/(\d+)$/)[1], 10) >= 8;
+              const isDuplicateLegacy = /^yaser_(?:chamber_|md_content)/.test(key);
+              if (!isHistoryKey && !isOverflowChamberKey && !isDuplicateLegacy && typeof value === 'string' && value.length < 50000) {
                 localStorage.setItem(key, value);
               }
             } catch (quotaErr) {}
@@ -261,6 +268,57 @@
           tx.onerror = () => resolve();
         } catch (e) {
           resolve();
+        }
+      });
+    },
+
+    setBatch: function (entries) {
+      if (!Array.isArray(entries) || entries.length === 0) return Promise.resolve(true);
+      entries.forEach(([k, v]) => {
+        if (k !== undefined && v !== undefined && v !== null) {
+          this.memoryCache[k] = v;
+        }
+      });
+      if (!this.db) return Promise.resolve(true);
+      return new Promise((resolve) => {
+        try {
+          const tx = this.db.transaction([STORE_NAME], 'readwrite');
+          const store = tx.objectStore(STORE_NAME);
+          entries.forEach(([k, v]) => {
+            if (k !== undefined && v !== undefined && v !== null) {
+              store.put(v, k);
+            }
+          });
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = (e) => {
+            console.warn('[VienixIDB] Batch write error:', e.target && e.target.error);
+            resolve(false);
+          };
+        } catch (e) {
+          console.warn('[VienixIDB] Batch write exception:', e);
+          resolve(false);
+        }
+      });
+    },
+
+    removeBatch: function (keys) {
+      if (!Array.isArray(keys) || keys.length === 0) return Promise.resolve(true);
+      keys.forEach((k) => {
+        delete this.memoryCache[k];
+        try { localStorage.removeItem(k); } catch (e) {}
+      });
+      if (!this.db) return Promise.resolve(true);
+      return new Promise((resolve) => {
+        try {
+          const tx = this.db.transaction([STORE_NAME], 'readwrite');
+          const store = tx.objectStore(STORE_NAME);
+          keys.forEach((k) => {
+            if (k) store.delete(k);
+          });
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => resolve(false);
+        } catch (e) {
+          resolve(false);
         }
       });
     },

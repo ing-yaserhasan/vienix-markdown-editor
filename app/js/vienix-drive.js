@@ -792,30 +792,186 @@
       }
     },
 
+    _readAuthoritativeKey: function (key) {
+      if (
+        window.VienixIDB &&
+        window.VienixIDB.memoryCache &&
+        window.VienixIDB.memoryCache[key] !== undefined &&
+        window.VienixIDB.memoryCache[key] !== null
+      ) {
+        return window.VienixIDB.memoryCache[key];
+      }
+      try {
+        return localStorage.getItem(key);
+      } catch (e) {
+        return null;
+      }
+    },
+
+    _sanitizeDriveName: function (name, fallback = 'Untitled') {
+      const cleaned = String(name || '')
+        .replace(/[/\\?%*:|"<>]/g, '_')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 120);
+      return cleaned || fallback;
+    },
+
+    _getDriveTargetFolders: function () {
+      const parseJson = (raw, fallback) => {
+        if (!raw) return fallback;
+        try {
+          return typeof raw === 'string' ? JSON.parse(raw) : raw;
+        } catch (e) {
+          return fallback;
+        }
+      };
+      const overrides = parseJson(this._readAuthoritativeKey('vienix_folder_name_overrides'), {}) || {};
+      const deletedDefaults = parseJson(this._readAuthoritativeKey('vienix_deleted_default_folders'), []) || [];
+      const customFolders = parseJson(this._readAuthoritativeKey('vienix_custom_folders'), []) || [];
+
+      const defaults = [
+        { key: 'book', name: overrides.book || 'المجلد الرئيسي', parent: null, isDefault: true },
+        { key: 'drafts', name: overrides.drafts || 'المسودات والأفكار السريعة', parent: null, isDefault: true },
+        { key: 'archive', name: overrides.archive || 'الأرشيف والمفرغات', parent: null, isDefault: true }
+      ].filter(df => !Array.isArray(deletedDefaults) || !deletedDefaults.includes(df.key));
+
+      const allRaw = [...defaults];
+      if (Array.isArray(customFolders)) {
+        customFolders.forEach(cf => {
+          if (cf && cf.key) {
+            allRaw.push({
+              key: cf.key,
+              name: overrides[cf.key] || cf.name || cf.key,
+              parent: cf.parent || null,
+              isDefault: false
+            });
+          }
+        });
+      }
+
+      const byKey = new Map(allRaw.map(f => [f.key, f]));
+      const ordered = [];
+      const visited = new Set();
+
+      const visit = (folder, stack = new Set()) => {
+        if (!folder || visited.has(folder.key)) return;
+        if (stack.has(folder.key)) {
+          folder.parent = null;
+          return;
+        }
+        if (folder.parent && byKey.has(folder.parent)) {
+          stack.add(folder.key);
+          visit(byKey.get(folder.parent), stack);
+          stack.delete(folder.key);
+        } else if (folder.parent && !byKey.has(folder.parent)) {
+          folder.parent = null;
+        }
+        if (!visited.has(folder.key)) {
+          visited.add(folder.key);
+          ordered.push(folder);
+        }
+      };
+
+      allRaw.forEach(f => visit(f));
+      return ordered;
+    },
+
     getFolderInventory: async function (fetchOpts = {}) {
       const folderId = await this.ensureAppFolder(fetchOpts);
       if (!folderId) throw new Error('تعذر العثور على مجلد Vienix Notes على Google Drive');
 
-      const q = `'${folderId}' in parents and trashed=false`;
-      const fields = 'nextPageToken,files(id,name,modifiedTime,size,mimeType,md5Checksum)';
-      const files = [];
+      const q = 'trashed=false';
+      const fields = 'nextPageToken,files(id,name,modifiedTime,size,mimeType,md5Checksum,parents,appProperties)';
+      const rawFiles = [];
       let pageToken = '';
 
       do {
         const pageParam = pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : '';
         const res = await this.driveFetch(
-          `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&fields=${encodeURIComponent(fields)}&pageSize=200${pageParam}`,
+          `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&fields=${encodeURIComponent(fields)}&pageSize=500${pageParam}`,
           fetchOpts
         );
         const data = await res.json();
-        if (Array.isArray(data.files)) files.push(...data.files);
+        if (Array.isArray(data.files)) rawFiles.push(...data.files);
         pageToken = data.nextPageToken || '';
       } while (pageToken);
 
-      const manifestFile = files.find(f => f.name === 'vienix_workspace_manifest.json') || null;
+      const hasParentsMetadata = rawFiles.some(f => Array.isArray(f.parents) && f.parents.length > 0);
+      const itemById = new Map(rawFiles.map(f => [f.id, f]));
 
-      // Group chamber files by chamber number
-      const chamberFiles = new Map(); // chNum -> [fileObj, ...]
+      const ancestorCache = new Map();
+      const isInsideAppRoot = (item) => {
+        if (!item || item.id === folderId) return false;
+        if (!Array.isArray(item.parents) || item.parents.length === 0) {
+          return !hasParentsMetadata;
+        }
+        if (ancestorCache.has(item.id)) return ancestorCache.get(item.id);
+        const visiting = new Set();
+        let queue = [...item.parents];
+        let matched = false;
+        while (queue.length > 0) {
+          const pId = queue.shift();
+          if (pId === folderId) {
+            matched = true;
+            break;
+          }
+          if (!pId || visiting.has(pId)) continue;
+          visiting.add(pId);
+          const pObj = itemById.get(pId);
+          if (pObj && Array.isArray(pObj.parents)) {
+            queue.push(...pObj.parents);
+          }
+        }
+        ancestorCache.set(item.id, matched);
+        return matched;
+      };
+
+      const files = rawFiles.filter(isInsideAppRoot);
+
+      const FOLDER_MIME = 'application/vnd.google-apps.folder';
+      const subfolders = [];
+      const foldersById = new Map();
+
+      files.forEach(f => {
+        if (f.mimeType === FOLDER_MIME) {
+          const props = f.appProperties || {};
+          let inferredKey = props.vienixFolderKey || '';
+          if (!inferredKey) {
+            if (f.name === 'المجلد الرئيسي') inferredKey = 'book';
+            else if (f.name === 'المسودات والأفكار السريعة') inferredKey = 'drafts';
+            else if (f.name === 'الأرشيف والمفرغات') inferredKey = 'archive';
+            else inferredKey = 'drive_' + f.id;
+          }
+          const parentDriveId = (Array.isArray(f.parents) && f.parents[0]) ? f.parents[0] : folderId;
+          const sfObj = {
+            id: f.id,
+            name: f.name,
+            parentDriveId,
+            folderKey: inferredKey,
+            parentKey: props.vienixParentKey || '',
+            modifiedTime: f.modifiedTime || '',
+            appProperties: props,
+            parents: f.parents || [folderId]
+          };
+          subfolders.push(sfObj);
+          foldersById.set(f.id, sfObj);
+        }
+      });
+
+      subfolders.forEach(sf => {
+        if (!sf.parentKey && sf.parentDriveId && sf.parentDriveId !== folderId && foldersById.has(sf.parentDriveId)) {
+          sf.parentKey = foldersById.get(sf.parentDriveId).folderKey;
+        }
+      });
+
+      const manifestCandidates = files.filter(f => f.name === 'vienix_workspace_manifest.json' && f.mimeType !== FOLDER_MIME);
+      manifestCandidates.sort((a, b) => new Date(b.modifiedTime || 0) - new Date(a.modifiedTime || 0));
+      const manifestFile = manifestCandidates[0] || null;
+      const duplicateManifestIds = manifestCandidates.slice(1).map(m => m.id);
+
+      const chamberFiles = new Map();
+      const allNoteFiles = [];
       let remoteTime = 0;
 
       if (manifestFile && manifestFile.modifiedTime) {
@@ -823,61 +979,197 @@
       }
 
       files.forEach(f => {
-        const match = f.name.match(/^Chamber_(\d+)(?:_(.*))?\.md$/i);
-        if (match) {
-          const chNum = parseInt(match[1], 10);
-          if (!chamberFiles.has(chNum)) chamberFiles.set(chNum, []);
-          chamberFiles.get(chNum).push(f);
+        if (f.mimeType === FOLDER_MIME || f.name === 'vienix_workspace_manifest.json') return;
+        const props = f.appProperties || {};
+        const parentDriveId = (Array.isArray(f.parents) && f.parents[0]) ? f.parents[0] : folderId;
+        const parentFolderObj = parentDriveId !== folderId ? foldersById.get(parentDriveId) : null;
+        const folderKey = props.vienixFolderKey || (parentFolderObj ? parentFolderObj.folderKey : 'book');
+        const isLegacyFlat = parentDriveId === folderId && !props.vienixFolderKey;
 
-          if (f.modifiedTime) {
-            const mt = new Date(f.modifiedTime).getTime();
-            if (mt > remoteTime) remoteTime = mt;
+        let chNum = null;
+        if (props.vienixNum && /^\d+$/.test(String(props.vienixNum))) {
+          chNum = parseInt(props.vienixNum, 10);
+        } else {
+          const legacyMatch = f.name.match(/^Chamber_(\d+)(?:_(.*))?\.md$/i);
+          if (legacyMatch) {
+            chNum = parseInt(legacyMatch[1], 10);
+          } else if (props.vienixChamber && /^\d+$/.test(String(props.vienixChamber))) {
+            chNum = parseInt(props.vienixChamber, 10);
           }
+        }
+
+        const isMd = f.name.toLowerCase().endsWith('.md') || (f.mimeType && f.mimeType.includes('markdown')) || chNum !== null;
+        if (!isMd) return;
+
+        const enriched = Object.assign({}, f, {
+          parentDriveId,
+          folderKey,
+          fileId: props.vienixFileId || '',
+          chNum,
+          chamberNum: props.vienixChamber ? parseInt(props.vienixChamber, 10) : (isLegacyFlat && chNum <= 7 ? chNum : (folderKey === 'book' && chNum && chNum <= 7 && !props.vienixFileId ? chNum : null)),
+          isLegacyFlat
+        });
+        allNoteFiles.push(enriched);
+
+        if (chNum !== null && !isNaN(chNum)) {
+          if (!chamberFiles.has(chNum)) chamberFiles.set(chNum, []);
+          chamberFiles.get(chNum).push(enriched);
+        }
+
+        if (f.modifiedTime) {
+          const mt = new Date(f.modifiedTime).getTime();
+          if (mt > remoteTime) remoteTime = mt;
         }
       });
 
-      const hasRemoteData = (manifestFile && Number(manifestFile.size || 0) > 20) || chamberFiles.size > 0;
+      const hasRemoteData = (manifestFile && Number(manifestFile.size || 0) > 20) || allNoteFiles.length > 0 || subfolders.length > 0;
 
       return {
         folderId,
         files,
+        subfolders,
+        foldersById,
         manifestFile,
+        duplicateManifestIds,
         chamberFiles,
+        allNoteFiles,
         remoteTime,
         hasRemoteData
       };
     },
 
-    uploadOrUpdateDriveFile: async function (filename, content, mimeType, existingFileId, existingFilename = null, fetchOpts = {}) {
-      if (existingFileId) {
-        // 1. Update file media content (Triggers Drive revision history)
-        await this.driveFetch(`https://www.googleapis.com/upload/drive/v3/files/${existingFileId}?uploadType=media`, Object.assign({
-          method: 'PATCH',
-          headers: {
-            'Content-Type': mimeType
-          },
-          body: content
-        }, fetchOpts));
+    _ensureDriveSubfolder: async function (folderDef, parentDriveId, inventory, fetchOpts = {}) {
+      const cleanName = this._sanitizeDriveName(folderDef.name, folderDef.key);
+      const targetParent = parentDriveId || inventory.folderId;
 
-        // 2. Rename metadata ONLY if filename actually changed (saves 1 extra HTTP request per unchanged name)
-        if (!existingFilename || existingFilename !== filename) {
-          await this.driveFetch(`https://www.googleapis.com/upload/drive/v3/files/${existingFileId}`, Object.assign({
+      let existing = inventory.subfolders.find(sf => sf.folderKey === folderDef.key);
+      if (!existing) {
+        existing = inventory.subfolders.find(sf =>
+          !sf._claimed &&
+          sf.name === cleanName &&
+          (sf.parentDriveId === targetParent || (!sf.parentDriveId && targetParent === inventory.folderId))
+        );
+      }
+
+      const desiredProps = {
+        vienixFolderKey: String(folderDef.key),
+        vienixParentKey: String(folderDef.parent || '')
+      };
+
+      if (existing) {
+        existing._claimed = true;
+        const needsRename = existing.name !== cleanName;
+        const curParent = existing.parentDriveId || inventory.folderId;
+        const needsMove = curParent !== targetParent;
+        const needsProps = !existing.appProperties ||
+          existing.appProperties.vienixFolderKey !== desiredProps.vienixFolderKey ||
+          existing.appProperties.vienixParentKey !== desiredProps.vienixParentKey;
+
+        if (needsRename || needsMove || needsProps) {
+          let query = '';
+          if (needsMove) {
+            query = `?addParents=${encodeURIComponent(targetParent)}&removeParents=${encodeURIComponent(curParent)}`;
+          }
+          await this.driveFetch(`https://www.googleapis.com/drive/v3/files/${existing.id}${query}`, Object.assign({
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: cleanName, appProperties: desiredProps })
+          }, fetchOpts));
+          existing.name = cleanName;
+          existing.parentDriveId = targetParent;
+          existing.folderKey = folderDef.key;
+          existing.appProperties = desiredProps;
+        }
+        return existing.id;
+      }
+
+      const res = await this.driveFetch('https://www.googleapis.com/drive/v3/files', Object.assign({
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: cleanName,
+          mimeType: 'application/vnd.google-apps.folder',
+          parents: [targetParent],
+          appProperties: desiredProps
+        })
+      }, fetchOpts));
+      const created = await res.json();
+      const createdObj = {
+        id: created.id,
+        name: cleanName,
+        parentDriveId: targetParent,
+        folderKey: folderDef.key,
+        parentKey: folderDef.parent || '',
+        appProperties: desiredProps,
+        parents: [targetParent],
+        _claimed: true
+      };
+      inventory.subfolders.push(createdObj);
+      if (inventory.foldersById) inventory.foldersById.set(created.id, createdObj);
+      return created.id;
+    },
+
+    uploadOrUpdateDriveFile: async function (filename, content, mimeType, existingFileId, existingFilename = null, fetchOpts = {}, metaOpts = {}) {
+      const targetParent = (metaOpts && metaOpts.parentId) ? metaOpts.parentId : this.appFolderId;
+      const appProperties = (metaOpts && metaOpts.appProperties) ? metaOpts.appProperties : null;
+      const existingParentIds = (metaOpts && Array.isArray(metaOpts.existingParentIds)) ? metaOpts.existingParentIds : null;
+      const existingAppProperties = (metaOpts && metaOpts.existingAppProperties) ? metaOpts.existingAppProperties : null;
+      const mediaUnchanged = !!(metaOpts && metaOpts.mediaUnchanged);
+
+      if (existingFileId) {
+        // 1. Update file media content ONLY when bytes actually changed
+        if (!mediaUnchanged) {
+          await this.driveFetch(`https://www.googleapis.com/upload/drive/v3/files/${existingFileId}?uploadType=media`, Object.assign({
+            method: 'PATCH',
+            headers: {
+              'Content-Type': mimeType
+            },
+            body: content
+          }, fetchOpts));
+        }
+
+        // 2. Rename / move / update appProperties ONLY if metadata actually changed
+        const needsRename = !existingFilename || existingFilename !== filename;
+        const needsMove = !!(
+          targetParent &&
+          existingParentIds &&
+          (existingParentIds.length !== 1 || existingParentIds[0] !== targetParent)
+        );
+        const needsProps = !!(
+          appProperties &&
+          (!existingAppProperties || Object.keys(appProperties).some(k => String(appProperties[k]) !== String(existingAppProperties[k] || '')))
+        );
+
+        if (needsRename || needsMove || needsProps) {
+          let query = '';
+          if (needsMove) {
+            const toRemove = existingParentIds.filter(p => p && p !== targetParent);
+            const params = [];
+            if (!existingParentIds.includes(targetParent)) params.push(`addParents=${encodeURIComponent(targetParent)}`);
+            if (toRemove.length > 0) params.push(`removeParents=${encodeURIComponent(toRemove.join(','))}`);
+            if (params.length > 0) query = '?' + params.join('&');
+          }
+          const patchBody = { name: filename };
+          if (appProperties) patchBody.appProperties = appProperties;
+
+          await this.driveFetch(`https://www.googleapis.com/drive/v3/files/${existingFileId}${query}`, Object.assign({
             method: 'PATCH',
             headers: {
               'Content-Type': 'application/json'
             },
-            body: JSON.stringify({ name: filename })
+            body: JSON.stringify(patchBody)
           }, fetchOpts));
         }
 
-        return { id: existingFileId, updated: true };
+        return { id: existingFileId, name: filename, parents: [targetParent], updated: true };
       } else {
-        // Multipart POST to create file with metadata inside app folder
+        // Multipart POST to create file with metadata inside target Drive folder
         const boundary = '-------314159265358979323846';
         const metadata = {
           name: filename,
-          parents: [this.appFolderId]
+          parents: [targetParent]
         };
+        if (appProperties) metadata.appProperties = appProperties;
 
         const multipartBody =
           '--' + boundary + '\r\n' +
@@ -900,7 +1192,7 @@
     },
 
     // ─────────────────────────────────────────────────────────────
-    // 5. PUSH TO DRIVE (FULL WORKSPACE MIRRORING & UPLOAD)
+    // 5. PUSH TO DRIVE (FULL WORKSPACE MIRRORING INTO DRIVE FOLDERS)
     // ─────────────────────────────────────────────────────────────
     syncAllToDrive: async function (options = {}) {
       if (this.isSyncing) return;
@@ -927,72 +1219,153 @@
         let syncedChambers = 0;
         let skippedUnchanged = 0;
 
-        const localSnapshot = this._getLocalChamberSnapshot();
-        const allTargetNums = new Set([...Array.from({length: 7}, (_, i) => i + 1), ...localSnapshot.keys()]);
+        // 1. Ensure Google Drive subfolders mirror local Explorer folder hierarchy (topological order)
+        const targetFolders = this._getDriveTargetFolders();
+        const driveFolderIdMap = {};
+        for (const folderDef of targetFolders) {
+          const parentDriveId = folderDef.parent && driveFolderIdMap[folderDef.parent]
+            ? driveFolderIdMap[folderDef.parent]
+            : inventory.folderId;
+          try {
+            driveFolderIdMap[folderDef.key] = await this._ensureDriveSubfolder(folderDef, parentDriveId, inventory, fetchOpts);
+          } catch (folderErr) {
+            if (folderErr && (folderErr.isNetworkError || folderErr.isBackgroundSuspend)) throw folderErr;
+            console.warn('[VienixDrive] Subfolder creation failed for', folderDef.name, folderErr);
+            driveFolderIdMap[folderDef.key] = inventory.folderId;
+          }
+        }
 
+        // 2. Plan uploads & moves for every non-empty chamber & folder file
+        const localSnapshot = this._getLocalChamberSnapshot();
         const uploadTasks = [];
         const deleteTasks = [];
+        const claimedRemoteIds = new Set();
+        const usedNamesPerParent = new Map();
+        const folderCounters = new Map();
 
-        // 1. Plan diffs for every active chamber and folder file
-        for (const ch of Array.from(allTargetNums).sort((a, b) => a - b)) {
-          let content = '';
-          let title = '';
+        const claimFilename = (parentId, preferredBase, fallbackSuffix) => {
+          if (!usedNamesPerParent.has(parentId)) usedNamesPerParent.set(parentId, new Set());
+          const used = usedNamesPerParent.get(parentId);
+          let candidate = `${preferredBase}.md`;
+          if (used.has(candidate)) {
+            candidate = `${preferredBase}_${fallbackSuffix || used.size}.md`;
+          }
+          used.add(candidate);
+          return candidate;
+        };
 
-          if (localSnapshot.has(ch)) {
-            const item = localSnapshot.get(ch);
-            content = item.content || '';
-            title = item.title || (ch >= 8 ? `ملف ${ch}` : `Chamber_${ch}`);
+        const items = Array.from(localSnapshot.values()).sort((a, b) => {
+          if ((a.sortGroup || 0) !== (b.sortGroup || 0)) return (a.sortGroup || 0) - (b.sortGroup || 0);
+          return (a.sortOrder || 0) - (b.sortOrder || 0);
+        });
+
+        for (const item of items) {
+          const content = item.content || '';
+          if (content.trim().length === 0) continue;
+
+          const folderKey = item.folderKey || 'book';
+          let targetParentId = driveFolderIdMap[folderKey];
+          if (!targetParentId) {
+            const defName = folderKey === 'book' ? 'المجلد الرئيسي' : (folderKey === 'drafts' ? 'المسودات والأفكار السريعة' : (folderKey === 'archive' ? 'الأرشيف والمفرغات' : folderKey));
+            targetParentId = await this._ensureDriveSubfolder({ key: folderKey, name: defName, parent: null }, inventory.folderId, inventory, fetchOpts);
+            driveFolderIdMap[folderKey] = targetParentId;
           }
 
-          const remoteFiles = inventory.chamberFiles.get(ch) || [];
+          let orderInFolder;
+          if (item.isChamber && item.chNum >= 1 && item.chNum <= 7) {
+            orderInFolder = item.chNum;
+          } else {
+            const prevIdx = folderCounters.get(folderKey) || (folderKey === 'book' ? 7 : 0);
+            orderInFolder = prevIdx + 1;
+            folderCounters.set(folderKey, orderInFolder);
+          }
 
-          if (content.trim().length > 0) {
-            const cleanTitle = title.replace(/[/\\?%*:|"<>]/g, '_').trim();
-            const targetFilename = `Chamber_${ch}_${cleanTitle}.md`;
-            const primaryRemoteFile = remoteFiles.length > 0 ? remoteFiles[0] : null;
-            const localMd5 = md5Utf8(content);
+          const numPrefix = String(orderInFolder).padStart(2, '0');
+          const cleanTitle = this._sanitizeDriveName(item.title, item.isChamber ? `حجرة ${item.chNum}` : `ملف ${orderInFolder}`);
+          const targetFilename = claimFilename(targetParentId, `${numPrefix}_${cleanTitle}`, item.fileId ? String(item.fileId).slice(-5) : item.num);
 
-            const isUnchanged = !options.forceFull &&
-              primaryRemoteFile &&
-              primaryRemoteFile.name === targetFilename &&
-              primaryRemoteFile.md5Checksum &&
-              primaryRemoteFile.md5Checksum === localMd5;
+          // Match existing Drive file (by vienixFileId -> fixed chamber -> legacy flat Chamber_N -> same folder/name)
+          let primaryRemoteFile = null;
+          if (item.fileId) {
+            primaryRemoteFile = inventory.allNoteFiles.find(rf => !claimedRemoteIds.has(rf.id) && rf.fileId === item.fileId);
+          }
+          if (!primaryRemoteFile && item.isChamber) {
+            primaryRemoteFile = inventory.allNoteFiles.find(rf =>
+              !claimedRemoteIds.has(rf.id) &&
+              (rf.chamberNum === item.chNum || (rf.isLegacyFlat && rf.chNum === item.chNum))
+            );
+          }
+          if (!primaryRemoteFile && typeof item.num === 'number' && item.num >= 8) {
+            primaryRemoteFile = inventory.allNoteFiles.find(rf =>
+              !claimedRemoteIds.has(rf.id) &&
+              !rf.fileId &&
+              rf.chNum === item.num
+            );
+          }
+          if (!primaryRemoteFile) {
+            primaryRemoteFile = inventory.allNoteFiles.find(rf =>
+              !claimedRemoteIds.has(rf.id) &&
+              rf.parentDriveId === targetParentId &&
+              rf.name === targetFilename
+            );
+          }
+          if (primaryRemoteFile) claimedRemoteIds.add(primaryRemoteFile.id);
 
-            if (isUnchanged) {
-              skippedUnchanged++;
-            } else {
-              uploadTasks.push({
-                targetFilename,
-                content,
-                existingId: primaryRemoteFile ? primaryRemoteFile.id : null,
-                existingName: primaryRemoteFile ? primaryRemoteFile.name : null
-              });
-            }
+          const localMd5 = md5Utf8(content);
+          const appProperties = {
+            vienixFolderKey: String(folderKey),
+            vienixNum: String(item.isChamber ? item.chNum : (item.num || orderInFolder)),
+            vienixFileId: String(item.fileId || ''),
+            vienixChamber: item.isChamber ? String(item.chNum) : ''
+          };
 
-            // Clean up any extra duplicate files for this chamber
-            if (remoteFiles.length > 1) {
-              for (let i = 1; i < remoteFiles.length; i++) {
-                deleteTasks.push(remoteFiles[i].id);
+          const remoteParents = primaryRemoteFile && Array.isArray(primaryRemoteFile.parents) ? primaryRemoteFile.parents : null;
+          const sameParent = !!(primaryRemoteFile && (primaryRemoteFile.parentDriveId === targetParentId || (remoteParents && remoteParents.length === 1 && remoteParents[0] === targetParentId)));
+          const sameProps = !!(
+            primaryRemoteFile &&
+            primaryRemoteFile.appProperties &&
+            Object.keys(appProperties).every(k => String(appProperties[k]) === String(primaryRemoteFile.appProperties[k] || ''))
+          );
+          const sameContent = !!(primaryRemoteFile && primaryRemoteFile.md5Checksum && primaryRemoteFile.md5Checksum === localMd5);
+          const sameName = !!(primaryRemoteFile && primaryRemoteFile.name === targetFilename);
+
+          if (!options.forceFull && sameContent && sameName && sameParent && sameProps) {
+            skippedUnchanged++;
+          } else {
+            uploadTasks.push({
+              targetFilename,
+              content,
+              existingId: primaryRemoteFile ? primaryRemoteFile.id : null,
+              existingName: primaryRemoteFile ? primaryRemoteFile.name : null,
+              metaOpts: {
+                parentId: targetParentId,
+                appProperties,
+                existingParentIds: remoteParents,
+                existingAppProperties: primaryRemoteFile ? primaryRemoteFile.appProperties : null,
+                mediaUnchanged: !options.forceFull && sameContent
               }
-            }
-          } else if (remoteFiles.length > 0) {
-            // Chamber is empty locally -> delete stale remote files from Google Drive
-            for (const rf of remoteFiles) {
-              deleteTasks.push(rf.id);
-            }
+            });
           }
         }
 
-        // Clean up any orphan files on Google Drive for chambers not in current workspace
-        for (const [chNum, files] of inventory.chamberFiles.entries()) {
-          if (!allTargetNums.has(chNum)) {
-            for (const rf of files) {
-              deleteTasks.push(rf.id);
-            }
+        // Clean up unclaimed/orphan remote files & duplicate manifests AFTER uploads succeed
+        inventory.allNoteFiles.forEach(rf => {
+          if (!claimedRemoteIds.has(rf.id)) {
+            deleteTasks.push(rf.id);
           }
+        });
+        if (Array.isArray(inventory.duplicateManifestIds)) {
+          inventory.duplicateManifestIds.forEach(mid => deleteTasks.push(mid));
         }
 
-        // Execute uploads and deletes with bounded concurrency (4)
+        const activeDriveFolderIds = new Set(Object.values(driveFolderIdMap));
+        const folderDeleteIds = [];
+        inventory.subfolders.forEach(sf => {
+          if (!activeDriveFolderIds.has(sf.id)) {
+            folderDeleteIds.push(sf.id);
+          }
+        });
+
         if (uploadTasks.length > 0) {
           await runWithConcurrency(uploadTasks, 4, async (task) => {
             await this.uploadOrUpdateDriveFile(
@@ -1001,7 +1374,8 @@
               'text/markdown; charset=utf-8',
               task.existingId,
               task.existingName,
-              fetchOpts
+              fetchOpts,
+              task.metaOpts
             );
             syncedChambers++;
           });
@@ -1017,7 +1391,17 @@
           });
         }
 
-        // 2. Build compact workspace manifest (no auth tokens, no triple duplication, no dead orphan images)
+        if (folderDeleteIds.length > 0) {
+          await runWithConcurrency(folderDeleteIds, 4, async (sfId) => {
+            try {
+              await this.driveFetch(`https://www.googleapis.com/drive/v3/files/${sfId}`, Object.assign({ method: 'DELETE' }, fetchOpts));
+            } catch (e) {
+              if (e && (e.isNetworkError || e.isBackgroundSuspend)) throw e;
+            }
+          });
+        }
+
+        // 3. Build authoritative compact workspace manifest (preferring VienixIDB over stale localStorage)
         const manifest = {
           app: 'Vienix Markdown Editor',
           rawKeys: {}
@@ -1035,12 +1419,7 @@
           isLayoutKey(k) ||
           isRedundantLegacyKey(k);
 
-        const readLatestKey = (k) => {
-          if (window.VienixIDB && window.VienixIDB.memoryCache && window.VienixIDB.memoryCache[k] !== undefined && window.VienixIDB.memoryCache[k] !== null) {
-            return window.VienixIDB.memoryCache[k];
-          }
-          return localStorage.getItem(k);
-        };
+        const readLatestKey = (k) => this._readAuthoritativeKey(k);
 
         for (let i = 0; i < localStorage.length; i++) {
           const k = localStorage.key(i);
@@ -1054,11 +1433,7 @@
             if ((k.startsWith('vienix_') || k.startsWith('yaser_')) && !isTransientOrMediaKey(k)) {
               const idbVal = window.VienixIDB.memoryCache[k];
               if (idbVal !== undefined && idbVal !== null) {
-                // Keep longer / non-empty localStorage value if IDB wasn't updated directly (legacy callers)
-                const lsVal = manifest.rawKeys[k];
-                if (lsVal === undefined || String(idbVal).length >= 50000 || k === 'vienix_settings' || k.startsWith('vienix_chamber_')) {
-                  manifest.rawKeys[k] = idbVal;
-                }
+                manifest.rawKeys[k] = idbVal;
               }
             }
           });
@@ -1083,21 +1458,29 @@
           }
         };
 
-        // Explicitly set active chambers in manifest from localSnapshot
-        allTargetNums.forEach(ch => {
-          let chVal = '';
-          if (localSnapshot.has(ch)) {
-            chVal = localSnapshot.get(ch).content || '';
-          }
-          manifest.rawKeys['vienix_chamber_' + ch] = chVal;
-          if (!chVal || chVal.trim().length === 0) {
-            delete manifest.rawKeys['vienix_chamber_meta_' + ch];
-          } else {
-            collectImageRefs(chVal);
+        const allTargetNums = new Set([1, 2, 3, 4, 5, 6, 7]);
+        manifest.folderFileSlots = {};
+        localSnapshot.forEach(item => {
+          if (typeof item.num === 'number' && item.num >= 1) {
+            allTargetNums.add(item.num);
+            manifest.rawKeys['vienix_chamber_' + item.num] = item.content || '';
+            if (item.fileId && item.num >= 8) {
+              manifest.folderFileSlots[item.num] = item.key;
+            }
+            if (item.meta) {
+              manifest.rawKeys['vienix_chamber_meta_' + item.num] = typeof item.meta === 'string' ? item.meta : JSON.stringify(item.meta);
+            }
+            if (item.content && item.content.trim().length > 0) {
+              collectImageRefs(item.content);
+            }
           }
         });
+        for (let ch = 1; ch <= 7; ch++) {
+          if (manifest.rawKeys['vienix_chamber_' + ch] === undefined) {
+            manifest.rawKeys['vienix_chamber_' + ch] = '';
+          }
+        }
 
-        // Strip orphan chamber keys not in current workspace
         Object.keys(manifest.rawKeys).forEach(k => {
           const m = k.match(/^(?:vienix|yaser)_chamber_(?:meta_)?(\d+)$/);
           if (m && !allTargetNums.has(parseInt(m[1], 10))) {
@@ -1105,7 +1488,6 @@
           }
         });
 
-        // 2b. Explicitly bundle custom folders and nested folders hierarchy
         try {
           const rawCustomFolders = readLatestKey('vienix_custom_folders');
           if (rawCustomFolders) {
@@ -1124,37 +1506,34 @@
           }
         } catch (e) {}
 
-        // 2c. Explicitly bundle folder files across ALL folders
+        // Explicitly bundle ALL vienix_folder_files_* (preferring VienixIDB first so stale/empty localStorage never masks IDB)
         manifest.folderFiles = {};
         try {
-          for (let i = 0; i < localStorage.length; i++) {
-            const k = localStorage.key(i);
-            if (k && k.startsWith('vienix_folder_files_')) {
-              try {
-                manifest.folderFiles[k] = JSON.parse(localStorage.getItem(k));
-              } catch (e) {
-                manifest.folderFiles[k] = localStorage.getItem(k);
-              }
-            }
-          }
+          const fkSet = new Set();
           if (window.VienixIDB && window.VienixIDB.memoryCache) {
             Object.keys(window.VienixIDB.memoryCache).forEach(k => {
-              if (k.startsWith('vienix_folder_files_') && !manifest.folderFiles[k]) {
-                try {
-                  manifest.folderFiles[k] = JSON.parse(window.VienixIDB.memoryCache[k]);
-                } catch (e) {
-                  manifest.folderFiles[k] = window.VienixIDB.memoryCache[k];
-                }
-              }
+              if (k && k.startsWith('vienix_folder_files_')) fkSet.add(k);
             });
           }
+          for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (k && k.startsWith('vienix_folder_files_')) fkSet.add(k);
+          }
+          fkSet.forEach(k => {
+            const rawFk = readLatestKey(k);
+            if (rawFk !== null && rawFk !== undefined) {
+              try {
+                manifest.folderFiles[k] = typeof rawFk === 'string' ? JSON.parse(rawFk) : rawFk;
+              } catch (e) {
+                manifest.folderFiles[k] = rawFk;
+              }
+            }
+          });
 
           let activeExpFile = null;
-          const rawAct = localStorage.getItem('vienix_active_explorer_file');
+          const rawAct = readLatestKey('vienix_active_explorer_file');
           if (rawAct) activeExpFile = JSON.parse(rawAct);
-          const ch8Content = (window.VienixIDB && typeof window.VienixIDB.getSync === 'function')
-            ? (window.VienixIDB.getSync('vienix_chamber_8', 'yaser_chamber_8') || '')
-            : (localStorage.getItem('vienix_chamber_8') || '');
+          const ch8Content = this._readAuthoritativeKey('vienix_chamber_8') || this._readAuthoritativeKey('yaser_chamber_8') || '';
 
           if (activeExpFile && activeExpFile.folderKey && activeExpFile.fileId && ch8Content) {
             const fKey = 'vienix_folder_files_' + activeExpFile.folderKey;
@@ -1175,7 +1554,6 @@
           });
         } catch (e) {}
 
-        // Include ONLY referenced images/attachments (prevents deleted orphan Base64 blobs from bloating every sync)
         if (window.VienixImages) {
           referencedImageIds.forEach(id => {
             const key = 'vienix_image_' + id;
@@ -1196,7 +1574,6 @@
           });
         }
 
-        // Stable hash excluding timestamp so unchanged workspaces skip redundant manifest upload
         const stablePayloadStr = JSON.stringify({
           rawKeys: manifest.rawKeys,
           customFolders: manifest.customFolders || null,
@@ -1211,6 +1588,7 @@
         const canSkipManifestUpload = !options.forceFull &&
           uploadTasks.length === 0 &&
           deleteTasks.length === 0 &&
+          folderDeleteIds.length === 0 &&
           inventory.manifestFile &&
           lastManifestHash === contentHash &&
           inventory.manifestFile.md5Checksum &&
@@ -1220,13 +1598,15 @@
           manifest.timestamp = new Date().toISOString();
           const manifestStr = JSON.stringify(manifest);
           const existingManifestName = inventory.manifestFile ? inventory.manifestFile.name : null;
+          const existingManifestParents = inventory.manifestFile && Array.isArray(inventory.manifestFile.parents) ? inventory.manifestFile.parents : [inventory.folderId];
           await this.uploadOrUpdateDriveFile(
             'vienix_workspace_manifest.json',
             manifestStr,
             'application/json; charset=utf-8',
             inventory.manifestFile ? inventory.manifestFile.id : null,
             existingManifestName,
-            fetchOpts
+            fetchOpts,
+            { parentId: inventory.folderId, existingParentIds: existingManifestParents }
           );
           localStorage.setItem('vienix_drive_last_manifest_hash', contentHash);
           localStorage.setItem('vienix_drive_last_manifest_md5', md5Utf8(manifestStr));
@@ -1292,40 +1672,51 @@
     // 6. WORKSPACE INSPECTION HELPERS
     // ─────────────────────────────────────────────────────────────
     isLocalWorkspaceEmpty: function () {
+      const readSync = (k, leg) => this._readAuthoritativeKey(k) || (leg ? this._readAuthoritativeKey(leg) : null);
       const maxCh = typeof window.VienixGetTotalChambers === 'function' ? window.VienixGetTotalChambers() : 8;
       let totalLength = 0;
       let otherChambersLength = 0;
       let ch1Text = '';
 
-      for (let ch = 1; ch <= maxCh; ch++) {
-        let content = '';
-        if (window.VienixIDB && typeof window.VienixIDB.getSync === 'function') {
-          content = window.VienixIDB.getSync('vienix_chamber_' + ch, 'yaser_chamber_' + ch) || '';
-        } else {
-          content = localStorage.getItem('vienix_chamber_' + ch) || localStorage.getItem('yaser_chamber_' + ch) || '';
-        }
-        if (ch === 1 && !content) {
-          content = localStorage.getItem('vienix_md_content') || '';
-        }
-        const len = (content || '').trim().length;
+      for (let ch = 1; ch <= Math.max(8, maxCh); ch++) {
+        const content = (readSync('vienix_chamber_' + ch, 'yaser_chamber_' + ch) || '') || (ch === 1 ? (readSync('vienix_md_content', 'yaser_md_content') || '') : '');
+        const len = content.trim().length;
         totalLength += len;
         if (ch === 1) {
-          ch1Text = (content || '').trim();
+          ch1Text = content.trim();
         } else {
           otherChambersLength += len;
         }
       }
 
-      // Check custom folders
+      // Check custom folders across both VienixIDB & localStorage
       try {
-        const rawFolders = localStorage.getItem('vienix_custom_folders');
+        const rawFolders = readSync('vienix_custom_folders');
         if (rawFolders) {
-          const parsed = JSON.parse(rawFolders);
+          const parsed = typeof rawFolders === 'string' ? JSON.parse(rawFolders) : rawFolders;
           if (Array.isArray(parsed) && parsed.length > 0) {
             totalLength += parsed.length * 10;
             otherChambersLength += parsed.length * 10;
           }
         }
+        const folderKeySet = new Set();
+        if (window.VienixIDB && window.VienixIDB.memoryCache) {
+          Object.keys(window.VienixIDB.memoryCache).forEach(k => { if (k.startsWith('vienix_folder_files_')) folderKeySet.add(k); });
+        }
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k && k.startsWith('vienix_folder_files_')) folderKeySet.add(k);
+        }
+        folderKeySet.forEach(fk => {
+          const rawF = readSync(fk);
+          if (rawF) {
+            const arr = typeof rawF === 'string' ? JSON.parse(rawF) : rawF;
+            if (Array.isArray(arr) && arr.length > 0) {
+              totalLength += arr.length * 10;
+              otherChambersLength += arr.length * 10;
+            }
+          }
+        });
       } catch (e) {}
 
       if (totalLength === 0) return true;
@@ -1344,24 +1735,43 @@
 
     getLocalLastModifiedTime: function () {
       let maxTime = 0;
+      const scanMeta = (raw) => {
+        if (!raw) return;
+        try {
+          const meta = typeof raw === 'string' ? JSON.parse(raw) : raw;
+          if (meta && meta.updatedAt) {
+            const t = Number(meta.updatedAt);
+            if (!isNaN(t) && t > maxTime) maxTime = t;
+          }
+        } catch (e) {}
+      };
       const maxCh = typeof window.VienixGetTotalChambers === 'function' ? window.VienixGetTotalChambers() : 8;
-      for (let ch = 1; ch <= maxCh; ch++) {
-        let raw = null;
-        if (window.VienixIDB && typeof window.VienixIDB.getSync === 'function') {
-          raw = window.VienixIDB.getSync('vienix_chamber_meta_' + ch, 'yaser_chamber_meta_' + ch);
-        } else {
-          raw = localStorage.getItem('vienix_chamber_meta_' + ch) || localStorage.getItem('yaser_chamber_meta_' + ch);
-        }
-        if (raw) {
-          try {
-            const meta = typeof raw === 'string' ? JSON.parse(raw) : raw;
-            if (meta && meta.updatedAt) {
-              const t = Number(meta.updatedAt);
-              if (t > maxTime) maxTime = t;
-            }
-          } catch (e) {}
-        }
+      for (let ch = 1; ch <= Math.max(8, maxCh); ch++) {
+        scanMeta(this._readAuthoritativeKey('vienix_chamber_meta_' + ch) || this._readAuthoritativeKey('yaser_chamber_meta_' + ch));
       }
+      try {
+        const fkSet = new Set();
+        if (window.VienixIDB && window.VienixIDB.memoryCache) {
+          Object.keys(window.VienixIDB.memoryCache).forEach(k => { if (k.startsWith('vienix_folder_files_')) fkSet.add(k); });
+        }
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k && k.startsWith('vienix_folder_files_')) fkSet.add(k);
+        }
+        fkSet.forEach(fk => {
+          const raw = this._readAuthoritativeKey(fk);
+          if (!raw) return;
+          const arr = typeof raw === 'string' ? JSON.parse(raw) : raw;
+          if (Array.isArray(arr)) {
+            arr.forEach(f => {
+              if (f && f.updatedAt) {
+                const t = Number(f.updatedAt);
+                if (!isNaN(t) && t > maxTime) maxTime = t;
+              }
+            });
+          }
+        });
+      } catch (e) {}
       return maxTime;
     },
 
@@ -1370,27 +1780,22 @@
     // ─────────────────────────────────────────────────────────────
 
     /**
-     * Collects local chamber and folder file data for comparison purposes.
-     * Returns a Map of chNum -> { content, meta, title, wordCount }
+     * Collects local chamber and folder file data for sync & comparison without mutating folder numbering.
+     * Returns a Map of canonicalKey ('ch:<N>' or 'file:<id>') -> snapshot entry
      */
     _getLocalChamberSnapshot: function () {
-      const localChambers = new Map();
+      const localItems = new Map();
+      const folderDefs = this._getDriveTargetFolders();
+      const folderNameMap = new Map(folderDefs.map(f => [f.key, f.name]));
+      const usedSlotNums = new Set([1, 2, 3, 4, 5, 6, 7]);
+      const ownedSlotNums = new Set();
 
       // 1. Gather fixed chambers 1 to 7
       for (let ch = 1; ch <= 7; ch++) {
-        let content = '';
-        let metaRaw = null;
-        if (window.VienixIDB && typeof window.VienixIDB.getSync === 'function') {
-          content = window.VienixIDB.getSync('vienix_chamber_' + ch, 'yaser_chamber_' + ch) || '';
-          metaRaw = window.VienixIDB.getSync('vienix_chamber_meta_' + ch, 'yaser_chamber_meta_' + ch) || null;
-        } else {
-          content = localStorage.getItem('vienix_chamber_' + ch) || localStorage.getItem('yaser_chamber_' + ch) || '';
-          metaRaw = localStorage.getItem('vienix_chamber_meta_' + ch) || localStorage.getItem('yaser_chamber_meta_' + ch) || null;
-        }
+        let content = this._readAuthoritativeKey('vienix_chamber_' + ch) || this._readAuthoritativeKey('yaser_chamber_' + ch) || '';
+        const metaRaw = this._readAuthoritativeKey('vienix_chamber_meta_' + ch) || this._readAuthoritativeKey('yaser_chamber_meta_' + ch) || null;
         if (ch === 1 && !content) {
-          content = (window.VienixIDB && typeof window.VienixIDB.getSync === 'function')
-            ? (window.VienixIDB.getSync('vienix_md_content', 'yaser_md_content') || '')
-            : (localStorage.getItem('vienix_md_content') || localStorage.getItem('yaser_md_content') || '');
+          content = this._readAuthoritativeKey('vienix_md_content') || this._readAuthoritativeKey('yaser_md_content') || '';
         }
         if (content && content.trim().length > 0) {
           let title = '';
@@ -1400,118 +1805,122 @@
               title = (meta && meta.customTitle) ? meta.customTitle : '';
             } catch (e) {}
           }
-          localChambers.set(ch, {
+          localItems.set('ch:' + ch, {
+            key: 'ch:' + ch,
+            isChamber: true,
+            chNum: ch,
+            num: ch,
+            displayNum: ch,
+            folderKey: 'book',
+            folderName: folderNameMap.get('book') || 'المجلد الرئيسي',
+            fileId: '',
             content: content,
             meta: metaRaw,
             title: title || ('حجرة ' + ch),
-            wordCount: (content.trim().match(/\S+/g) || []).length
+            wordCount: (content.trim().match(/\S+/g) || []).length,
+            sortGroup: 0,
+            sortOrder: ch
           });
         }
       }
 
-      // 2. Gather Explorer Folder Files from ALL folders (book, drafts, archive, and all custom/nested folders)
+      // 2. Gather Explorer Folder Files from ALL folders (VienixIDB first, then localStorage)
       try {
         let activeExpFile = null;
         try {
-          const rawAct = localStorage.getItem('vienix_active_explorer_file');
-          if (rawAct) activeExpFile = JSON.parse(rawAct);
+          const rawAct = this._readAuthoritativeKey('vienix_active_explorer_file');
+          if (rawAct) activeExpFile = typeof rawAct === 'string' ? JSON.parse(rawAct) : rawAct;
         } catch (e) {}
 
-        let activeCh8Val = '';
-        if (window.VienixIDB && typeof window.VienixIDB.getSync === 'function') {
-          activeCh8Val = window.VienixIDB.getSync('vienix_chamber_8', 'yaser_chamber_8') || '';
-        } else {
-          activeCh8Val = localStorage.getItem('vienix_chamber_8') || '';
-        }
+        const activeCh8Val = this._readAuthoritativeKey('vienix_chamber_8') || this._readAuthoritativeKey('yaser_chamber_8') || '';
 
-        // Collect all folder file keys from localStorage and memoryCache
-        const allFolderKeys = new Set();
-        for (let i = 0; i < localStorage.length; i++) {
-          const k = localStorage.key(i);
-          if (k && k.startsWith('vienix_folder_files_')) allFolderKeys.add(k);
-        }
+        const allFolderKeys = new Set(['vienix_folder_files_book', 'vienix_folder_files_drafts', 'vienix_folder_files_archive']);
+        folderDefs.forEach(fd => allFolderKeys.add('vienix_folder_files_' + fd.key));
         if (window.VienixIDB && window.VienixIDB.memoryCache) {
           Object.keys(window.VienixIDB.memoryCache).forEach(k => {
             if (k && k.startsWith('vienix_folder_files_')) allFolderKeys.add(k);
           });
         }
-        allFolderKeys.add('vienix_folder_files_book');
-        allFolderKeys.add('vienix_folder_files_drafts');
-        allFolderKeys.add('vienix_folder_files_archive');
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k && k.startsWith('vienix_folder_files_')) allFolderKeys.add(k);
+        }
 
-        let nextSafeNum = 8;
+        const folderLists = new Map();
+        let nextVirtualNum = 8;
         allFolderKeys.forEach(fk => {
-          let raw = null;
-          if (window.VienixIDB && typeof window.VienixIDB.getSync === 'function') {
-            raw = window.VienixIDB.getSync(fk);
-          }
-          if (!raw) raw = localStorage.getItem(fk);
-          if (raw) {
-            try {
-              const list = typeof raw === 'string' ? JSON.parse(raw) : raw;
-              if (Array.isArray(list)) {
-                list.forEach(f => {
-                  if (f && typeof f.num === 'number' && f.num >= nextSafeNum) {
-                    nextSafeNum = f.num + 1;
-                  }
-                });
-              }
-            } catch (e) {}
-          }
+          const raw = this._readAuthoritativeKey(fk);
+          if (!raw) return;
+          try {
+            const list = typeof raw === 'string' ? JSON.parse(raw) : raw;
+            if (Array.isArray(list)) {
+              folderLists.set(fk, list);
+              list.forEach(f => {
+                if (f && typeof f.num === 'number' && f.num >= nextVirtualNum) {
+                  nextVirtualNum = f.num + 1;
+                }
+              });
+            }
+          } catch (e) {}
         });
 
+        let seqOrder = 0;
         allFolderKeys.forEach(fk => {
           const folderKeyName = fk.replace('vienix_folder_files_', '');
-          let fileList = null;
-          if (window.VienixIDB && typeof window.VienixIDB.getSync === 'function') {
-            const raw = window.VienixIDB.getSync(fk);
-            if (raw) fileList = typeof raw === 'string' ? JSON.parse(raw) : raw;
-          }
-          if (!fileList) {
-            const raw = localStorage.getItem(fk);
-            if (raw) {
-              try { fileList = JSON.parse(raw); } catch (e) {}
-            }
-          }
+          const fileList = folderLists.get(fk);
+          if (!Array.isArray(fileList)) return;
 
-          if (Array.isArray(fileList)) {
-            let listDirty = false;
-            fileList.forEach(f => {
-              if (!f) return;
-              if (typeof f.num !== 'number' || f.num < 8 || (localChambers.has(f.num) && localChambers.get(f.num).fileId !== f.id)) {
-                f.num = nextSafeNum++;
-                listDirty = true;
-              }
-              const num = f.num;
-              let fileContent = f.content || '';
-              if (activeExpFile && activeExpFile.fileId === f.id && activeCh8Val && activeCh8Val.trim().length > 0) {
-                fileContent = activeCh8Val;
-                f.content = activeCh8Val;
-                listDirty = true;
-              }
-              if (fileContent && fileContent.trim().length > 0) {
-                const metaObj = {
-                  customTitle: f.title || ('ملف ' + num),
-                  folder: folderKeyName,
-                  fileId: f.id
-                };
-                localChambers.set(num, {
-                  content: fileContent,
-                  meta: JSON.stringify(metaObj),
-                  title: f.title || ('ملف ' + num),
-                  wordCount: (fileContent.trim().match(/\S+/g) || []).length,
-                  folderKey: folderKeyName,
-                  fileId: f.id
-                });
-              }
-            });
-            if (listDirty) {
-              try {
-                localStorage.setItem(fk, JSON.stringify(fileList));
-                if (window.VienixIDB && typeof window.VienixIDB.set === 'function') {
-                  window.VienixIDB.set(fk, JSON.stringify(fileList));
-                }
-              } catch (e) {}
+          let listDirty = false;
+          fileList.forEach((f, idx) => {
+            if (!f) return;
+            seqOrder++;
+            let fileContent = f.content || '';
+            if (activeExpFile && activeExpFile.fileId && activeExpFile.fileId === f.id && activeCh8Val && activeCh8Val.trim().length > 0 && f.content !== activeCh8Val) {
+              fileContent = activeCh8Val;
+              f.content = activeCh8Val;
+              listDirty = true;
+            }
+            let uniqueSlotNum = (typeof f.num === 'number' && f.num >= 8 && !usedSlotNums.has(f.num)) ? f.num : null;
+            if (uniqueSlotNum === null) {
+              while (usedSlotNums.has(nextVirtualNum)) nextVirtualNum++;
+              uniqueSlotNum = nextVirtualNum++;
+            }
+            usedSlotNums.add(uniqueSlotNum);
+            ownedSlotNums.add(uniqueSlotNum);
+
+            if (fileContent && fileContent.trim().length > 0) {
+              const canonKey = f.id ? ('file:' + f.id) : ('file:' + folderKeyName + '_' + (f.num || (idx + 1)));
+              const metaObj = {
+                customTitle: f.title || ('ملف ' + (f.num || (idx + 1))),
+                folder: folderKeyName,
+                fileId: f.id || ''
+              };
+              localItems.set(canonKey, {
+                key: canonKey,
+                isChamber: false,
+                chNum: null,
+                num: uniqueSlotNum,
+                displayNum: f.num || (idx + 1),
+                folderKey: folderKeyName,
+                folderName: folderNameMap.get(folderKeyName) || folderKeyName,
+                fileId: f.id || '',
+                content: fileContent,
+                meta: JSON.stringify(metaObj),
+                title: f.title || ('ملف ' + (f.num || (idx + 1))),
+                wordCount: (fileContent.trim().match(/\S+/g) || []).length,
+                sortGroup: 1,
+                sortOrder: seqOrder
+              });
+            }
+          });
+
+          if (listDirty) {
+            const jsonStr = JSON.stringify(fileList);
+            if (window.VienixIDB && typeof window.VienixIDB.setSync === 'function') {
+              window.VienixIDB.setSync(fk, jsonStr);
+            }
+            if (jsonStr.length < 50000) {
+              try { localStorage.setItem(fk, jsonStr); } catch (_) {}
             }
           }
         });
@@ -1519,77 +1928,89 @@
         console.warn('[VienixDrive] Error reading folder files for snapshot:', e);
       }
 
-      // 3. Gather any other explicit chamber keys stored in memoryCache / localStorage (8..50)
-      for (let ch = 8; ch <= 50; ch++) {
-        if (localChambers.has(ch)) continue;
-        let content = '';
-        let metaRaw = null;
-        if (window.VienixIDB && typeof window.VienixIDB.getSync === 'function') {
-          content = window.VienixIDB.getSync('vienix_chamber_' + ch, 'yaser_chamber_' + ch) || '';
-          metaRaw = window.VienixIDB.getSync('vienix_chamber_meta_' + ch, 'yaser_chamber_meta_' + ch) || null;
-        } else {
-          content = localStorage.getItem('vienix_chamber_' + ch) || localStorage.getItem('yaser_chamber_' + ch) || '';
-          metaRaw = localStorage.getItem('vienix_chamber_meta_' + ch) || localStorage.getItem('yaser_chamber_meta_' + ch) || null;
+      // 3. Gather any orphan chamber keys stored in memoryCache / localStorage (8..infinity, not just <=50)
+      const orphanNums = new Set();
+      const scanKeyForChNum = (k) => {
+        const m = k && k.match(/^(?:vienix|yaser)_chamber_(\d+)$/);
+        if (m) {
+          const n = parseInt(m[1], 10);
+          if (n >= 8 && !ownedSlotNums.has(n)) orphanNums.add(n);
         }
+      };
+      if (window.VienixIDB && window.VienixIDB.memoryCache) {
+        Object.keys(window.VienixIDB.memoryCache).forEach(scanKeyForChNum);
+      }
+      for (let i = 0; i < localStorage.length; i++) {
+        scanKeyForChNum(localStorage.key(i));
+      }
+
+      Array.from(orphanNums).sort((a, b) => a - b).forEach(ch => {
+        const content = this._readAuthoritativeKey('vienix_chamber_' + ch) || this._readAuthoritativeKey('yaser_chamber_' + ch) || '';
+        const metaRaw = this._readAuthoritativeKey('vienix_chamber_meta_' + ch) || this._readAuthoritativeKey('yaser_chamber_meta_' + ch) || null;
         if (content && content.trim().length > 0) {
           let title = '';
+          let folderKey = 'book';
           if (metaRaw) {
             try {
               const meta = typeof metaRaw === 'string' ? JSON.parse(metaRaw) : metaRaw;
               title = (meta && meta.customTitle) ? meta.customTitle : '';
+              if (meta && meta.folder) folderKey = meta.folder;
             } catch (e) {}
           }
-          localChambers.set(ch, {
+          localItems.set('ch:' + ch, {
+            key: 'ch:' + ch,
+            isChamber: false,
+            chNum: ch,
+            num: ch,
+            displayNum: ch,
+            folderKey,
+            folderName: folderNameMap.get(folderKey) || folderKey,
+            fileId: '',
             content: content,
             meta: metaRaw,
-            title: title || (ch >= 8 ? ('ملف ' + ch) : ('حجرة ' + ch)),
-            wordCount: (content.trim().match(/\S+/g) || []).length
+            title: title || ('ملف ' + ch),
+            wordCount: (content.trim().match(/\S+/g) || []).length,
+            sortGroup: 2,
+            sortOrder: ch
           });
         }
-      }
+      });
 
-      return localChambers;
+      return localItems;
     },
 
     /**
-     * Extracts cloud chamber info from a manifest for comparison.
-     * Returns a Map of chNum -> { content, meta, title, wordCount }
+     * Extracts cloud workspace snapshot cleanly from manifest without double-counting folder files against rawKeys.
+     * Returns a Map of canonicalKey ('ch:<N>' or 'file:<id>') -> snapshot entry
      */
     _getCloudChamberSnapshot: function (manifest) {
-      const cloudChambers = new Map();
-      if (!manifest) return cloudChambers;
+      const cloudItems = new Map();
+      if (!manifest) return cloudItems;
 
-      if (manifest.rawKeys) {
-        Object.keys(manifest.rawKeys).forEach(k => {
-          const m = k.match(/^(?:vienix|yaser)_chamber_(\d+)$/);
-          if (m) {
-            const chNum = parseInt(m[1], 10);
-            const val = manifest.rawKeys[k];
-            if (val !== null && val !== undefined && String(val).trim().length > 0) {
-              const strVal = String(val);
-              if (!cloudChambers.has(chNum)) cloudChambers.set(chNum, { content: '', title: '', meta: null, wordCount: 0 });
-              cloudChambers.get(chNum).content = strVal;
-              cloudChambers.get(chNum).wordCount = (strVal.trim().match(/\S+/g) || []).length;
+      const folderNameMap = new Map([
+        ['book', 'المجلد الرئيسي'],
+        ['drafts', 'المسودات والأفكار السريعة'],
+        ['archive', 'الأرشيف والمفرغات']
+      ]);
+      try {
+        if (manifest.folderNameOverrides && typeof manifest.folderNameOverrides === 'object') {
+          Object.keys(manifest.folderNameOverrides).forEach(k => folderNameMap.set(k, manifest.folderNameOverrides[k]));
+        }
+        const cfList = Array.isArray(manifest.customFolders)
+          ? manifest.customFolders
+          : (manifest.rawKeys && manifest.rawKeys['vienix_custom_folders'] ? JSON.parse(manifest.rawKeys['vienix_custom_folders']) : []);
+        if (Array.isArray(cfList)) {
+          cfList.forEach(cf => {
+            if (cf && cf.key) {
+              const ov = manifest.folderNameOverrides && manifest.folderNameOverrides[cf.key];
+              folderNameMap.set(cf.key, ov || cf.name || cf.key);
             }
-          }
-          const mMeta = k.match(/^(?:vienix|yaser)_chamber_meta_(\d+)$/);
-          if (mMeta) {
-            const chNum = parseInt(mMeta[1], 10);
-            const val = manifest.rawKeys[k];
-            if (val) {
-              try {
-                const meta = typeof val === 'string' ? JSON.parse(val) : val;
-                if (meta && meta.customTitle && cloudChambers.has(chNum)) {
-                  cloudChambers.get(chNum).title = meta.customTitle;
-                  cloudChambers.get(chNum).meta = val;
-                }
-              } catch (e) {}
-            }
-          }
-        });
-      }
+          });
+        }
+      } catch (e) {}
 
-      // Check cloud folderFiles across ALL folders (book, drafts, archive, and all custom/nested folders)
+      // 1. Read folderFiles FIRST and track global numbers owned by folder files (prevents 74 + 69 = 143 double count!)
+      const numToCanonKey = new Map();
       try {
         const cloudFolderKeys = new Set();
         if (manifest.folderFiles && typeof manifest.folderFiles === 'object') {
@@ -1603,8 +2024,9 @@
           });
         }
 
-        let nextCloudNum = 8;
+        let seqOrder = 0;
         cloudFolderKeys.forEach(k => {
+          const folderKeyName = k.replace('vienix_folder_files_', '');
           let fileList = null;
           if (manifest.folderFiles && manifest.folderFiles[k]) {
             fileList = manifest.folderFiles[k];
@@ -1613,40 +2035,103 @@
             fileList = typeof raw === 'string' ? JSON.parse(raw) : raw;
           }
           if (Array.isArray(fileList)) {
-            fileList.forEach(f => {
+            fileList.forEach((f, idx) => {
               if (!f) return;
-              let num = (typeof f.num === 'number' && f.num >= 8) ? f.num : nextCloudNum++;
-              while (num <= 7 || (cloudChambers.has(num) && cloudChambers.get(num).fileId !== f.id)) {
-                num = nextCloudNum++;
-              }
-              if (num >= nextCloudNum) nextCloudNum = num + 1;
+              seqOrder++;
               const fileContent = f.content || '';
               if (fileContent && fileContent.trim().length > 0) {
-                if (!cloudChambers.has(num)) {
-                  cloudChambers.set(num, {
-                    content: fileContent,
-                    meta: null,
-                    title: f.title || ('ملف ' + num),
-                    wordCount: (fileContent.trim().match(/\S+/g) || []).length,
-                    fileId: f.id
-                  });
-                } else if (f.title) {
-                  cloudChambers.get(num).title = f.title;
+                const canonKey = f.id ? ('file:' + f.id) : ('file:' + folderKeyName + '_' + (f.num || (idx + 1)));
+                if (typeof f.num === 'number' && f.num >= 8 && !numToCanonKey.has(f.num)) {
+                  numToCanonKey.set(f.num, canonKey);
                 }
+                cloudItems.set(canonKey, {
+                  key: canonKey,
+                  isChamber: false,
+                  chNum: null,
+                  num: typeof f.num === 'number' ? f.num : (idx + 1),
+                  displayNum: typeof f.num === 'number' ? f.num : (idx + 1),
+                  folderKey: folderKeyName,
+                  folderName: folderNameMap.get(folderKeyName) || folderKeyName,
+                  fileId: f.id || '',
+                  content: fileContent,
+                  meta: null,
+                  title: f.title || ('ملف ' + (f.num || (idx + 1))),
+                  wordCount: (fileContent.trim().match(/\S+/g) || []).length,
+                  sortGroup: 1,
+                  sortOrder: seqOrder
+                });
               }
             });
           }
         });
       } catch (e) {}
 
-      // Fill missing titles for populated cloud chambers
-      cloudChambers.forEach((data, chNum) => {
-        if (!data.title) {
-          data.title = chNum >= 8 ? ('ملف ' + chNum) : ('حجرة ' + chNum);
-        }
-      });
+      // 2. Read rawKeys chambers: Chambers 1..7 are fixed, >=8 only added if not already owned by a folderFile
+      if (manifest.rawKeys) {
+        const metaByCh = new Map();
+        Object.keys(manifest.rawKeys).forEach(k => {
+          const mMeta = k.match(/^(?:vienix|yaser)_chamber_meta_(\d+)$/);
+          if (mMeta) {
+            const chNum = parseInt(mMeta[1], 10);
+            metaByCh.set(chNum, manifest.rawKeys[k]);
+          }
+        });
 
-      return cloudChambers;
+        Object.keys(manifest.rawKeys).forEach(k => {
+          const m = k.match(/^(?:vienix|yaser)_chamber_(\d+)$/);
+          if (!m) return;
+          const chNum = parseInt(m[1], 10);
+          const val = manifest.rawKeys[k];
+          if (val === null || val === undefined || String(val).trim().length === 0) return;
+
+          const metaVal = metaByCh.get(chNum) || null;
+          let parsedMeta = null;
+          if (metaVal) {
+            try { parsedMeta = typeof metaVal === 'string' ? JSON.parse(metaVal) : metaVal; } catch (_) {}
+          }
+          const linkedByMeta = parsedMeta && parsedMeta.fileId && cloudItems.has('file:' + parsedMeta.fileId)
+            ? ('file:' + parsedMeta.fileId)
+            : null;
+          const linkedBySlotMap = manifest.folderFileSlots && manifest.folderFileSlots[chNum] && cloudItems.has(manifest.folderFileSlots[chNum])
+            ? manifest.folderFileSlots[chNum]
+            : null;
+          const existingFolderKey = numToCanonKey.get(chNum) || linkedBySlotMap || linkedByMeta;
+
+          if (chNum >= 8 && existingFolderKey) {
+            const existingEntry = cloudItems.get(existingFolderKey);
+            if (existingEntry && (!existingEntry.content || !existingEntry.content.trim())) {
+              const strVal = String(val);
+              existingEntry.content = strVal;
+              existingEntry.wordCount = (strVal.trim().match(/\S+/g) || []).length;
+            }
+            return;
+          }
+
+          const strVal = String(val);
+          const canonKey = 'ch:' + chNum;
+          let title = (parsedMeta && parsedMeta.customTitle) ? parsedMeta.customTitle : '';
+          let folderKey = (parsedMeta && parsedMeta.folder && chNum >= 8) ? parsedMeta.folder : 'book';
+
+          cloudItems.set(canonKey, {
+            key: canonKey,
+            isChamber: chNum <= 7,
+            chNum: chNum <= 7 ? chNum : null,
+            num: chNum,
+            displayNum: chNum,
+            folderKey,
+            folderName: folderNameMap.get(folderKey) || folderKey,
+            fileId: '',
+            content: strVal,
+            meta: metaVal,
+            title: title || (chNum <= 7 ? ('حجرة ' + chNum) : ('ملف ' + chNum)),
+            wordCount: (strVal.trim().match(/\S+/g) || []).length,
+            sortGroup: chNum <= 7 ? 0 : 2,
+            sortOrder: chNum
+          });
+        });
+      }
+
+      return cloudItems;
     },
 
     /**
@@ -1654,22 +2139,31 @@
      * The user chooses: Full Replace, Smart Merge, or Cancel.
      */
     _showDiffPreviewModal: function (localChambers, cloudChambers, manifest) {
-      const allChNums = new Set([...localChambers.keys(), ...cloudChambers.keys()]);
-      const sorted = Array.from(allChNums).sort((a, b) => a - b);
+      const escapeText = (str) => String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      const allKeys = Array.from(new Set([...localChambers.keys(), ...cloudChambers.keys()]));
+      const getMeta = (k) => cloudChambers.get(k) || localChambers.get(k);
+
+      allKeys.sort((a, b) => {
+        const ma = getMeta(a);
+        const mb = getMeta(b);
+        if ((ma.sortGroup || 0) !== (mb.sortGroup || 0)) return (ma.sortGroup || 0) - (mb.sortGroup || 0);
+        return (ma.sortOrder || 0) - (mb.sortOrder || 0);
+      });
 
       let tableRows = '';
       let localOnlyCount = 0;
       let cloudOnlyCount = 0;
       let bothCount = 0;
 
-      sorted.forEach(ch => {
-        const hasLocal = localChambers.has(ch);
-        const hasCloud = cloudChambers.has(ch);
-        const localTitle = hasLocal ? localChambers.get(ch).title : '';
-        const cloudTitle = hasCloud ? cloudChambers.get(ch).title : '';
-        const localWords = hasLocal ? localChambers.get(ch).wordCount : 0;
-        const cloudWords = hasCloud ? cloudChambers.get(ch).wordCount : 0;
-        const displayTitle = cloudTitle || localTitle || ('\u062d\u062c\u0631\u0629 ' + ch);
+      allKeys.forEach(k => {
+        const hasLocal = localChambers.has(k);
+        const hasCloud = cloudChambers.has(k);
+        const lItem = hasLocal ? localChambers.get(k) : null;
+        const cItem = hasCloud ? cloudChambers.get(k) : null;
+        const metaItem = cItem || lItem;
+        const localWords = lItem ? lItem.wordCount : 0;
+        const cloudWords = cItem ? cItem.wordCount : 0;
+        const displayTitle = (cItem && cItem.title) || (lItem && lItem.title) || 'بدون عنوان';
 
         let action = '';
         let actionColor = '';
@@ -1692,9 +2186,13 @@
           localOnlyCount++;
         }
 
+        const labelHtml = metaItem.isChamber
+          ? ('\u062d\u062c\u0631\u0629 ' + metaItem.chNum)
+          : ('\u0645\u0644\u0641 ' + metaItem.displayNum + (metaItem.folderName ? (' <span style="display:block;font-size:0.68rem;font-weight:400;color:var(--text-muted);">' + escapeText(metaItem.folderName) + '</span>') : ''));
+
         tableRows += '<tr style="border-bottom:1px solid var(--border-color);">' +
-          '<td style="padding:8px 10px; font-weight:600; white-space:nowrap;">' + (ch >= 8 ? ('ملف ' + ch) : ('حجرة ' + ch)) + '</td>' +
-          '<td style="padding:8px 10px; max-width:120px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="' + displayTitle + '">' + displayTitle + '</td>' +
+          '<td style="padding:8px 10px; font-weight:600; white-space:nowrap;">' + labelHtml + '</td>' +
+          '<td style="padding:8px 10px; max-width:120px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="' + escapeText(displayTitle) + '">' + escapeText(displayTitle) + '</td>' +
           '<td style="padding:8px 10px; text-align:center;">' +
             (hasLocal ? '<span style="color:#10b981;">\u2705 (' + localWords + ' \u0643\u0644\u0645\u0629)</span>' : '<span style="color:var(--text-muted);">\u2014</span>') +
           '</td>' +
@@ -1707,7 +2205,6 @@
           '</tr>';
       });
 
-      // Summary badges
       var summaryParts = [];
       if (bothCount > 0) summaryParts.push('<span style="background:rgba(99,102,241,0.12); color:#6366f1; padding:4px 10px; border-radius:6px; font-size:0.78rem; font-weight:600; border:1px solid rgba(99,102,241,0.3);">\uD83D\uDD04 ' + bothCount + ' \u0645\u0634\u062a\u0631\u0643\u0629</span>');
       if (cloudOnlyCount > 0) summaryParts.push('<span style="background:rgba(16,185,129,0.12); color:#10b981; padding:4px 10px; border-radius:6px; font-size:0.78rem; font-weight:600; border:1px solid rgba(16,185,129,0.3);">\uD83D\uDCE5 ' + cloudOnlyCount + ' \u062c\u062f\u064a\u062f\u0629 \u0645\u0646 \u0627\u0644\u0633\u062d\u0627\u0628\u0629</span>');
@@ -1813,83 +2310,66 @@
         const inventory = await this.getFolderInventory({ _allowBackgroundResume: true });
         let manifest = null;
 
-        // 1. Read manifest if present
+        // 1. Read manifest strictly — never proceed with an empty stub if manifest download/parse fails!
         if (inventory.manifestFile) {
           try {
             const res = await this.driveFetch('https://www.googleapis.com/drive/v3/files/' + inventory.manifestFile.id + '?alt=media', { _allowBackgroundResume: true });
-            manifest = await res.json();
+            const rawText = await res.text();
+            manifest = JSON.parse(rawText);
           } catch (e) {
             if (e && (e.isNetworkError || e.isBackgroundSuspend)) throw e;
-            console.warn('[VienixDrive] Could not parse manifest from Drive:', e);
+            throw new Error('تعذر تحميل أو قراءة فهرس مساحة العمل من Google Drive (vienix_workspace_manifest.json). يرجى المحاولة مرة أخرى لضمان سلامة المجلدات.');
           }
         }
 
-        if (!manifest) {
-          manifest = { app: 'Vienix Markdown Editor', rawKeys: {} };
+        if (!manifest || typeof manifest !== 'object') {
+          manifest = { app: 'Vienix Markdown Editor', rawKeys: {}, customFolders: [], folderFiles: {} };
         }
-        if (!manifest.rawKeys) manifest.rawKeys = {};
+        if (!manifest.rawKeys || typeof manifest.rawKeys !== 'object') manifest.rawKeys = {};
 
-        let hasChambers = false;
+        // Normalize customFolders & folderFiles cleanly before downloading .md files
+        const parseArr = (val) => {
+          if (Array.isArray(val)) return val;
+          if (typeof val === 'string') {
+            try { const p = JSON.parse(val); return Array.isArray(p) ? p : null; } catch (_) {}
+          }
+          return null;
+        };
+        let customFoldersArr = parseArr(manifest.customFolders) || parseArr(manifest.rawKeys['vienix_custom_folders']) || [];
+        manifest.customFolders = customFoldersArr;
 
-        // 2. Read every chamber file directly from Drive inventory in bounded concurrency (4)
-        const chamberEntries = Array.from(inventory.chamberFiles.entries());
-        await runWithConcurrency(chamberEntries, 4, async ([chNum, files]) => {
-          const file = files[0];
-          const match = file.name.match(/^Chamber_(\d+)(?:_(.*))?\.md$/i);
-          const title = match && match[2] ? match[2].replace(/_/g, ' ') : '';
-
-          try {
-            const res = await this.driveFetch('https://www.googleapis.com/drive/v3/files/' + file.id + '?alt=media', { _allowBackgroundResume: true });
-            const text = await res.text();
-            const cleanText = (text !== null && text !== undefined) ? text : '';
-            manifest.rawKeys['vienix_chamber_' + chNum] = cleanText;
-            manifest.rawKeys['yaser_chamber_' + chNum] = cleanText;
-            if (chNum === 1) {
-              manifest.rawKeys['vienix_md_content'] = cleanText;
-              manifest.rawKeys['yaser_md_content'] = cleanText;
-            }
-            if (title) {
-              let assignedFolder = 'book';
-              if (manifest.folderFiles) {
-                for (const fk of Object.keys(manifest.folderFiles)) {
-                  const arr = manifest.folderFiles[fk];
-                  if (Array.isArray(arr) && arr.some(f => f && (f.num === chNum || f.title === title))) {
-                    assignedFolder = fk.replace('vienix_folder_files_', '');
-                    break;
-                  }
-                }
-              }
-              const existingMeta = manifest.rawKeys['vienix_chamber_meta_' + chNum];
-              let metaObj = null;
-              if (existingMeta) {
-                try {
-                  metaObj = typeof existingMeta === 'string' ? JSON.parse(existingMeta) : existingMeta;
-                } catch (e) {}
-              }
-              if (!metaObj) {
-                metaObj = {
-                  customTitle: title,
-                  folder: assignedFolder,
-                  updatedAt: file.modifiedTime ? new Date(file.modifiedTime).getTime() : Date.now()
-                };
-              } else {
-                metaObj.customTitle = title;
-                if (!metaObj.folder || metaObj.folder === 'book') metaObj.folder = assignedFolder;
-              }
-              manifest.rawKeys['vienix_chamber_meta_' + chNum] = JSON.stringify(metaObj);
-              manifest.rawKeys['yaser_chamber_meta_' + chNum] = JSON.stringify(metaObj);
-            }
-            hasChambers = true;
-          } catch (err) {
-            if (err && (err.isNetworkError || err.isBackgroundSuspend)) throw err;
-            console.warn('[VienixDrive] Failed reading chamber file from Drive:', file.name, err);
+        if (!manifest.folderFiles || typeof manifest.folderFiles !== 'object') {
+          manifest.folderFiles = {};
+        }
+        Object.keys(manifest.rawKeys).forEach(k => {
+          if (k.startsWith('vienix_folder_files_') && !manifest.folderFiles[k]) {
+            const parsed = parseArr(manifest.rawKeys[k]);
+            if (parsed) manifest.folderFiles[k] = parsed;
           }
         });
 
-        // Preserve custom folders and overrides into rawKeys for full restore
-        if (manifest.customFolders && !manifest.rawKeys['vienix_custom_folders']) {
-          manifest.rawKeys['vienix_custom_folders'] = JSON.stringify(manifest.customFolders);
+        // 2. Reconcile any subfolders physically present in Drive (fallback even if manifest omitted a folder!)
+        if (Array.isArray(inventory.subfolders) && inventory.subfolders.length > 0) {
+          const cfByKey = new Map(customFoldersArr.filter(f => f && f.key).map(f => [f.key, f]));
+          inventory.subfolders.forEach(sf => {
+            if (!sf || !sf.folderKey) return;
+            if (sf.folderKey === 'book' || sf.folderKey === 'drafts' || sf.folderKey === 'archive') return;
+            if (!cfByKey.has(sf.folderKey)) {
+              const newFolder = {
+                key: sf.folderKey,
+                name: sf.name,
+                desc: 'مجلد مستعاد من Google Drive',
+                isCustom: true,
+                parent: sf.parentKey || null
+              };
+              customFoldersArr.push(newFolder);
+              cfByKey.set(sf.folderKey, newFolder);
+            }
+          });
         }
+
+        // Preserve custom folders, overrides, deleted defaults into rawKeys
+        manifest.rawKeys['vienix_custom_folders'] = JSON.stringify(customFoldersArr);
         if (manifest.folderNameOverrides && !manifest.rawKeys['vienix_folder_name_overrides']) {
           manifest.rawKeys['vienix_folder_name_overrides'] = JSON.stringify(manifest.folderNameOverrides);
         }
@@ -1897,46 +2377,158 @@
           manifest.rawKeys['vienix_deleted_default_folders'] = JSON.stringify(manifest.deletedDefaultFolders);
         }
 
-        // If a chamber has NO file in Drive inventory, mark it as empty so local data gets cleared!
-        const localSnap = this._getLocalChamberSnapshot();
-        const allNumsToCheck = new Set([...Array.from({length: 7}, (_, i) => i + 1), ...localSnap.keys(), ...inventory.chamberFiles.keys()]);
+        let hasChambers = false;
+        const downloadedFixedChambers = new Set();
 
-        if (inventory.chamberFiles.size > 0) {
-          for (const ch of allNumsToCheck) {
-            if (!inventory.chamberFiles.has(ch)) {
-              // Chamber file does NOT exist on Drive -> mark empty so local data gets wiped!
-              manifest.rawKeys['vienix_chamber_' + ch] = '';
-              manifest.rawKeys['yaser_chamber_' + ch] = '';
-              if (ch === 1) {
-                manifest.rawKeys['vienix_md_content'] = '';
-                manifest.rawKeys['yaser_md_content'] = '';
+        // 3. Download all .md note files (both inside Drive subfolders & legacy flat root files) in concurrency 4
+        const parseTitleFromDriveName = (fname, num) => {
+          let base = String(fname || '').replace(/\.md$/i, '');
+          const leg = base.match(/^Chamber_\d+(?:_(.*))?$/i);
+          if (leg) {
+            return (leg[1] || '').replace(/_/g, ' ').trim();
+          }
+          const subM = base.match(/^\d+_(.+)$/);
+          if (subM) {
+            return subM[1].replace(/_/g, ' ').trim();
+          }
+          return base.replace(/_/g, ' ').trim() || (num ? ('ملف ' + num) : 'ملف');
+        };
+
+        await runWithConcurrency(inventory.allNoteFiles, 4, async (file) => {
+          try {
+            const res = await this.driveFetch('https://www.googleapis.com/drive/v3/files/' + file.id + '?alt=media', { _allowBackgroundResume: true });
+            const text = await res.text();
+            const cleanText = (text !== null && text !== undefined) ? text : '';
+            const chNum = file.chNum;
+            const derivedTitle = parseTitleFromDriveName(file.name, chNum);
+
+            // Resolve owning folderKey (handle legacy flat Chamber_N.md files matching manifest.folderFiles!)
+            let resolvedFolderKey = file.folderKey || 'book';
+            let matchedFolderArrKey = null;
+            let matchedItem = null;
+
+            if (file.fileId) {
+              for (const fk of Object.keys(manifest.folderFiles)) {
+                const arr = manifest.folderFiles[fk];
+                if (Array.isArray(arr)) {
+                  const hit = arr.find(it => it && it.id === file.fileId);
+                  if (hit) {
+                    matchedItem = hit;
+                    matchedFolderArrKey = fk;
+                    resolvedFolderKey = fk.replace('vienix_folder_files_', '');
+                    break;
+                  }
+                }
               }
+            }
+
+            if (!matchedItem && file.isLegacyFlat && typeof chNum === 'number' && chNum >= 8) {
+              for (const fk of Object.keys(manifest.folderFiles)) {
+                const arr = manifest.folderFiles[fk];
+                if (Array.isArray(arr)) {
+                  const hit = arr.find(it => it && (it.num === chNum || (derivedTitle && it.title === derivedTitle)));
+                  if (hit) {
+                    matchedItem = hit;
+                    matchedFolderArrKey = fk;
+                    resolvedFolderKey = fk.replace('vienix_folder_files_', '');
+                    break;
+                  }
+                }
+              }
+            }
+
+            const isFixedChamber = (file.chamberNum && file.chamberNum >= 1 && file.chamberNum <= 7 && !matchedItem) ||
+              (resolvedFolderKey === 'book' && typeof chNum === 'number' && chNum >= 1 && chNum <= 7 && !file.fileId && !matchedItem);
+
+            if (isFixedChamber) {
+              const ch = file.chamberNum || chNum;
+              downloadedFixedChambers.add(ch);
+              manifest.rawKeys['vienix_chamber_' + ch] = cleanText;
+              if (ch === 1) manifest.rawKeys['vienix_md_content'] = cleanText;
+
+              let metaObj = null;
+              const existingMeta = manifest.rawKeys['vienix_chamber_meta_' + ch];
+              if (existingMeta) {
+                try { metaObj = typeof existingMeta === 'string' ? JSON.parse(existingMeta) : existingMeta; } catch (_) {}
+              }
+              if (!metaObj) {
+                metaObj = {
+                  customTitle: derivedTitle,
+                  folder: 'book',
+                  updatedAt: file.modifiedTime ? new Date(file.modifiedTime).getTime() : Date.now()
+                };
+              } else if (derivedTitle && !metaObj.customTitle) {
+                metaObj.customTitle = derivedTitle;
+              }
+              manifest.rawKeys['vienix_chamber_meta_' + ch] = JSON.stringify(metaObj);
+            } else {
+              // Folder file (in book >=8, drafts, archive, or custom subfolder)
+              const fk = matchedFolderArrKey || ('vienix_folder_files_' + resolvedFolderKey);
+              if (!Array.isArray(manifest.folderFiles[fk])) manifest.folderFiles[fk] = [];
+              const targetArr = manifest.folderFiles[fk];
+
+              if (!matchedItem) {
+                matchedItem = targetArr.find(it =>
+                  it && (
+                    (file.fileId && it.id === file.fileId) ||
+                    (typeof chNum === 'number' && chNum >= 8 && it.num === chNum) ||
+                    (derivedTitle && it.title === derivedTitle)
+                  )
+                );
+              }
+              if (matchedItem) {
+                matchedItem.content = cleanText;
+                if (derivedTitle && (!matchedItem.title || matchedItem.title.startsWith('ملف '))) {
+                  matchedItem.title = derivedTitle;
+                }
+              } else {
+                const subOrderMatch = file.name.match(/^(\d+)_/);
+                const fallbackNum = typeof chNum === 'number' ? chNum : (subOrderMatch ? parseInt(subOrderMatch[1], 10) : (targetArr.length + (resolvedFolderKey === 'book' ? 8 : 1)));
+                targetArr.push({
+                  id: file.fileId || ('drv_' + file.id),
+                  num: fallbackNum,
+                  title: derivedTitle,
+                  content: cleanText,
+                  words: (cleanText.trim().match(/\S+/g) || []).length,
+                  chars: cleanText.trim().length,
+                  updatedAt: file.modifiedTime ? new Date(file.modifiedTime).getTime() : Date.now()
+                });
+              }
+
+              if (typeof chNum === 'number' && chNum >= 8) {
+                manifest.rawKeys['vienix_chamber_' + chNum] = cleanText;
+              }
+            }
+
+            hasChambers = true;
+          } catch (err) {
+            if (err && (err.isNetworkError || err.isBackgroundSuspend)) throw err;
+            console.warn('[VienixDrive] Failed reading note file from Drive:', file.name, err);
+          }
+        });
+
+        // Clear fixed chambers 1..7 locally if Drive has .md files and that chamber does not exist on Drive
+        if (inventory.allNoteFiles.length > 0) {
+          for (let ch = 1; ch <= 7; ch++) {
+            if (!downloadedFixedChambers.has(ch) && (!manifest.rawKeys['vienix_chamber_' + ch] || String(manifest.rawKeys['vienix_chamber_' + ch]).trim() === '')) {
+              manifest.rawKeys['vienix_chamber_' + ch] = '';
+              if (ch === 1) manifest.rawKeys['vienix_md_content'] = '';
               delete manifest.rawKeys['vienix_chamber_meta_' + ch];
-              delete manifest.rawKeys['yaser_chamber_meta_' + ch];
             }
           }
         }
 
-        // Ensure folderFiles structure exists in manifest for clean restore
-        if (!manifest.folderFiles) {
-          manifest.folderFiles = {};
-          if (manifest.rawKeys) {
-            Object.keys(manifest.rawKeys).forEach(k => {
-              if (k.startsWith('vienix_folder_files_')) {
-                try {
-                  manifest.folderFiles[k] = JSON.parse(manifest.rawKeys[k]);
-                } catch (e) {
-                  manifest.folderFiles[k] = manifest.rawKeys[k];
-                }
-              }
-            });
+        // Sync normalized folderFiles back into rawKeys so both forms remain consistent
+        Object.keys(manifest.folderFiles).forEach(fk => {
+          if (Array.isArray(manifest.folderFiles[fk])) {
+            manifest.rawKeys[fk] = JSON.stringify(manifest.folderFiles[fk]);
+            if (manifest.folderFiles[fk].some(f => f && ((f.content && f.content.trim().length > 0) || f.title))) {
+              hasChambers = true;
+            }
           }
-        }
+        });
 
-        // If inventory has manifest or files, we consider chambers present
-        if (inventory.chamberFiles.size > 0) {
-          hasChambers = true;
-        } else if (inventory.manifestFile) {
+        if (!hasChambers && inventory.manifestFile) {
           Object.keys(manifest.rawKeys).forEach(k => {
             if (k.includes('chamber') && !k.includes('meta')) {
               const v = manifest.rawKeys[k];
@@ -1945,7 +2537,7 @@
           });
         }
 
-        if (!hasChambers) {
+        if (!hasChambers && customFoldersArr.length === 0) {
           if (window.VienixStorage && typeof window.VienixStorage.showCustomModal === 'function') {
             window.VienixStorage.showCustomModal({
               title: '\u062a\u0646\u0628\u064a\u0647 \u0627\u0644\u0627\u0633\u062a\u064a\u0631\u0627\u062f',
@@ -1960,21 +2552,19 @@
         }
 
         // ──────────────────────────────────────────────
-        // Feature 4: DIFF PREVIEW — compare before acting
+        // Feature 4: DIFF PREVIEW — accurate file-by-file comparison
         // ──────────────────────────────────────────────
         const localChambers = this._getLocalChamberSnapshot();
         const cloudChambers = this._getCloudChamberSnapshot(manifest);
 
-        // Check if there are local-only chambers that would be lost
         let hasLocalOnlyFiles = false;
-        localChambers.forEach(function (_, ch) {
-          if (!cloudChambers.has(ch)) hasLocalOnlyFiles = true;
+        localChambers.forEach(function (_, key) {
+          if (!cloudChambers.has(key)) hasLocalOnlyFiles = true;
         });
 
         let userChoice = 'replace';
 
         if (!options.force || hasLocalOnlyFiles) {
-          // Show the diff preview modal and let the user choose
           this.isSyncing = false;
           this.updateUI();
           userChoice = await this._showDiffPreviewModal(localChambers, cloudChambers, manifest);
@@ -2003,17 +2593,14 @@
         localStorage.setItem('vienix_drive_last_sync', this.lastSyncTime.toISOString());
 
         if (userChoice === 'merge' && window.VienixStorage && typeof window.VienixStorage.applyMerge === 'function') {
-          // Feature 2: SMART MERGE — keep local-only chambers, update cloud chambers
           await window.VienixStorage.applyMerge(manifest);
         } else {
-          // Full Replace (original behavior)
           if (window.VienixStorage && typeof window.VienixStorage.applyRestore === 'function') {
             await window.VienixStorage.applyRestore(manifest);
           } else {
             console.error('[VienixDrive] CANNOT RESTORE: VienixStorage or applyRestore not available!', window.VienixStorage);
           }
         }
-        // applyRestore / applyMerge will reload the page
         return;
       } catch (err) {
         console.error('[VienixDrive] Pull error:', err);

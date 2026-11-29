@@ -1608,8 +1608,15 @@
 
   // Safe localStorage & IndexedDB helper to prevent quota exceeded exceptions from interrupting app execution
   function safeSaveToStorage(key, value) {
+    const idbActive = !!(window.VienixIDB && window.VienixIDB.isReady && window.VienixIDB.db);
     if (window.VienixIDB && typeof window.VienixIDB.setSync === 'function') {
       window.VienixIDB.setSync(key, value);
+    }
+    const isOverflowOrDuplicate = /^(?:vienix|yaser)_chamber_(?:meta_)?(\d+)$/.test(key) &&
+      (parseInt(key.match(/(\d+)$/)[1], 10) >= 8 || key.startsWith('yaser_'));
+    if (idbActive && isOverflowOrDuplicate) {
+      try { localStorage.removeItem(key); } catch (_) {}
+      return;
     }
     try {
       localStorage.setItem(key, value);
@@ -6619,6 +6626,9 @@ function exportDocument(format) {
         // 1. حذف ملفات المجلد من التخزين وتنظيف سجلات التراجع ومواضع السكرول
         try {
           localStorage.removeItem('vienix_folder_files_' + folderKey);
+          if (window.VienixIDB && typeof window.VienixIDB.remove === 'function') {
+            window.VienixIDB.remove('vienix_folder_files_' + folderKey);
+          }
           Object.keys(documentHistories).forEach(k => {
             if (k.startsWith('file_' + folderKey + '_')) {
               delete documentHistories[k];

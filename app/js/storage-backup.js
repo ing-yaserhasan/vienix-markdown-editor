@@ -512,35 +512,87 @@
           try { await window.VienixIDB.openDB(); } catch (_) {}
         }
 
-        const idbPromises = [];
+        const idbActive = !!(window.VienixIDB && window.VienixIDB.isReady && window.VienixIDB.db);
+        const batchWrites = new Map();
+        const batchDeletes = new Set();
+        const priorityLSWrites = [];
+        const secondaryLSWrites = [];
 
-        // Helper to set in both VienixIDB and localStorage
+        const DRIVE_AND_SESSION_KEYS = new Set([
+          'vienix_drive_token', 'vienix_drive_token_expires', 'vienix_drive_profile',
+          'vienix_drive_connected', 'vienix_drive_connected_email', 'vienix_drive_folder_id',
+          'vienix_drive_last_sync', 'vienix_drive_pending_sync',
+          'vienix_drive_last_manifest_hash', 'vienix_drive_last_manifest_md5',
+          'vienix_google_client_id', 'vienix_pre_pull_backup'
+        ]);
+
+        const isPriorityMetaKey = (k) =>
+          k === 'vienix_custom_folders' ||
+          k === 'vienix_folder_name_overrides' ||
+          k === 'vienix_deleted_default_folders' ||
+          k === 'vienix_chambers_order' ||
+          k === 'vienix_settings' ||
+          k === 'vienix_total_chambers' ||
+          k === 'vienix_app_initialized' ||
+          k === 'vienix_idb_migrated_v1' ||
+          k.startsWith('vienix_folder_files_');
+
+        const shouldMirrorToLS = (k, strVal) => {
+          if (k.startsWith('vienix_image_') || k.startsWith('vienix_attachment_') || k.startsWith('vienix_history_')) return false;
+          if (idbActive) {
+            if (/^yaser_(?:chamber_|md_content)/.test(k)) return false;
+            const mCh = k.match(/^vienix_chamber_(?:meta_)?(\d+)$/);
+            if (mCh && parseInt(mCh[1], 10) >= 8) return false;
+          }
+          return strVal.length < 50000;
+        };
+
         const restoreSet = (k, v) => {
-          if (v === null || v === undefined) return;
+          if (!k || v === null || v === undefined) return;
           const strVal = typeof v === 'string' ? v : JSON.stringify(v);
-          // تجنب حشر الصور والمرفقات الكبيرة في localStorage منعاً لخطأ QuotaExceededError على الموبايل
-          const isImageAsset = k.startsWith('vienix_image_') || k.startsWith('vienix_attachment_');
-          if (!isImageAsset && strVal.length < 50000) {
-            try { localStorage.setItem(k, strVal); } catch (e) {}
-          } else if (!isImageAsset) {
-            try { localStorage.removeItem(k); } catch (e) {}
-          }
-          if (window.VienixIDB && typeof window.VienixIDB.set === 'function') {
-            idbPromises.push(window.VienixIDB.set(k, strVal));
-          } else if (window.VienixIDB && window.VienixIDB.memoryCache) {
-            window.VienixIDB.memoryCache[k] = strVal;
+          batchDeletes.delete(k);
+          batchWrites.set(k, strVal);
+          if (shouldMirrorToLS(k, strVal)) {
+            if (isPriorityMetaKey(k)) {
+              priorityLSWrites.push([k, strVal]);
+            } else {
+              secondaryLSWrites.push([k, strVal]);
+            }
+          } else if (!DRIVE_AND_SESSION_KEYS.has(k)) {
+            try { localStorage.removeItem(k); } catch (_) {}
           }
         };
 
-        // Helper to delete from both VienixIDB and localStorage
         const restoreDelete = (k) => {
-          try { localStorage.removeItem(k); } catch (e) {}
-          if (window.VienixIDB && typeof window.VienixIDB.remove === 'function') {
-            idbPromises.push(window.VienixIDB.remove(k));
-          } else if (window.VienixIDB && window.VienixIDB.memoryCache) {
-            delete window.VienixIDB.memoryCache[k];
-          }
+          if (!k || DRIVE_AND_SESSION_KEYS.has(k)) return;
+          batchWrites.delete(k);
+          batchDeletes.add(k);
+          try { localStorage.removeItem(k); } catch (_) {}
         };
+
+        // 0. Purge all non-session workspace keys from localStorage & VienixIDB so old accounts/dirty states cannot bleed through
+        try {
+          const existingKeys = new Set();
+          for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (k && (k.startsWith('vienix_') || k.startsWith('yaser_'))) existingKeys.add(k);
+          }
+          if (window.VienixIDB && window.VienixIDB.memoryCache) {
+            Object.keys(window.VienixIDB.memoryCache).forEach(k => {
+              if (k && (k.startsWith('vienix_') || k.startsWith('yaser_'))) existingKeys.add(k);
+            });
+          }
+          existingKeys.forEach(k => {
+            if (DRIVE_AND_SESSION_KEYS.has(k)) return;
+            if (k.startsWith('vienix_image_') || k.startsWith('vienix_attachment_')) {
+              // Keep existing image assets only if referenced in payload or payload didn't carry images
+              if (payload.rawKeys && Object.prototype.hasOwnProperty.call(payload.rawKeys, k)) return;
+            }
+            if (!k.startsWith('vienix_image_') && !k.startsWith('vienix_attachment_')) {
+              restoreDelete(k);
+            }
+          });
+        } catch (e) {}
 
         // 1. Identify all chambers present in incoming payload
         const presentChambers = new Map(); // chNum -> { content, meta }
@@ -567,7 +619,6 @@
             }
           });
 
-          // Check legacy Chamber 1 content keys
           const legacyCh1 = payload.rawKeys['vienix_md_content'] || payload.rawKeys['yaser_md_content'];
           if (legacyCh1 !== null && legacyCh1 !== undefined) {
             if (!presentChambers.has(1)) presentChambers.set(1, {});
@@ -591,184 +642,27 @@
           });
         }
 
-        // 2. CLEAN FULL MIRRORING: Active scan from Chamber 1 up to maximum chambers
-        let maxChambers = 8;
-        if (typeof window.VienixGetTotalChambers === 'function') {
-          maxChambers = Math.max(maxChambers, window.VienixGetTotalChambers());
-        }
-        presentChambers.forEach((_, chNum) => {
-          if (chNum > maxChambers) maxChambers = chNum;
-        });
-        const scanFileForMax = (f) => {
-          if (f && typeof f.num === 'number' && f.num > maxChambers) {
-            maxChambers = f.num;
+        // 2. Restore critical folder hierarchy & settings FIRST (protects them even if localStorage fills later)
+        const parseJsonArray = (raw) => {
+          if (Array.isArray(raw)) return raw;
+          if (typeof raw === 'string') {
+            try {
+              const parsed = JSON.parse(raw);
+              if (Array.isArray(parsed)) return parsed;
+            } catch (_) {}
           }
+          return null;
         };
-        if (payload.folderFiles && typeof payload.folderFiles === 'object') {
-          Object.keys(payload.folderFiles).forEach(k => {
-            if (k.startsWith('vienix_folder_files_')) {
-              const arr = payload.folderFiles[k];
-              if (Array.isArray(arr)) arr.forEach(scanFileForMax);
-            }
-          });
-        }
-        if (payload.rawKeys && typeof payload.rawKeys === 'object') {
-          Object.keys(payload.rawKeys).forEach(k => {
-            if (k.startsWith('vienix_folder_files_')) {
-              try {
-                const arr = JSON.parse(payload.rawKeys[k]);
-                if (Array.isArray(arr)) arr.forEach(scanFileForMax);
-              } catch (e) {}
-            }
-          });
-        }
 
-        for (let ch = 1; ch <= maxChambers; ch++) {
-          if (presentChambers.has(ch)) {
-            const chData = presentChambers.get(ch);
-            const contentToRestore = (chData.content !== undefined && chData.content !== null) ? chData.content : '';
-            restoreSet('vienix_chamber_' + ch, contentToRestore);
-            restoreSet('yaser_chamber_' + ch, contentToRestore);
-            if (ch === 1) {
-              restoreSet('vienix_md_content', contentToRestore);
-              restoreSet('yaser_md_content', contentToRestore);
-            }
-            if (chData.meta) {
-              const metaStr = typeof chData.meta === 'string' ? chData.meta : JSON.stringify(chData.meta);
-              restoreSet('vienix_chamber_meta_' + ch, metaStr);
-              restoreSet('yaser_chamber_meta_' + ch, metaStr);
-            } else {
-              restoreDelete('vienix_chamber_meta_' + ch);
-              restoreDelete('yaser_chamber_meta_' + ch);
-            }
-          } else {
-            // Chamber is NOT in cloud/incoming backup -> WIPE IT CLEAN so old accounts cannot bleed through
-            restoreSet('vienix_chamber_' + ch, '');
-            restoreSet('yaser_chamber_' + ch, '');
-            if (ch === 1) {
-              restoreSet('vienix_md_content', '');
-              restoreSet('yaser_md_content', '');
-            }
-            restoreDelete('vienix_chamber_meta_' + ch);
-            restoreDelete('yaser_chamber_meta_' + ch);
-            restoreDelete('vienix_history_chamber_' + ch);
-          }
-        }
+        const cfTop = parseJsonArray(payload.customFolders);
+        const cfRaw = payload.rawKeys ? parseJsonArray(payload.rawKeys['vienix_custom_folders']) : null;
+        const authoritativeCF = (cfTop && cfTop.length > 0)
+          ? cfTop
+          : (cfRaw && cfRaw.length > 0)
+            ? cfRaw
+            : (cfTop || cfRaw || []);
+        restoreSet('vienix_custom_folders', JSON.stringify(authoritativeCF));
 
-        // Clean up any legacy or rogue chamber keys beyond maxChambers
-        for (let ch = maxChambers + 1; ch <= 100; ch++) {
-          restoreDelete('vienix_chamber_' + ch);
-          restoreDelete('yaser_chamber_' + ch);
-          restoreDelete('vienix_chamber_meta_' + ch);
-          restoreDelete('yaser_chamber_meta_' + ch);
-          restoreDelete('vienix_history_chamber_' + ch);
-        }
-
-        // 3. Clean up folder files (vienix_folder_files_*) to prevent cross-account pollution
-        const incomingFolderFilesKeys = new Set();
-        if (payload.rawKeys && typeof payload.rawKeys === 'object') {
-          Object.keys(payload.rawKeys).forEach(k => {
-            if (k.startsWith('vienix_folder_files_')) incomingFolderFilesKeys.add(k);
-          });
-        }
-        if (payload.folderFiles && typeof payload.folderFiles === 'object') {
-          Object.keys(payload.folderFiles).forEach(k => {
-            incomingFolderFilesKeys.add(k);
-          });
-        }
-
-        try {
-          const keysToCheck = new Set();
-          for (let i = 0; i < localStorage.length; i++) {
-            const k = localStorage.key(i);
-            if (k && k.startsWith('vienix_folder_files_')) keysToCheck.add(k);
-          }
-          if (window.VienixIDB && window.VienixIDB.memoryCache) {
-            Object.keys(window.VienixIDB.memoryCache).forEach(k => {
-              if (k && k.startsWith('vienix_folder_files_')) keysToCheck.add(k);
-            });
-          }
-          keysToCheck.forEach(k => {
-            if (!incomingFolderFilesKeys.has(k)) {
-              restoreDelete(k);
-              restoreDelete('vienix_history_' + k);
-            }
-          });
-        } catch (e) {}
-
-        // 4. Restore custom folders or reset to empty
-        if (payload.customFolders) {
-          const val = typeof payload.customFolders === 'string' ? payload.customFolders : JSON.stringify(payload.customFolders);
-          restoreSet('vienix_custom_folders', val);
-        } else if (payload.rawKeys && payload.rawKeys['vienix_custom_folders'] !== undefined) {
-          restoreSet('vienix_custom_folders', payload.rawKeys['vienix_custom_folders']);
-        } else {
-          restoreSet('vienix_custom_folders', '[]');
-        }
-
-        // 5. Restore folder files from explicit payload or rawKeys
-        if (payload.folderFiles && typeof payload.folderFiles === 'object') {
-          Object.keys(payload.folderFiles).forEach(k => {
-            restoreSet(k, payload.folderFiles[k]);
-          });
-        }
-        if (payload.rawKeys && typeof payload.rawKeys === 'object') {
-          Object.keys(payload.rawKeys).forEach(k => {
-            if (k.startsWith('vienix_folder_files_')) {
-              if (!payload.folderFiles || !payload.folderFiles[k]) {
-                restoreSet(k, payload.rawKeys[k]);
-              }
-            }
-          });
-        }
-
-        // Synchronize content of folder files across ALL folders (only for num >= 8 so Chambers 1..7 never overwrite custom folder files 1..7)
-        try {
-          const allFolderFileKeys = new Set();
-          for (let i = 0; i < localStorage.length; i++) {
-            const k = localStorage.key(i);
-            if (k && k.startsWith('vienix_folder_files_')) allFolderFileKeys.add(k);
-          }
-          if (window.VienixIDB && window.VienixIDB.memoryCache) {
-            Object.keys(window.VienixIDB.memoryCache).forEach(k => {
-              if (k && k.startsWith('vienix_folder_files_')) allFolderFileKeys.add(k);
-            });
-          }
-          if (payload.folderFiles && typeof payload.folderFiles === 'object') {
-            Object.keys(payload.folderFiles).forEach(k => {
-              if (k.startsWith('vienix_folder_files_')) allFolderFileKeys.add(k);
-            });
-          }
-
-          allFolderFileKeys.forEach(fk => {
-            if (!incomingFolderFilesKeys.has(fk)) return;
-            const rawVal = (window.VienixIDB && window.VienixIDB.memoryCache && window.VienixIDB.memoryCache[fk] !== undefined)
-              ? window.VienixIDB.memoryCache[fk]
-              : localStorage.getItem(fk);
-            if (rawVal) {
-              try {
-                let fileList = typeof rawVal === 'string' ? JSON.parse(rawVal) : rawVal;
-                if (Array.isArray(fileList)) {
-                  let updated = false;
-                  fileList.forEach(f => {
-                    if (f && typeof f.num === 'number' && f.num >= 8 && presentChambers.has(f.num)) {
-                      const chC = presentChambers.get(f.num).content;
-                      if (chC !== undefined && chC !== null && f.content !== chC) {
-                        f.content = chC;
-                        updated = true;
-                      }
-                    }
-                  });
-                  if (updated) {
-                    restoreSet(fk, JSON.stringify(fileList));
-                  }
-                }
-              } catch (e) {}
-            }
-          });
-        } catch (e) {}
-
-        // 6. Restore folder name overrides & deleted default folders cleanly
         if (payload.folderNameOverrides) {
           const val = typeof payload.folderNameOverrides === 'string' ? payload.folderNameOverrides : JSON.stringify(payload.folderNameOverrides);
           restoreSet('vienix_folder_name_overrides', val);
@@ -787,38 +681,134 @@
           restoreDelete('vienix_deleted_default_folders');
         }
 
-        // 7. Restore remaining non-chamber rawKeys (settings, theme) - excluding device-specific screen geometry
+        // 3. Restore ALL folder files (vienix_folder_files_*) and sync content only for overflow slots num >= 8
+        const mergedFolderFiles = new Map();
+        const collectFolderKeyVal = (fk, val) => {
+          if (!fk || !fk.startsWith('vienix_folder_files_') || val === null || val === undefined) return;
+          let arr = null;
+          try {
+            arr = typeof val === 'string' ? JSON.parse(val) : val;
+          } catch (_) { arr = null; }
+          if (Array.isArray(arr)) {
+            const existing = mergedFolderFiles.get(fk);
+            if (!existing || existing.length === 0 || arr.length >= existing.length) {
+              mergedFolderFiles.set(fk, arr);
+            }
+          }
+        };
+        if (payload.rawKeys && typeof payload.rawKeys === 'object') {
+          Object.keys(payload.rawKeys).forEach(k => collectFolderKeyVal(k, payload.rawKeys[k]));
+        }
+        if (payload.folderFiles && typeof payload.folderFiles === 'object') {
+          Object.keys(payload.folderFiles).forEach(k => collectFolderKeyVal(k, payload.folderFiles[k]));
+        }
+
+        let maxChambers = 8;
+        if (typeof window.VienixGetTotalChambers === 'function') {
+          maxChambers = Math.max(maxChambers, window.VienixGetTotalChambers());
+        }
+        presentChambers.forEach((_, chNum) => {
+          if (chNum > maxChambers) maxChambers = chNum;
+        });
+        mergedFolderFiles.forEach((fileList, fk) => {
+          fileList.forEach(f => {
+            if (!f) return;
+            if (typeof f.num === 'number' && f.num > maxChambers) maxChambers = f.num;
+            if (typeof f.num === 'number' && f.num >= 8 && presentChambers.has(f.num)) {
+              const chC = presentChambers.get(f.num).content;
+              if (chC !== undefined && chC !== null && chC !== '' && f.content !== chC) {
+                f.content = chC;
+              }
+            }
+          });
+          restoreSet(fk, JSON.stringify(fileList));
+        });
+
+        // 4. Mirror Chambers 1..maxChambers cleanly
+        for (let ch = 1; ch <= maxChambers; ch++) {
+          if (presentChambers.has(ch)) {
+            const chData = presentChambers.get(ch);
+            const contentToRestore = (chData.content !== undefined && chData.content !== null) ? chData.content : '';
+            restoreSet('vienix_chamber_' + ch, contentToRestore);
+            if (ch <= 7) restoreSet('yaser_chamber_' + ch, contentToRestore);
+            if (ch === 1) {
+              restoreSet('vienix_md_content', contentToRestore);
+              restoreSet('yaser_md_content', contentToRestore);
+            }
+            if (chData.meta) {
+              const metaStr = typeof chData.meta === 'string' ? chData.meta : JSON.stringify(chData.meta);
+              restoreSet('vienix_chamber_meta_' + ch, metaStr);
+              if (ch <= 7) restoreSet('yaser_chamber_meta_' + ch, metaStr);
+            }
+          } else {
+            restoreSet('vienix_chamber_' + ch, '');
+            if (ch <= 7) restoreSet('yaser_chamber_' + ch, '');
+            if (ch === 1) {
+              restoreSet('vienix_md_content', '');
+              restoreSet('yaser_md_content', '');
+            }
+          }
+        }
+
+        // 5. Restore remaining non-chamber rawKeys (settings, theme, images) - excluding layout/auth/already-handled keys
         if (payload.rawKeys && typeof payload.rawKeys === 'object') {
           Object.keys(payload.rawKeys).forEach(k => {
-            if (/^(?:vienix|yaser)_chamber_/.test(k) || k === 'vienix_md_content' || k === 'yaser_md_content' || k === 'vienix_custom_folders' || k.startsWith('vienix_folder_files_') || /^(?:vienix|yaser)_(?:dock_pos|split_pct|dock_version)/.test(k)) {
+            if (
+              /^(?:vienix|yaser)_chamber_/.test(k) ||
+              k === 'vienix_md_content' ||
+              k === 'yaser_md_content' ||
+              k === 'vienix_custom_folders' ||
+              k === 'vienix_folder_name_overrides' ||
+              k === 'vienix_deleted_default_folders' ||
+              k.startsWith('vienix_folder_files_') ||
+              DRIVE_AND_SESSION_KEYS.has(k) ||
+              /^(?:vienix|yaser)_(?:dock_pos|split_pct|dock_version)/.test(k)
+            ) {
               return;
             }
             restoreSet(k, payload.rawKeys[k]);
           });
         }
 
-        // 8. Restore explicit settings if present
         if (payload.settings) {
           const val = typeof payload.settings === 'string' ? payload.settings : JSON.stringify(payload.settings);
           restoreSet('vienix_settings', val);
         }
 
-        // 9. Reset active explorer file and default active chamber to 1
+        // 6. Set authoritative workspace state & migration flags so autoMigrateFromLocalStorage never clobbers IDB
         restoreDelete('vienix_active_explorer_file');
         restoreSet('vienix_active_chamber', '1');
+        restoreSet('vienix_total_chambers', String(maxChambers));
+        restoreSet('yaser_total_chambers', String(maxChambers));
+        restoreSet('vienix_app_initialized', 'true');
+        restoreSet('yaser_app_initialized', 'true');
+        restoreSet('vienix_idb_migrated_v1', 'true');
 
-        // 10. Await all pending IndexedDB asynchronous writes/deletes before reload
-        if (idbPromises.length > 0) {
-          await Promise.all(idbPromises);
+        // 7. Write priority localStorage keys FIRST, then secondary keys
+        for (const [k, v] of priorityLSWrites) {
+          try { localStorage.setItem(k, v); } catch (_) {}
+        }
+        for (const [k, v] of secondaryLSWrites) {
+          try { localStorage.setItem(k, v); } catch (_) {}
         }
 
-        // Mark flash notification in sessionStorage for post-reload display
+        // 8. Atomically persist deletes & writes to IndexedDB before reload
+        if (window.VienixIDB && typeof window.VienixIDB.removeBatch === 'function' && typeof window.VienixIDB.setBatch === 'function') {
+          await window.VienixIDB.removeBatch(Array.from(batchDeletes));
+          await window.VienixIDB.setBatch(Array.from(batchWrites.entries()));
+        } else {
+          const idbPromises = [];
+          batchDeletes.forEach(k => {
+            if (window.VienixIDB && typeof window.VienixIDB.remove === 'function') idbPromises.push(window.VienixIDB.remove(k));
+          });
+          batchWrites.forEach((v, k) => {
+            if (window.VienixIDB && typeof window.VienixIDB.set === 'function') idbPromises.push(window.VienixIDB.set(k, v));
+          });
+          if (idbPromises.length > 0) await Promise.all(idbPromises);
+        }
+
         sessionStorage.setItem('vienix_restore_success_flash', 'true');
-
-        // Signal to vienix-idb that a restore just happened so localStorage wins over stale IDB
         sessionStorage.setItem('vienix_just_restored', 'true');
-
-        // Reload to fresh, fully mirrored state
         window.location.reload();
       } catch (err) {
         alert('حدث خطأ أثناء استعادة البيانات: ' + err.message);
@@ -926,21 +916,36 @@
         if (window.VienixIDB && typeof window.VienixIDB.openDB === 'function') {
           try { await window.VienixIDB.openDB(); } catch (_) {}
         }
-        const idbPromises = [];
+        const idbActive = !!(window.VienixIDB && window.VienixIDB.isReady && window.VienixIDB.db);
+        const batchWrites = new Map();
+        const priorityLSWrites = [];
+        const secondaryLSWrites = [];
+
+        const isPriorityMetaKey = (k) =>
+          k === 'vienix_custom_folders' ||
+          k === 'vienix_folder_name_overrides' ||
+          k === 'vienix_deleted_default_folders' ||
+          k === 'vienix_settings' ||
+          k === 'vienix_total_chambers' ||
+          k === 'vienix_app_initialized' ||
+          k === 'vienix_idb_migrated_v1' ||
+          k.startsWith('vienix_folder_files_');
 
         const mergeSet = (k, v) => {
-          if (v === null || v === undefined) return;
+          if (!k || v === null || v === undefined) return;
           const strVal = typeof v === 'string' ? v : JSON.stringify(v);
           const isImageAsset = k.startsWith('vienix_image_') || k.startsWith('vienix_attachment_');
-          if (!isImageAsset && strVal.length < 50000) {
-            try { localStorage.setItem(k, strVal); } catch (e) {}
-          } else if (!isImageAsset) {
+          const mCh = k.match(/^(?:vienix|yaser)_chamber_(?:meta_)?(\d+)$/);
+          const isOverflowOrDup = idbActive && (
+            /^yaser_(?:chamber_|md_content)/.test(k) ||
+            (mCh && parseInt(mCh[1], 10) >= 8)
+          );
+          batchWrites.set(k, strVal);
+          if (!isImageAsset && !isOverflowOrDup && !k.startsWith('vienix_history_') && strVal.length < 50000) {
+            if (isPriorityMetaKey(k)) priorityLSWrites.push([k, strVal]);
+            else secondaryLSWrites.push([k, strVal]);
+          } else if (!isImageAsset && !k.startsWith('vienix_drive_')) {
             try { localStorage.removeItem(k); } catch (e) {}
-          }
-          if (window.VienixIDB && typeof window.VienixIDB.set === 'function') {
-            idbPromises.push(window.VienixIDB.set(k, strVal));
-          } else if (window.VienixIDB && window.VienixIDB.memoryCache) {
-            window.VienixIDB.memoryCache[k] = strVal;
           }
         };
 
@@ -953,7 +958,7 @@
             if (m) {
               const chNum = parseInt(m[1], 10);
               const val = payload.rawKeys[k];
-              if (val !== null && val !== undefined) {
+              if (val !== null && val !== undefined && String(val).trim().length > 0) {
                 if (!cloudChambers.has(chNum)) cloudChambers.set(chNum, {});
                 cloudChambers.get(chNum).content = String(val);
               }
@@ -968,7 +973,7 @@
             }
           });
           const legacyCh1 = payload.rawKeys['vienix_md_content'] || payload.rawKeys['yaser_md_content'];
-          if (legacyCh1 !== null && legacyCh1 !== undefined) {
+          if (legacyCh1 !== null && legacyCh1 !== undefined && String(legacyCh1).trim().length > 0) {
             if (!cloudChambers.has(1)) cloudChambers.set(1, {});
             if (cloudChambers.get(1).content === undefined) cloudChambers.get(1).content = String(legacyCh1);
           }
@@ -991,8 +996,12 @@
         }
 
         // 2. MERGE: only overwrite chambers that exist in cloud, leave the rest untouched
-        const maxChambers = typeof window.VienixGetTotalChambers === 'function' ? window.VienixGetTotalChambers() : 8;
-        const scanLimit = Math.max(16, maxChambers);
+        const maxLocalCh = typeof window.VienixGetTotalChambers === 'function' ? window.VienixGetTotalChambers() : 8;
+        let maxCloudCh = 8;
+        cloudChambers.forEach((_, chNum) => {
+          if (chNum > maxCloudCh) maxCloudCh = chNum;
+        });
+        const scanLimit = Math.max(16, maxLocalCh, maxCloudCh);
         let mergedFromCloud = 0;
         let keptLocal = 0;
 
@@ -1002,7 +1011,7 @@
             const chData = cloudChambers.get(ch);
             const contentToSet = (chData.content !== undefined && chData.content !== null) ? chData.content : '';
             mergeSet('vienix_chamber_' + ch, contentToSet);
-            mergeSet('yaser_chamber_' + ch, contentToSet);
+            if (ch <= 7) mergeSet('yaser_chamber_' + ch, contentToSet);
             if (ch === 1) {
               mergeSet('vienix_md_content', contentToSet);
               mergeSet('yaser_md_content', contentToSet);
@@ -1010,7 +1019,7 @@
             if (chData.meta) {
               const metaStr = typeof chData.meta === 'string' ? chData.meta : JSON.stringify(chData.meta);
               mergeSet('vienix_chamber_meta_' + ch, metaStr);
-              mergeSet('yaser_chamber_meta_' + ch, metaStr);
+              if (ch <= 7) mergeSet('yaser_chamber_meta_' + ch, metaStr);
             }
             mergedFromCloud++;
           } else {
@@ -1023,17 +1032,25 @@
             }
             if (localContent && localContent.trim().length > 0) {
               keptLocal++;
-              // Do nothing — keep local chamber as-is
             }
-            // If local is also empty, do nothing (no need to wipe)
           }
         }
 
-        // 3. Restore non-chamber keys from cloud (settings, folders, etc.)
+        // 3. Restore non-chamber, non-folder rawKeys from cloud (settings, images, etc.)
         if (payload.rawKeys && typeof payload.rawKeys === 'object') {
           Object.keys(payload.rawKeys).forEach(k => {
-            if (/^(?:vienix|yaser)_chamber_/.test(k) || k === 'vienix_md_content' || k === 'yaser_md_content') {
-              return; // Already handled above
+            if (
+              /^(?:vienix|yaser)_chamber_/.test(k) ||
+              k === 'vienix_md_content' ||
+              k === 'yaser_md_content' ||
+              k === 'vienix_custom_folders' ||
+              k === 'vienix_folder_name_overrides' ||
+              k === 'vienix_deleted_default_folders' ||
+              k.startsWith('vienix_folder_files_') ||
+              k.startsWith('vienix_drive_') ||
+              /^(?:vienix|yaser)_(?:dock_pos|split_pct|dock_version)/.test(k)
+            ) {
+              return;
             }
             mergeSet(k, payload.rawKeys[k]);
           });
@@ -1064,7 +1081,6 @@
                 if (!folderMap.has(f.key)) {
                   folderMap.set(f.key, f);
                 } else {
-                  // Merge folder properties (name, parent, desc)
                   const existing = folderMap.get(f.key);
                   folderMap.set(f.key, Object.assign({}, existing, f));
                 }
@@ -1110,7 +1126,7 @@
 
             let cloudList = [];
             if (payload.folderFiles && payload.folderFiles[fk]) {
-              cloudList = payload.folderFiles[fk];
+              cloudList = typeof payload.folderFiles[fk] === 'string' ? JSON.parse(payload.folderFiles[fk]) : payload.folderFiles[fk];
             } else if (payload.rawKeys && payload.rawKeys[fk]) {
               try { cloudList = JSON.parse(payload.rawKeys[fk]); } catch (e) {}
             }
@@ -1124,8 +1140,7 @@
                   fileMap.set(f.id, f);
                 } else {
                   const locF = fileMap.get(f.id);
-                  // If cloud chamber has updated content, take it
-                  if (typeof f.num === 'number' && cloudChambers.has(f.num)) {
+                  if (typeof f.num === 'number' && f.num >= 8 && cloudChambers.has(f.num)) {
                     locF.content = cloudChambers.get(f.num).content;
                   } else if (f.content) {
                     locF.content = f.content;
@@ -1136,7 +1151,6 @@
               }
             });
 
-            // Ensure content matches cloudChambers ONLY for explorer file numbers >= 8
             fileMap.forEach(f => {
               if (f && typeof f.num === 'number' && f.num >= 8 && cloudChambers.has(f.num)) {
                 f.content = cloudChambers.get(f.num).content;
@@ -1152,24 +1166,36 @@
           mergeSet('vienix_settings', val);
         }
 
-        // 4. Await IndexedDB writes
-        if (idbPromises.length > 0) {
-          await Promise.all(idbPromises);
+        mergeSet('vienix_total_chambers', String(scanLimit));
+        mergeSet('vienix_app_initialized', 'true');
+        mergeSet('yaser_app_initialized', 'true');
+        mergeSet('vienix_idb_migrated_v1', 'true');
+
+        for (const [k, v] of priorityLSWrites) {
+          try { localStorage.setItem(k, v); } catch (_) {}
+        }
+        for (const [k, v] of secondaryLSWrites) {
+          try { localStorage.setItem(k, v); } catch (_) {}
         }
 
-        // 5. Mark that a post-merge push is needed (to upload local-only files to cloud)
+        if (window.VienixIDB && typeof window.VienixIDB.setBatch === 'function') {
+          await window.VienixIDB.setBatch(Array.from(batchWrites.entries()));
+        } else if (window.VienixIDB && typeof window.VienixIDB.set === 'function') {
+          const pList = [];
+          batchWrites.forEach((v, k) => pList.push(window.VienixIDB.set(k, v)));
+          await Promise.all(pList);
+        }
+
         if (keptLocal > 0) {
           sessionStorage.setItem('vienix_post_merge_push_needed', 'true');
         }
 
-        // 6. Flash notification
         sessionStorage.setItem('vienix_merge_success_flash', JSON.stringify({
           mergedFromCloud: mergedFromCloud,
           keptLocal: keptLocal
         }));
 
         console.log(`[VienixStorage] Smart Merge complete: ${mergedFromCloud} from cloud, ${keptLocal} kept local.`);
-        // Signal to vienix-idb that a restore/merge just happened so localStorage wins over stale IDB
         sessionStorage.setItem('vienix_just_restored', 'true');
         window.location.reload();
       } catch (err) {
