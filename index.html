@@ -31,7 +31,7 @@
     href="https://fonts.googleapis.com/css2?family=Almarai:wght@400;700&family=Cairo:wght@400;600;700&family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&family=Noto+Sans+Arabic:wght@300;400;500;600;700&family=Tajawal:wght@400;500;700;800&family=JetBrains+Mono:wght@400;500;600&family=Fira+Code:wght@400;500&display=swap">
   <link rel="stylesheet" href="https://fonts.googleapis.com/earlyaccess/droidarabicnaskh.css">
   <link rel="stylesheet" href="assets/fonts/tajawal.css">
-  <link rel="stylesheet" href="app/css/style.css?v=obsidian88">
+  <link rel="stylesheet" href="app/css/style.css?v=obsidian89">
   <link rel="stylesheet" href="app/css/classic.css?v=obsidian4">
 </head>
 
@@ -1592,6 +1592,16 @@
       </svg>
       <span>إعادة تسمية المجلد</span>
     </button>
+    <button class="chamber-menu-item" onclick="contextChangeFolderColor()">
+      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+        <circle cx="13.5" cy="6.5" r=".5" fill="currentColor" />
+        <circle cx="17.5" cy="10.5" r=".5" fill="currentColor" />
+        <circle cx="8.5" cy="7.5" r=".5" fill="currentColor" />
+        <circle cx="6.5" cy="12.5" r=".5" fill="currentColor" />
+        <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z" />
+      </svg>
+      <span>تغيير لون المجلد</span>
+    </button>
     <button class="chamber-menu-item" onclick="contextCreateSubFolder()">
       <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
         <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
@@ -1658,6 +1668,15 @@
         <span class="obsidian-app-title">المستكشف</span>
       </div>
       <div class="explorer-header-actions obsidian-actions">
+        <button type="button" class="obsidian-tool-btn explorer-view-mode-btn" id="btn-toggle-explorer-card-view"
+          onclick="toggleExplorerCardView()" title="تبديل نمط عرض البطاقات المكبر (خط العرض الواضح)"
+          aria-pressed="false">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1"
+            stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="4" width="18" height="6.5" rx="2" />
+            <rect x="3" y="13.5" width="18" height="6.5" rx="2" />
+          </svg>
+        </button>
         <label class="obsidian-toggle-switch" id="wrap-toggle-quick-preview"
           title="المعاينة السريعة للملفات: مفعّلة (انقر للتعطيل)">
           <input type="checkbox" id="btn-toggle-quick-preview" checked
@@ -1835,6 +1854,37 @@
             <path d="M12 20h9"></path>
             <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
           </svg><span>إنشاء وبدء التحرير</span></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- نافذة اختيار لون أيقونة المجلد أو الملف في المستكشف -->
+  <div class="explorer-color-modal-overlay" id="explorer-color-picker-modal" style="display:none;"
+    onclick="closeExplorerColorPicker(event)">
+    <div class="explorer-color-modal-dialog" onclick="event.stopPropagation()">
+      <h4 class="explorer-color-modal-title" id="explorer-color-picker-title">اختر لون أيقونة المجلد</h4>
+      <div class="explorer-color-swatches" id="explorer-color-swatches">
+        <button type="button" class="explorer-color-dot" data-color="#f5b70a" style="background:#f5b70a;"
+          onclick="selectExplorerItemColor('#f5b70a')" title="ذهبي"></button>
+        <button type="button" class="explorer-color-dot" data-color="#10b981" style="background:#10b981;"
+          onclick="selectExplorerItemColor('#10b981')" title="أخضر"></button>
+        <button type="button" class="explorer-color-dot" data-color="#8b5cf6" style="background:#8b5cf6;"
+          onclick="selectExplorerItemColor('#8b5cf6')" title="بنفسجي"></button>
+        <button type="button" class="explorer-color-dot" data-color="#2563eb" style="background:#2563eb;"
+          onclick="selectExplorerItemColor('#2563eb')" title="أزرق"></button>
+        <button type="button" class="explorer-color-dot" data-color="#06b6d4" style="background:#06b6d4;"
+          onclick="selectExplorerItemColor('#06b6d4')" title="سماوي"></button>
+        <button type="button" class="explorer-color-dot" data-color="#ec4899" style="background:#ec4899;"
+          onclick="selectExplorerItemColor('#ec4899')" title="وردي"></button>
+        <button type="button" class="explorer-color-dot" data-color="#f97316" style="background:#f97316;"
+          onclick="selectExplorerItemColor('#f97316')" title="برتقالي"></button>
+        <button type="button" class="explorer-color-dot" data-color="#64748b" style="background:#64748b;"
+          onclick="selectExplorerItemColor('#64748b')" title="رمادي"></button>
+      </div>
+      <div class="explorer-color-modal-footer">
+        <button type="button" class="explorer-color-reset-btn" id="explorer-color-reset-btn"
+          onclick="selectExplorerItemColor('')" style="display:none;">استعادة الافتراضي</button>
+        <button type="button" class="explorer-color-close-btn" onclick="closeExplorerColorPicker()">إغلاق</button>
       </div>
     </div>
   </div>
@@ -3963,7 +4013,7 @@
   <script src="app/js/vienix-idb.js?v=2.4"></script>
 
   <!-- Application Main Script -->
-  <script src="app/js/rtlmd.js?v=obsidian122"></script>
+  <script src="app/js/rtlmd.js?v=obsidian123"></script>
 
   <!-- Storage Health Monitor & Full Workspace Backup Module (Phase 0) -->
   <script src="app/js/storage-backup.js?v=2.5"></script>

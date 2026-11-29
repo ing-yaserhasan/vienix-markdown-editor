@@ -3982,6 +3982,7 @@ function exportDocument(format) {
     }
 
     cleanupDraftsAndExcessChambers();
+    if (typeof applyExplorerViewModeUI === 'function') applyExplorerViewModeUI();
     updateChambersUI();
     setupChamberContextMenu();
   }
@@ -7359,9 +7360,200 @@ function exportDocument(format) {
   };
 
   // ==========================================
+  // إعدادات التصميم البصري للمستكشف (عرض البطاقات الواسع + ألوان المجلدات والملفات)
+  // ==========================================
+  const EXPLORER_UI_PREFS_KEY = 'vienix_explorer_ui_prefs';
+  let activeColorPickerTarget = null; // { type: 'folder'|'file', id: string }
+
+  function getExplorerUiPrefs() {
+    try {
+      const raw = localStorage.getItem(EXPLORER_UI_PREFS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          return {
+            cardView: !!parsed.cardView,
+            folderColors: (parsed.folderColors && typeof parsed.folderColors === 'object') ? parsed.folderColors : {},
+            fileColors: (parsed.fileColors && typeof parsed.fileColors === 'object') ? parsed.fileColors : {}
+          };
+        }
+      }
+    } catch (e) {}
+    return { cardView: false, folderColors: {}, fileColors: {} };
+  }
+
+  function saveExplorerUiPrefs(prefs) {
+    try {
+      localStorage.setItem(EXPLORER_UI_PREFS_KEY, JSON.stringify(prefs));
+    } catch (e) {}
+  }
+
+  function applyExplorerViewModeUI() {
+    const prefs = getExplorerUiPrefs();
+    const drawer = document.getElementById('explorer-drawer');
+    const tree = document.getElementById('explorer-tree');
+    const btn = document.getElementById('btn-toggle-explorer-card-view');
+    if (drawer) drawer.classList.toggle('is-card-view', !!prefs.cardView);
+    if (tree) tree.classList.toggle('explorer-card-view', !!prefs.cardView);
+    if (btn) {
+      btn.classList.toggle('is-active', !!prefs.cardView);
+      btn.setAttribute('aria-pressed', prefs.cardView ? 'true' : 'false');
+    }
+  }
+
+  window.toggleExplorerCardView = function () {
+    const prefs = getExplorerUiPrefs();
+    prefs.cardView = !prefs.cardView;
+    saveExplorerUiPrefs(prefs);
+    applyExplorerViewModeUI();
+    renderChambersExplorerTree();
+  };
+
+  window.openExplorerColorPicker = function (e, targetType, targetId) {
+    if (e && e.stopPropagation) e.stopPropagation();
+    activeColorPickerTarget = { type: targetType, id: String(targetId || '') };
+    const modal = document.getElementById('explorer-color-picker-modal');
+    const titleEl = document.getElementById('explorer-color-picker-title');
+    const resetBtn = document.getElementById('explorer-color-reset-btn');
+    if (!modal) return;
+
+    const prefs = getExplorerUiPrefs();
+    const currentColor = targetType === 'folder'
+      ? (prefs.folderColors[activeColorPickerTarget.id] || '')
+      : (prefs.fileColors[activeColorPickerTarget.id] || '');
+
+    if (titleEl) {
+      titleEl.textContent = targetType === 'folder' ? 'اختر لون أيقونة المجلد' : 'اختر لون أيقونة الملف';
+    }
+    if (resetBtn) {
+      resetBtn.style.display = currentColor ? 'inline-block' : 'none';
+    }
+
+    const dots = modal.querySelectorAll('.explorer-color-dot');
+    dots.forEach(dot => {
+      const c = (dot.getAttribute('data-color') || '').toLowerCase();
+      dot.classList.toggle('selected', !!currentColor && c === currentColor.toLowerCase());
+    });
+
+    modal.style.display = 'flex';
+  };
+
+  window.contextChangeFolderColor = function () {
+    const menu = document.getElementById('folder-context-menu');
+    if (menu) menu.style.display = 'none';
+    if (!contextTargetFolderKey) return;
+    window.openExplorerColorPicker(null, 'folder', contextTargetFolderKey);
+  };
+
+  window.selectExplorerItemColor = function (hexColor) {
+    if (!activeColorPickerTarget || !activeColorPickerTarget.id) return;
+    const prefs = getExplorerUiPrefs();
+    const mapObj = activeColorPickerTarget.type === 'folder' ? prefs.folderColors : prefs.fileColors;
+    if (hexColor && String(hexColor).trim()) {
+      mapObj[activeColorPickerTarget.id] = String(hexColor).trim();
+    } else {
+      delete mapObj[activeColorPickerTarget.id];
+    }
+    saveExplorerUiPrefs(prefs);
+    window.closeExplorerColorPicker();
+    renderChambersExplorerTree();
+  };
+
+  window.closeExplorerColorPicker = function (e) {
+    const modal = document.getElementById('explorer-color-picker-modal');
+    if (!modal) return;
+    if (!e || e.target === modal) {
+      modal.style.display = 'none';
+      activeColorPickerTarget = null;
+    }
+  };
+
+  function hexToSoftGuideRgba(hex, alpha = 0.36) {
+    if (!hex || typeof hex !== 'string') return '';
+    const clean = hex.replace('#', '').trim();
+    if (clean.length !== 6) return '';
+    const r = parseInt(clean.slice(0, 2), 16);
+    const g = parseInt(clean.slice(2, 4), 16);
+    const b = parseInt(clean.slice(4, 6), 16);
+    if (isNaN(r) || isNaN(g) || isNaN(b)) return '';
+    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+  }
+
+  function buildExplorerFolderSvg(folderKey, isCardView, customColor) {
+    const size = isCardView ? 22 : 16;
+    if (customColor) {
+      return `
+        <svg class="win-folder-svg ${isCardView ? 'lg' : 'sm'}" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none">
+          <path d="M2.5 5.5C2.5 4.39543 3.39543 3.5 4.5 3.5H9.2C9.7 3.5 10.2 3.7 10.6 4.1L12.4 5.9C12.8 6.3 13.3 6.5 13.8 6.5H19.5C20.6 6.5 21.5 7.4 21.5 8.5V10H2.5V5.5Z" fill="${customColor}" fill-opacity="0.82"/>
+          <path d="M2 8.5C2 7.67 2.67 7 3.5 7H20.5C21.33 7 22 7.67 22 8.5V18C22 19.38 20.88 20.5 19.5 20.5H4.5C3.12 20.5 2 19.38 2 18V8.5Z" fill="${customColor}"/>
+        </svg>
+      `;
+    }
+    const isArchive = folderKey === 'archive';
+    return `
+      <svg class="win-folder-svg ${isCardView ? 'lg' : 'sm'}" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none">
+        <path d="M2.5 5.5C2.5 4.39543 3.39543 3.5 4.5 3.5H9.2C9.7 3.5 10.2 3.7 10.6 4.1L12.4 5.9C12.8 6.3 13.3 6.5 13.8 6.5H19.5C20.6 6.5 21.5 7.4 21.5 8.5V10H2.5V5.5Z" fill="${isArchive ? '#64748b' : '#D97706'}"/>
+        <path d="M3 8.5H21V18C21 19.1 20.1 20 19 20H5C3.9 20 3 19.1 3 18V8.5Z" fill="${isArchive ? '#cbd5e1' : '#FDE68A'}"/>
+        <path d="M2 9.5C2 8.67 2.67 8 3.5 8H20.5C21.33 8 22 8.67 22 9.5V18C22 19.38 20.88 20.5 19.5 20.5H4.5C3.12 20.5 2 19.38 2 18V9.5Z" fill="${isArchive ? '#94a3b8' : '#F59E0B'}"/>
+      </svg>
+    `;
+  }
+
+  function buildExplorerFileCardSvg(colorHex) {
+    const fill = colorHex || '#2563eb';
+    return `
+      <svg viewBox="0 0 24 24" width="24" height="24" fill="none">
+        <path d="M6 2.5C4.62 2.5 3.5 3.62 3.5 5V19C3.5 20.38 4.62 21.5 6 21.5H18C19.38 21.5 20.5 20.38 20.5 19V8.5L14.5 2.5H6Z" fill="${fill}"/>
+        <path d="M14.5 2.5V7.5C14.5 8.05 14.95 8.5 15.5 8.5H20.5L14.5 2.5Z" fill="#ffffff" fill-opacity="0.35"/>
+        <line x1="7.5" y1="12.5" x2="16.5" y2="12.5" stroke="#ffffff" stroke-width="1.7" stroke-linecap="round"/>
+        <line x1="7.5" y1="15.8" x2="14" y2="15.8" stroke="#ffffff" stroke-width="1.7" stroke-linecap="round"/>
+      </svg>
+    `;
+  }
+
+  function cleanDisplayMarkdownLine(str) {
+    return String(str || '')
+      .replace(/<!--[\s\S]*?-->/g, ' ')
+      .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/^#{1,6}\s+/, '')
+      .replace(/[*_`~>]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function extractExplorerCardDisplay(rawTitle, rawContent, fallbackTitle) {
+    const lines = String(rawContent || '')
+      .split(/\r?\n/)
+      .map(cleanDisplayMarkdownLine)
+      .filter(l => l.length > 0);
+    const cleanedTitle = cleanDisplayMarkdownLine(rawTitle);
+    const isCommentOrJunkTitle = !cleanedTitle || /^<!--/.test(String(rawTitle || '').trim()) || cleanedTitle === 'فارغة';
+    const displayTitle = isCommentOrJunkTitle
+      ? (lines[0] || fallbackTitle || 'بدون عنوان')
+      : cleanedTitle;
+    let subtitle = '';
+    for (const l of lines) {
+      if (l !== displayTitle) {
+        subtitle = l;
+        break;
+      }
+    }
+    return {
+      displayTitle: displayTitle.slice(0, 80),
+      subtitle: subtitle.slice(0, 75)
+    };
+  }
+
+  // ==========================================
   // رندرة شجرة المجلدات والفصول (Explorer Tree View)
   // ==========================================
   function renderChambersExplorerTree() {
+    applyExplorerViewModeUI();
+    const uiPrefs = getExplorerUiPrefs();
+    const isCardView = !!uiPrefs.cardView;
+    const paletteSvg = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><circle cx="13.5" cy="6.5" r=".8" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".8" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".8" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".8" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>`;
     const treeEl = document.getElementById('explorer-tree');
     if (!treeEl) return;
 
@@ -7488,6 +7680,12 @@ function exportDocument(format) {
       const clearIcon = `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>`;
 
       const formattedNum = String(item.num).padStart(2, '0');
+      const colorTargetId = `ch_${item.num}`;
+      const fileColor = uiPrefs.fileColors[colorTargetId] || '';
+      const cardIconSvg = isCardView ? buildExplorerFileCardSvg(fileColor) : '';
+      const cardDisplay = isCardView ? extractExplorerCardDisplay(item.title, item.content, `ملف ${formattedNum}`) : null;
+      const shownTitle = cardDisplay ? cardDisplay.displayTitle : item.title;
+      const shownSubtitle = (cardDisplay && cardDisplay.subtitle) ? `<span class="explorer-card-subtitle" dir="auto">${escapeHtml(cardDisplay.subtitle)}</span>` : '';
 
       return `
         <div class="obsidian-tree-item ${item.isActive ? 'active' : ''}"
@@ -7503,21 +7701,26 @@ function exportDocument(format) {
              oncontextmenu="handleTreeItemContextMenu(event, ${item.num})">
           <span class="obsidian-item-num" title="ملف رقم ${item.num}">${formattedNum}</span>
           <span class="obsidian-dot ${item.isFilled ? 'filled' : 'empty'}" title="${item.isFilled ? 'محتوى مكتوب' : 'فارغ'}"></span>
+          <span class="explorer-card-file-icon" title="ملف ${formattedNum}">${cardIconSvg}</span>
           <div class="obsidian-item-title-row" id="tree-title-row-${item.num}">
-            <span class="obsidian-item-title" id="tree-title-${item.num}" title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</span>
+            <span class="obsidian-item-title" id="tree-title-${item.num}" dir="auto" title="${escapeHtml(item.title)}">${escapeHtml(shownTitle)}</span>
+            ${shownSubtitle}
             ${item.isActive ? '<span class="obsidian-active-indicator" title="الملف النشط"></span>' : ''}
           </div>
           <div class="obsidian-item-actions">
             <button type="button" class="obsidian-action-btn" onclick="startTreeInlineRename(event, ${item.num})" title="إعادة تسمية الملف">
               ${editIcon}
             </button>
+            <button type="button" class="obsidian-action-btn palette-btn palette-btn-card-only" onclick="openExplorerColorPicker(event, 'file', '${colorTargetId}')" title="تغيير لون أيقونة الملف">
+              ${paletteSvg}
+            </button>
             <button type="button" class="obsidian-action-btn" onclick="openMoveFolderModal(${item.num}, event)" title="نقل لمجلد">
               ${moveIcon}
             </button>
-            <button type="button" class="obsidian-action-btn" onclick="copyChamberFromTree(event, ${item.num})" title="نسخ المحتوى">
+            <button type="button" class="obsidian-action-btn copy-compact-only" onclick="copyChamberFromTree(event, ${item.num})" title="نسخ المحتوى">
               ${copyIcon}
             </button>
-            <button type="button" class="obsidian-action-btn" onclick="pasteToChamberFromTree(event, ${item.num})" title="لصق المحتوى للملف">
+            <button type="button" class="obsidian-action-btn copy-compact-only" onclick="pasteToChamberFromTree(event, ${item.num})" title="لصق المحتوى للملف">
               ${pasteIcon}
             </button>
             <button type="button" class="obsidian-action-btn danger" onclick="clearChamberFromTree(event, ${item.num})" title="حذف الملف">
@@ -7540,6 +7743,12 @@ function exportDocument(format) {
       const clearIcon = `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>`;
 
       const formattedNum = String(file.num).padStart(2, '0');
+      const colorTargetId = `file_${file.id}`;
+      const fileColor = uiPrefs.fileColors[colorTargetId] || '';
+      const cardIconSvg = isCardView ? buildExplorerFileCardSvg(fileColor) : '';
+      const cardDisplay = isCardView ? extractExplorerCardDisplay(file.title, file.content, `ملف ${formattedNum}`) : null;
+      const shownTitle = cardDisplay ? cardDisplay.displayTitle : file.title;
+      const shownSubtitle = (cardDisplay && cardDisplay.subtitle) ? `<span class="explorer-card-subtitle" dir="auto">${escapeHtml(cardDisplay.subtitle)}</span>` : '';
 
       return `
         <div class="obsidian-tree-item is-folder-file ${isViewingInChamber ? 'active' : ''}"
@@ -7556,21 +7765,26 @@ function exportDocument(format) {
              oncontextmenu="handleFolderFileContextMenu(event, '${parentFolderKey}', '${file.id}')">
           <span class="obsidian-item-num" title="ملف رقم ${file.num}">${formattedNum}</span>
           <span class="obsidian-dot ${isFilled ? 'filled' : 'empty'}" title="${isFilled ? 'محتوى مكتوب' : 'فارغ'}"></span>
+          <span class="explorer-card-file-icon" title="ملف ${formattedNum}">${cardIconSvg}</span>
           <div class="obsidian-item-title-row" id="tree-title-row-file-${file.id}">
-            <span class="obsidian-item-title" id="tree-title-file-${file.id}" title="${escapeHtml(file.title)}">${escapeHtml(file.title)}</span>
+            <span class="obsidian-item-title" id="tree-title-file-${file.id}" dir="auto" title="${escapeHtml(file.title)}">${escapeHtml(shownTitle)}</span>
+            ${shownSubtitle}
             ${isViewingInChamber ? '<span class="obsidian-active-indicator" title="قيد العرض"></span>' : ''}
           </div>
           <div class="obsidian-item-actions">
             <button type="button" class="obsidian-action-btn" onclick="startFolderFileRename(event, '${parentFolderKey}', '${file.id}')" title="إعادة تسمية الملف">
               ${editIcon}
             </button>
+            <button type="button" class="obsidian-action-btn palette-btn palette-btn-card-only" onclick="openExplorerColorPicker(event, 'file', '${colorTargetId}')" title="تغيير لون أيقونة الملف">
+              ${paletteSvg}
+            </button>
             <button type="button" class="obsidian-action-btn" onclick="openMoveFolderFileModal('${parentFolderKey}', '${file.id}', event)" title="نقل لمجلد">
               ${moveIcon}
             </button>
-            <button type="button" class="obsidian-action-btn" onclick="copyFolderFileContent(event, '${parentFolderKey}', '${file.id}')" title="نسخ المحتوى">
+            <button type="button" class="obsidian-action-btn copy-compact-only" onclick="copyFolderFileContent(event, '${parentFolderKey}', '${file.id}')" title="نسخ المحتوى">
               ${copyIcon}
             </button>
-            <button type="button" class="obsidian-action-btn" onclick="pasteToFolderFile(event, '${parentFolderKey}', '${file.id}')" title="لصق المحتوى للملف">
+            <button type="button" class="obsidian-action-btn copy-compact-only" onclick="pasteToFolderFile(event, '${parentFolderKey}', '${file.id}')" title="لصق المحتوى للملف">
               ${pasteIcon}
             </button>
             <button type="button" class="obsidian-action-btn danger" onclick="deleteFolderFile(event, '${parentFolderKey}', '${file.id}')" title="حذف الملف من المجلد">
@@ -7600,16 +7814,29 @@ function exportDocument(format) {
         });
       }
 
-      const folderSvg = `
-        <svg class="win-folder-svg sm" viewBox="0 0 24 24" width="16" height="16" fill="none">
-          <path d="M2.5 5.5C2.5 4.39543 3.39543 3.5 4.5 3.5H9.2C9.7 3.5 10.2 3.7 10.6 4.1L12.4 5.9C12.8 6.3 13.3 6.5 13.8 6.5H19.5C20.6 6.5 21.5 7.4 21.5 8.5V10H2.5V5.5Z" fill="${f.key === 'archive' ? '#64748b' : '#D97706'}"/>
-          <path d="M3 8.5H21V18C21 19.1 20.1 20 19 20H5C3.9 20 3 19.1 3 18V8.5Z" fill="${f.key === 'archive' ? '#cbd5e1' : '#FDE68A'}"/>
-          <path d="M2 9.5C2 8.67 2.67 8 3.5 8H20.5C21.33 8 22 8.67 22 9.5V18C22 19.38 20.88 20.5 19.5 20.5H4.5C3.12 20.5 2 19.38 2 18V9.5Z" fill="${f.key === 'archive' ? '#94a3b8' : '#F59E0B'}"/>
-        </svg>
-      `;
+      const customFolderColor = uiPrefs.folderColors[f.key] || '';
+      const folderSvg = buildExplorerFolderSvg(f.key, isCardView, customFolderColor);
+      const guideAccent = customFolderColor
+        ? hexToSoftGuideRgba(customFolderColor, 0.36)
+        : (f.key === 'archive' ? 'rgba(100, 116, 139, 0.25)' : 'rgba(217, 119, 6, 0.25)');
+      const childrenStyle = (isCardView && guideAccent) ? `style="--folder-guide-color: ${guideAccent};"` : '';
 
-      // لا يظهر الرقم إلا إذا تجاوز عدد المحتويات 10 عناصر
-      const countBadge = count > 10 ? `<span class="obsidian-folder-count">${count}</span>` : '';
+      // في النمط المدمج لا يظهر الرقم إلا إذا تجاوز 10 عناصر؛ وفي نمط البطاقات الواسع يظهر مثل (2) بجانب الاسم
+      const countBadge = isCardView
+        ? `<span class="obsidian-folder-count">(${count})</span>`
+        : (count > 10 ? `<span class="obsidian-folder-count">${count}</span>` : '');
+
+      const addSvg = `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`;
+      const trashSvg = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>`;
+      const isCustom = !['book', 'drafts', 'archive'].includes(f.key);
+
+      const folderCardActionsHTML = `
+        <div class="explorer-folder-card-actions" onclick="event.stopPropagation()">
+          <button type="button" class="explorer-folder-card-btn is-palette" onclick="openExplorerColorPicker(event, 'folder', '${f.key}')" title="تغيير لون المجلد">${paletteSvg}</button>
+          <button type="button" class="explorer-folder-card-btn is-add" onclick="event.stopPropagation(); openNewFileModal('${f.key}')" title="إضافة ملف داخل المجلد">${addSvg}</button>
+          ${isCustom ? `<button type="button" class="explorer-folder-card-btn is-delete" onclick="deleteCustomFolder('${f.key}', event)" title="حذف المجلد">${trashSvg}</button>` : ''}
+        </div>
+      `;
 
       let nodeHTML = `
         <div class="obsidian-folder ${isSub ? 'sub-folder' : ''} ${isCollapsed ? 'collapsed' : ''}" id="obsidian-folder-${f.key}" data-folder-key="${f.key}">
@@ -7632,8 +7859,9 @@ function exportDocument(format) {
             </span>
             <span class="obsidian-folder-name" id="folder-name-${f.key}">${f.name}</span>
             ${countBadge}
+            ${folderCardActionsHTML}
           </div>
-          <div class="obsidian-folder-children" id="obsidian-children-${f.key}" ondragover="handleFolderDragOver(event, '${f.key}')" ondragleave="handleFolderDragLeave(event, '${f.key}')" ondrop="handleFolderDrop(event, '${f.key}')">
+          <div class="obsidian-folder-children" id="obsidian-children-${f.key}" ${childrenStyle} ondragover="handleFolderDragOver(event, '${f.key}')" ondragleave="handleFolderDragLeave(event, '${f.key}')" ondrop="handleFolderDrop(event, '${f.key}')">
       `;
 
       // 1. رندرة المجلدات الفرعية داخل هذا المجلد أولاً
