@@ -1035,6 +1035,13 @@
           isLayoutKey(k) ||
           isRedundantLegacyKey(k);
 
+        const readLatestKey = (k) => {
+          if (window.VienixIDB && window.VienixIDB.memoryCache && window.VienixIDB.memoryCache[k] !== undefined && window.VienixIDB.memoryCache[k] !== null) {
+            return window.VienixIDB.memoryCache[k];
+          }
+          return localStorage.getItem(k);
+        };
+
         for (let i = 0; i < localStorage.length; i++) {
           const k = localStorage.key(i);
           if (k && (k.startsWith('vienix_') || k.startsWith('yaser_')) && !isTransientOrMediaKey(k)) {
@@ -1045,7 +1052,14 @@
         if (window.VienixIDB && window.VienixIDB.memoryCache) {
           Object.keys(window.VienixIDB.memoryCache).forEach(k => {
             if ((k.startsWith('vienix_') || k.startsWith('yaser_')) && !isTransientOrMediaKey(k)) {
-              manifest.rawKeys[k] = window.VienixIDB.memoryCache[k];
+              const idbVal = window.VienixIDB.memoryCache[k];
+              if (idbVal !== undefined && idbVal !== null) {
+                // Keep longer / non-empty localStorage value if IDB wasn't updated directly (legacy callers)
+                const lsVal = manifest.rawKeys[k];
+                if (lsVal === undefined || String(idbVal).length >= 50000 || k === 'vienix_settings' || k.startsWith('vienix_chamber_')) {
+                  manifest.rawKeys[k] = idbVal;
+                }
+              }
             }
           });
         }
@@ -1093,17 +1107,20 @@
 
         // 2b. Explicitly bundle custom folders and nested folders hierarchy
         try {
-          const rawCustomFolders = localStorage.getItem('vienix_custom_folders');
+          const rawCustomFolders = readLatestKey('vienix_custom_folders');
           if (rawCustomFolders) {
-            manifest.customFolders = JSON.parse(rawCustomFolders);
+            manifest.customFolders = typeof rawCustomFolders === 'string' ? JSON.parse(rawCustomFolders) : rawCustomFolders;
+            manifest.rawKeys['vienix_custom_folders'] = typeof rawCustomFolders === 'string' ? rawCustomFolders : JSON.stringify(rawCustomFolders);
           }
-          const rawFolderOverrides = localStorage.getItem('vienix_folder_name_overrides');
+          const rawFolderOverrides = readLatestKey('vienix_folder_name_overrides');
           if (rawFolderOverrides) {
-            manifest.folderNameOverrides = JSON.parse(rawFolderOverrides);
+            manifest.folderNameOverrides = typeof rawFolderOverrides === 'string' ? JSON.parse(rawFolderOverrides) : rawFolderOverrides;
+            manifest.rawKeys['vienix_folder_name_overrides'] = typeof rawFolderOverrides === 'string' ? rawFolderOverrides : JSON.stringify(rawFolderOverrides);
           }
-          const rawDeletedFolders = localStorage.getItem('vienix_deleted_default_folders');
+          const rawDeletedFolders = readLatestKey('vienix_deleted_default_folders');
           if (rawDeletedFolders) {
-            manifest.deletedDefaultFolders = JSON.parse(rawDeletedFolders);
+            manifest.deletedDefaultFolders = typeof rawDeletedFolders === 'string' ? JSON.parse(rawDeletedFolders) : rawDeletedFolders;
+            manifest.rawKeys['vienix_deleted_default_folders'] = typeof rawDeletedFolders === 'string' ? rawDeletedFolders : JSON.stringify(rawDeletedFolders);
           }
         } catch (e) {}
 
@@ -1586,6 +1603,7 @@
           });
         }
 
+        let nextCloudNum = 8;
         cloudFolderKeys.forEach(k => {
           let fileList = null;
           if (manifest.folderFiles && manifest.folderFiles[k]) {
@@ -1597,7 +1615,11 @@
           if (Array.isArray(fileList)) {
             fileList.forEach(f => {
               if (!f) return;
-              const num = typeof f.num === 'number' ? f.num : 8;
+              let num = (typeof f.num === 'number' && f.num >= 8) ? f.num : nextCloudNum++;
+              while (num <= 7 || (cloudChambers.has(num) && cloudChambers.get(num).fileId !== f.id)) {
+                num = nextCloudNum++;
+              }
+              if (num >= nextCloudNum) nextCloudNum = num + 1;
               const fileContent = f.content || '';
               if (fileContent && fileContent.trim().length > 0) {
                 if (!cloudChambers.has(num)) {
@@ -1605,7 +1627,8 @@
                     content: fileContent,
                     meta: null,
                     title: f.title || ('ملف ' + num),
-                    wordCount: (fileContent.trim().match(/\S+/g) || []).length
+                    wordCount: (fileContent.trim().match(/\S+/g) || []).length,
+                    fileId: f.id
                   });
                 } else if (f.title) {
                   cloudChambers.get(num).title = f.title;

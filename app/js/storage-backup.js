@@ -297,40 +297,56 @@
         });
       }
 
+      const readDual = (k) => {
+        if (window.VienixIDB && typeof window.VienixIDB.getSync === 'function') {
+          const v = window.VienixIDB.getSync(k);
+          if (v !== null && v !== undefined) return v;
+        }
+        return localStorage.getItem(k);
+      };
+
       // 2. Gather Explorer & Custom Folders
       let customFolders = [];
       try {
-        customFolders = JSON.parse(localStorage.getItem('vienix_custom_folders') || '[]');
+        customFolders = JSON.parse(readDual('vienix_custom_folders') || '[]');
       } catch (e) { customFolders = []; }
 
       const folderFiles = {};
       try {
+        const fkSet = new Set();
         for (let i = 0; i < localStorage.length; i++) {
           const k = localStorage.key(i);
-          if (k && k.startsWith('vienix_folder_files_')) {
-            folderFiles[k] = JSON.parse(localStorage.getItem(k) || '[]');
-          }
+          if (k && k.startsWith('vienix_folder_files_')) fkSet.add(k);
         }
+        if (window.VienixIDB && window.VienixIDB.memoryCache) {
+          Object.keys(window.VienixIDB.memoryCache).forEach(k => {
+            if (k && k.startsWith('vienix_folder_files_')) fkSet.add(k);
+          });
+        }
+        fkSet.forEach(k => {
+          const rawFk = readDual(k);
+          if (rawFk) folderFiles[k] = JSON.parse(rawFk);
+        });
       } catch (e) {}
 
       let folderNameOverrides = {};
       try {
-        folderNameOverrides = JSON.parse(localStorage.getItem('vienix_folder_name_overrides') || '{}');
+        folderNameOverrides = JSON.parse(readDual('vienix_folder_name_overrides') || '{}');
       } catch (e) { folderNameOverrides = {}; }
 
       let deletedDefaultFolders = [];
       try {
-        deletedDefaultFolders = JSON.parse(localStorage.getItem('vienix_deleted_default_folders') || '[]');
+        deletedDefaultFolders = JSON.parse(readDual('vienix_deleted_default_folders') || '[]');
       } catch (e) { deletedDefaultFolders = []; }
 
       let chambersOrder = [];
       try {
-        chambersOrder = JSON.parse(localStorage.getItem('vienix_chambers_order') || '[]');
+        chambersOrder = JSON.parse(readDual('vienix_chambers_order') || '[]');
       } catch (e) { chambersOrder = []; }
 
       let activeExplorerFile = null;
       try {
-        activeExplorerFile = JSON.parse(localStorage.getItem('vienix_active_explorer_file') || 'null');
+        activeExplorerFile = JSON.parse(readDual('vienix_active_explorer_file') || 'null');
       } catch (e) { activeExplorerFile = null; }
 
       // 3. Gather Settings
@@ -492,6 +508,10 @@
 
     applyRestore: async function (payload) {
       try {
+        if (window.VienixIDB && typeof window.VienixIDB.openDB === 'function') {
+          try { await window.VienixIDB.openDB(); } catch (_) {}
+        }
+
         const idbPromises = [];
 
         // Helper to set in both VienixIDB and localStorage
@@ -502,6 +522,8 @@
           const isImageAsset = k.startsWith('vienix_image_') || k.startsWith('vienix_attachment_');
           if (!isImageAsset && strVal.length < 50000) {
             try { localStorage.setItem(k, strVal); } catch (e) {}
+          } else if (!isImageAsset) {
+            try { localStorage.removeItem(k); } catch (e) {}
           }
           if (window.VienixIDB && typeof window.VienixIDB.set === 'function') {
             idbPromises.push(window.VienixIDB.set(k, strVal));
@@ -700,12 +722,17 @@
           });
         }
 
-        // Synchronize content of folder files across ALL folders (book, drafts, archive, and custom/nested folders) with presentChambers
+        // Synchronize content of folder files across ALL folders (only for num >= 8 so Chambers 1..7 never overwrite custom folder files 1..7)
         try {
           const allFolderFileKeys = new Set();
           for (let i = 0; i < localStorage.length; i++) {
             const k = localStorage.key(i);
             if (k && k.startsWith('vienix_folder_files_')) allFolderFileKeys.add(k);
+          }
+          if (window.VienixIDB && window.VienixIDB.memoryCache) {
+            Object.keys(window.VienixIDB.memoryCache).forEach(k => {
+              if (k && k.startsWith('vienix_folder_files_')) allFolderFileKeys.add(k);
+            });
           }
           if (payload.folderFiles && typeof payload.folderFiles === 'object') {
             Object.keys(payload.folderFiles).forEach(k => {
@@ -714,14 +741,17 @@
           }
 
           allFolderFileKeys.forEach(fk => {
-            const rawVal = localStorage.getItem(fk);
+            if (!incomingFolderFilesKeys.has(fk)) return;
+            const rawVal = (window.VienixIDB && window.VienixIDB.memoryCache && window.VienixIDB.memoryCache[fk] !== undefined)
+              ? window.VienixIDB.memoryCache[fk]
+              : localStorage.getItem(fk);
             if (rawVal) {
               try {
-                let fileList = JSON.parse(rawVal);
+                let fileList = typeof rawVal === 'string' ? JSON.parse(rawVal) : rawVal;
                 if (Array.isArray(fileList)) {
                   let updated = false;
                   fileList.forEach(f => {
-                    if (f && typeof f.num === 'number' && presentChambers.has(f.num)) {
+                    if (f && typeof f.num === 'number' && f.num >= 8 && presentChambers.has(f.num)) {
                       const chC = presentChambers.get(f.num).content;
                       if (chC !== undefined && chC !== null && f.content !== chC) {
                         f.content = chC;
@@ -738,7 +768,7 @@
           });
         } catch (e) {}
 
-        // 6. Restore folder name overrides
+        // 6. Restore folder name overrides & deleted default folders cleanly
         if (payload.folderNameOverrides) {
           const val = typeof payload.folderNameOverrides === 'string' ? payload.folderNameOverrides : JSON.stringify(payload.folderNameOverrides);
           restoreSet('vienix_folder_name_overrides', val);
@@ -746,6 +776,15 @@
           restoreSet('vienix_folder_name_overrides', payload.rawKeys['vienix_folder_name_overrides']);
         } else {
           restoreDelete('vienix_folder_name_overrides');
+        }
+
+        if (payload.deletedDefaultFolders) {
+          const val = typeof payload.deletedDefaultFolders === 'string' ? payload.deletedDefaultFolders : JSON.stringify(payload.deletedDefaultFolders);
+          restoreSet('vienix_deleted_default_folders', val);
+        } else if (payload.rawKeys && payload.rawKeys['vienix_deleted_default_folders'] !== undefined) {
+          restoreSet('vienix_deleted_default_folders', payload.rawKeys['vienix_deleted_default_folders']);
+        } else {
+          restoreDelete('vienix_deleted_default_folders');
         }
 
         // 7. Restore remaining non-chamber rawKeys (settings, theme) - excluding device-specific screen geometry
@@ -884,6 +923,9 @@
      */
     applyMerge: async function (payload) {
       try {
+        if (window.VienixIDB && typeof window.VienixIDB.openDB === 'function') {
+          try { await window.VienixIDB.openDB(); } catch (_) {}
+        }
         const idbPromises = [];
 
         const mergeSet = (k, v) => {
@@ -892,6 +934,8 @@
           const isImageAsset = k.startsWith('vienix_image_') || k.startsWith('vienix_attachment_');
           if (!isImageAsset && strVal.length < 50000) {
             try { localStorage.setItem(k, strVal); } catch (e) {}
+          } else if (!isImageAsset) {
+            try { localStorage.removeItem(k); } catch (e) {}
           }
           if (window.VienixIDB && typeof window.VienixIDB.set === 'function') {
             idbPromises.push(window.VienixIDB.set(k, strVal));
@@ -998,10 +1042,13 @@
         // 3b. Smart Merge Custom Folders (Union of local and cloud folders, preserving hierarchy)
         try {
           let localFolders = [];
-          const rawLocF = localStorage.getItem('vienix_custom_folders');
+          const rawLocF = (window.VienixIDB && typeof window.VienixIDB.getSync === 'function')
+            ? (window.VienixIDB.getSync('vienix_custom_folders') || localStorage.getItem('vienix_custom_folders'))
+            : localStorage.getItem('vienix_custom_folders');
           if (rawLocF) {
-            try { localFolders = JSON.parse(rawLocF); } catch (e) {}
+            try { localFolders = typeof rawLocF === 'string' ? JSON.parse(rawLocF) : rawLocF; } catch (e) {}
           }
+          if (!Array.isArray(localFolders)) localFolders = [];
           let incomingFolders = [];
           if (payload.customFolders) {
             incomingFolders = Array.isArray(payload.customFolders) ? payload.customFolders : JSON.parse(payload.customFolders);
@@ -1045,11 +1092,19 @@
             });
           }
 
+          if (window.VienixIDB && window.VienixIDB.memoryCache) {
+            Object.keys(window.VienixIDB.memoryCache).forEach(k => {
+              if (k && k.startsWith('vienix_folder_files_')) allFolderKeys.add(k);
+            });
+          }
+
           allFolderKeys.forEach(fk => {
             let localList = [];
-            const rawLoc = localStorage.getItem(fk);
+            const rawLoc = (window.VienixIDB && typeof window.VienixIDB.getSync === 'function')
+              ? (window.VienixIDB.getSync(fk) || localStorage.getItem(fk))
+              : localStorage.getItem(fk);
             if (rawLoc) {
-              try { localList = JSON.parse(rawLoc); } catch (e) {}
+              try { localList = typeof rawLoc === 'string' ? JSON.parse(rawLoc) : rawLoc; } catch (e) {}
             }
             if (!Array.isArray(localList)) localList = [];
 
@@ -1081,9 +1136,9 @@
               }
             });
 
-            // Ensure content matches cloudChambers
+            // Ensure content matches cloudChambers ONLY for explorer file numbers >= 8
             fileMap.forEach(f => {
-              if (f && typeof f.num === 'number' && cloudChambers.has(f.num)) {
+              if (f && typeof f.num === 'number' && f.num >= 8 && cloudChambers.has(f.num)) {
                 f.content = cloudChambers.get(f.num).content;
               }
             });

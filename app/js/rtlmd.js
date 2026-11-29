@@ -4578,7 +4578,7 @@ function exportDocument(format) {
     let isCustom = false;
     let hasParent = false;
     try {
-      const customFolders = JSON.parse(localStorage.getItem('vienix_custom_folders') || '[]');
+      const customFolders = getCustomFoldersList();
       const target = customFolders.find(f => f.key === folderKey);
       isCustom = !!target;
       hasParent = !!(target && target.parent);
@@ -4743,10 +4743,7 @@ function exportDocument(format) {
     const targetKey = folderKey || contextTargetFolderKey;
     if (!targetKey) return;
 
-    let customFolders = [];
-    try {
-      customFolders = JSON.parse(localStorage.getItem('vienix_custom_folders') || '[]');
-    } catch (err) {}
+    const customFolders = getCustomFoldersList();
 
     const isCustom = customFolders.some(f => f.key === targetKey);
     if (!isCustom) {
@@ -4829,10 +4826,7 @@ function exportDocument(format) {
     const { folderKey, folderName } = moveFolderTarget;
     const modal = document.getElementById('move-folder-modal');
 
-    let customFolders = [];
-    try {
-      customFolders = JSON.parse(localStorage.getItem('vienix_custom_folders') || '[]');
-    } catch (e) {}
+    const customFolders = getCustomFoldersList();
 
     const target = customFolders.find(f => f.key === folderKey);
     if (!target) {
@@ -4848,9 +4842,7 @@ function exportDocument(format) {
     }
 
     target.parent = targetParentKey || null;
-    try {
-      localStorage.setItem('vienix_custom_folders', JSON.stringify(customFolders));
-    } catch (e) {}
+    saveCustomFoldersList(customFolders);
 
     if (targetParentKey) {
       collapsedFolders[targetParentKey] = false;
@@ -4870,16 +4862,11 @@ function exportDocument(format) {
     const menu = document.getElementById('folder-context-menu');
     if (menu) menu.style.display = 'none';
     if (!contextTargetFolderKey) return;
-    let customFolders = [];
-    try {
-      customFolders = JSON.parse(localStorage.getItem('vienix_custom_folders') || '[]');
-    } catch (e) {}
+    const customFolders = getCustomFoldersList();
     const target = customFolders.find(f => f.key === contextTargetFolderKey);
     if (!target) return;
     target.parent = null;
-    try {
-      localStorage.setItem('vienix_custom_folders', JSON.stringify(customFolders));
-    } catch (e) {}
+    saveCustomFoldersList(customFolders);
     renderChambersExplorerTree();
     showToast(`تم تحويل مجلد "${target.name}" إلى مجلد رئيسي مستقل! 📁`, 'success', 1600);
   };
@@ -5085,16 +5072,9 @@ function exportDocument(format) {
     }
 
     const key = 'custom_' + Date.now().toString(36);
-    let customFolders = [];
-    try {
-      const saved = localStorage.getItem('vienix_custom_folders');
-      if (saved) customFolders = JSON.parse(saved);
-    } catch (e) {}
-
+    const customFolders = getCustomFoldersList();
     customFolders.push({ key, name, desc: 'مجلد مخصص', isCustom: true, parent: null });
-    try {
-      localStorage.setItem('vienix_custom_folders', JSON.stringify(customFolders));
-    } catch (e) {}
+    saveCustomFoldersList(customFolders);
 
     collapsedFolders[key] = false;
     const srcKey = pendingMigrateSrcFolderKey || 'book';
@@ -5621,6 +5601,9 @@ function exportDocument(format) {
   function saveFolderOverrides(overrides) {
     try {
       safeSaveToStorage('vienix_folder_name_overrides', JSON.stringify(overrides));
+      if (window.VienixDrive && typeof window.VienixDrive.triggerAutoSync === 'function') {
+        window.VienixDrive.triggerAutoSync();
+      }
     } catch (e) {}
   }
 
@@ -5639,6 +5622,9 @@ function exportDocument(format) {
   function saveFolderFiles(folderKey, files) {
     try {
       safeSaveToStorage('vienix_folder_files_' + folderKey, JSON.stringify(files));
+      if (window.VienixDrive && typeof window.VienixDrive.triggerAutoSync === 'function') {
+        window.VienixDrive.triggerAutoSync();
+      }
     } catch (e) {}
   }
 
@@ -5830,11 +5816,7 @@ function exportDocument(format) {
     const folderKey = 'custom_' + Date.now().toString(36);
 
     // 1. إنشاء المجلد الجديد
-    let customFolders = [];
-    try {
-      const saved = localStorage.getItem('vienix_custom_folders');
-      if (saved) customFolders = JSON.parse(saved);
-    } catch (e) {}
+    const customFolders = getCustomFoldersList();
     customFolders.push({
       key: folderKey,
       name: folderName,
@@ -5842,9 +5824,7 @@ function exportDocument(format) {
       isCustom: true,
       parent: null
     });
-    try {
-      localStorage.setItem('vienix_custom_folders', JSON.stringify(customFolders));
-    } catch (e) {}
+    saveCustomFoldersList(customFolders);
 
     // 2. إنشاء ملفات الحجرات الممتلئة كملفات عادية داخل المجلد
     const files = filledChambers.map((ch, idx) => ({
@@ -5896,11 +5876,7 @@ function exportDocument(format) {
     const folderKey = 'custom_' + Date.now().toString(36);
 
     // 1. إنشاء المجلد الجديد
-    let customFolders = [];
-    try {
-      const saved = localStorage.getItem('vienix_custom_folders');
-      if (saved) customFolders = JSON.parse(saved);
-    } catch (e) {}
+    const customFolders = getCustomFoldersList();
     customFolders.push({
       key: folderKey,
       name: folderName,
@@ -5908,9 +5884,7 @@ function exportDocument(format) {
       isCustom: true,
       parent: null
     });
-    try {
-      localStorage.setItem('vienix_custom_folders', JSON.stringify(customFolders));
-    } catch (e) {}
+    saveCustomFoldersList(customFolders);
 
     // 2. نسخ محتويات الحجرات كملفات محفوظة داخل المجلد
     const files = filledChambers.map((ch, idx) => ({
@@ -6456,17 +6430,43 @@ function exportDocument(format) {
     }
   };
 
+  function getCustomFoldersList() {
+    try {
+      const saved = getStored('vienix_custom_folders');
+      if (saved) {
+        const parsed = typeof saved === 'string' ? JSON.parse(saved) : saved;
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch (e) {}
+    return [];
+  }
+
+  function saveCustomFoldersList(list, triggerSync = true) {
+    try {
+      safeSaveToStorage('vienix_custom_folders', JSON.stringify(Array.isArray(list) ? list : []));
+      if (triggerSync && window.VienixDrive && typeof window.VienixDrive.triggerAutoSync === 'function') {
+        window.VienixDrive.triggerAutoSync();
+      }
+    } catch (e) {}
+  }
+
   function getDeletedDefaultFolders() {
     try {
-      const saved = localStorage.getItem('vienix_deleted_default_folders');
-      if (saved) return JSON.parse(saved);
+      const saved = getStored('vienix_deleted_default_folders');
+      if (saved) {
+        const parsed = typeof saved === 'string' ? JSON.parse(saved) : saved;
+        if (Array.isArray(parsed)) return parsed;
+      }
     } catch (e) {}
     return [];
   }
 
   function saveDeletedDefaultFolders(list) {
     try {
-      localStorage.setItem('vienix_deleted_default_folders', JSON.stringify(list));
+      safeSaveToStorage('vienix_deleted_default_folders', JSON.stringify(Array.isArray(list) ? list : []));
+      if (window.VienixDrive && typeof window.VienixDrive.triggerAutoSync === 'function') {
+        window.VienixDrive.triggerAutoSync();
+      }
     } catch (e) {}
   }
 
@@ -6479,11 +6479,7 @@ function exportDocument(format) {
       { key: 'archive', name: overrides['archive'] || 'الأرشيف والمفرغات', desc: 'المحفوظات الاحتياطية', parent: null }
     ].filter(df => !deletedDefaults.includes(df.key));
 
-    let customFolders = [];
-    try {
-      const saved = localStorage.getItem('vienix_custom_folders');
-      if (saved) customFolders = JSON.parse(saved);
-    } catch (e) {}
+    let customFolders = getCustomFoldersList();
 
     let dirty = false;
     customFolders.forEach(f => {
@@ -6495,9 +6491,7 @@ function exportDocument(format) {
       }
     });
     if (dirty) {
-      try {
-        localStorage.setItem('vienix_custom_folders', JSON.stringify(customFolders));
-      } catch (e) {}
+      saveCustomFoldersList(customFolders, false);
     }
     return [...defaultFolders, ...customFolders];
   }
@@ -6560,15 +6554,9 @@ function exportDocument(format) {
     const parentKey = (parentSelect?.value || '').trim() || null;
     const desc = (descInput?.value || '').trim() || (parentKey ? 'مجلد فرعي' : 'مجلد مخصص');
     const key = 'custom_' + Date.now().toString(36);
-    let customFolders = [];
-    try {
-      const saved = localStorage.getItem('vienix_custom_folders');
-      if (saved) customFolders = JSON.parse(saved);
-    } catch (e) {}
+    const customFolders = getCustomFoldersList();
     customFolders.push({ key, name, desc, isCustom: true, parent: parentKey });
-    try {
-      localStorage.setItem('vienix_custom_folders', JSON.stringify(customFolders));
-    } catch (e) {}
+    saveCustomFoldersList(customFolders);
 
     // نضمن فتح المجلد الأب كي يظهر المجلد الفرعي فوراً
     if (parentKey) {
@@ -6657,15 +6645,9 @@ function exportDocument(format) {
         }
 
         // 3. حذف المجلد من مصفوفة المجلدات المخصصة
-        let customFolders = [];
-        try {
-          const saved = localStorage.getItem('vienix_custom_folders');
-          if (saved) customFolders = JSON.parse(saved);
-        } catch (e) {}
+        let customFolders = getCustomFoldersList();
         customFolders = customFolders.filter(f => f.key !== folderKey);
-        try {
-          localStorage.setItem('vienix_custom_folders', JSON.stringify(customFolders));
-        } catch (e) {}
+        saveCustomFoldersList(customFolders);
 
         // 4. تحديد المجلد البديل لإعادة الحجرات إليه (المجلد الرئيسي إذا كان موجوداً، أو أول مجلد متاح)
         const remainingFolders = getAppFolders();
@@ -6691,9 +6673,7 @@ function exportDocument(format) {
             f.parent = target && target.parent ? target.parent : (fallbackFolder ? fallbackFolder.key : null);
           }
         });
-        try {
-          localStorage.setItem('vienix_custom_folders', JSON.stringify(customFolders));
-        } catch (e) {}
+        saveCustomFoldersList(customFolders);
 
         renderChambersExplorerTree();
         updateChambersUI();
@@ -7050,16 +7030,11 @@ function exportDocument(format) {
         draggedFolderKey = null;
         return;
       }
-      let customFolders = [];
-      try {
-        customFolders = JSON.parse(localStorage.getItem('vienix_custom_folders') || '[]');
-      } catch (err) {}
+      const customFolders = getCustomFoldersList();
       const target = customFolders.find(f => f.key === draggedFolderKey);
       if (target) {
         target.parent = targetFolderKey;
-        try {
-          localStorage.setItem('vienix_custom_folders', JSON.stringify(customFolders));
-        } catch (err) {}
+        saveCustomFoldersList(customFolders);
         collapsedFolders[targetFolderKey] = false;
         renderChambersExplorerTree();
         const all = getAppFolders();
@@ -7133,16 +7108,11 @@ function exportDocument(format) {
     e.preventDefault();
     clearAllDragClasses();
 
-    let customFolders = [];
-    try {
-      customFolders = JSON.parse(localStorage.getItem('vienix_custom_folders') || '[]');
-    } catch (err) {}
+    const customFolders = getCustomFoldersList();
     const target = customFolders.find(f => f.key === draggedFolderKey);
     if (target && target.parent) {
       target.parent = null;
-      try {
-        localStorage.setItem('vienix_custom_folders', JSON.stringify(customFolders));
-      } catch (err) {}
+      saveCustomFoldersList(customFolders);
       renderChambersExplorerTree();
       showToast(`تم تحويل مجلد "${target.name}" إلى مجلد رئيسي مستقل! 📁`, 'success', 1600);
     }
@@ -7368,16 +7338,9 @@ function exportDocument(format) {
     }
 
     const key = 'custom_' + Date.now().toString(36);
-    let customFolders = [];
-    try {
-      const saved = localStorage.getItem('vienix_custom_folders');
-      if (saved) customFolders = JSON.parse(saved);
-    } catch (e) {}
-
+    const customFolders = getCustomFoldersList();
     customFolders.push({ key, name, desc: 'مجلد مخصص', isCustom: true, parent: null });
-    try {
-      localStorage.setItem('vienix_custom_folders', JSON.stringify(customFolders));
-    } catch (e) {}
+    saveCustomFoldersList(customFolders);
 
     collapsedFolders[key] = false;
 

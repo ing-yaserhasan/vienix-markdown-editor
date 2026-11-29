@@ -92,44 +92,9 @@
               this.memoryCache[cursor.key] = cursor.value;
               cursor.continue();
             } else {
-              // After IDB hydration, if a restore was just performed,
-              // localStorage has the authoritative new data — force it to win over stale IDB values.
+              // Preserve authoritative IndexedDB keys (including folders/chambers >= 50KB)
               if (sessionStorage.getItem('vienix_just_restored')) {
                 sessionStorage.removeItem('vienix_just_restored');
-
-                // حماية مرفقات وصور فينيكس الحالية لمنع مسحها نهائياً، لأن الصور لا تُخزن في localStorage لصغر حجمه
-                const preservedImages = {};
-                Object.keys(this.memoryCache).forEach(k => {
-                  if (k.startsWith('vienix_image_') || k.startsWith('vienix_attachment_')) {
-                    preservedImages[k] = this.memoryCache[k];
-                  }
-                });
-
-                // Authoritative source for text/settings is localStorage: wipe memoryCache so deleted IDB keys cannot linger
-                this.memoryCache = {};
-                try {
-                  for (let i = 0; i < localStorage.length; i++) {
-                    const key = localStorage.key(i);
-                    if (key && (key.startsWith('vienix_') || key.startsWith('yaser_')) && !key.startsWith('vienix_history_')) {
-                      this.memoryCache[key] = localStorage.getItem(key);
-                    }
-                  }
-                } catch (e) {}
-
-                // إعادة دمج جميع الصور والمرفقات بأمان تام في الذاكرة
-                Object.assign(this.memoryCache, preservedImages);
-
-                // Sync IDB store so deleted keys are also completely purged from IndexedDB, with all images fully intact
-                if (this.db) {
-                  try {
-                    const tx = this.db.transaction([STORE_NAME], 'readwrite');
-                    const store = tx.objectStore(STORE_NAME);
-                    store.clear();
-                    Object.keys(this.memoryCache).forEach(k => {
-                      store.put(this.memoryCache[k], k);
-                    });
-                  } catch (e) {}
-                }
               } else {
                 // Normal path: merge localStorage only for keys missing in IDB
                 this.hydrateFromLocalStorage();
