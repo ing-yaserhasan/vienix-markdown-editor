@@ -57,6 +57,15 @@
           // Check and perform auto-migration from localStorage if needed
           await this.autoMigrateFromLocalStorage();
 
+          // Safely offload duplicate/heavy legacy keys from 5MB localStorage once verified in IndexedDB
+          await this.cleanupRedundantLocalStorage();
+
+          // Cache browser storage quota estimate & refresh status bar if already mounted
+          await this.estimateQuota();
+          if (window.VienixStorage && typeof window.VienixStorage.updateStatusMeter === 'function') {
+            window.VienixStorage.updateStatusMeter();
+          }
+
           resolve(true);
         };
 
@@ -225,14 +234,18 @@
 
           tx.oncomplete = () => {
             // Keep lightweight settings and core chambers (1..7) in localStorage for dual-layer safety,
-            // while keeping overflow chambers (>=8), duplicate yaser_ keys >=8, and large payloads strictly in IDB
+            // while keeping overflow chambers (>=8), duplicate yaser_ keys, and large payloads strictly in IDB
             // to prevent 5MB localStorage quota exhaustion from blocking folder/settings saves on mobile.
             try {
               const isOverflowChamberKey = /^(?:vienix|yaser)_chamber_(?:meta_)?(\d+)$/.test(key) &&
                 parseInt(key.match(/(\d+)$/)[1], 10) >= 8;
               const isDuplicateLegacy = /^yaser_(?:chamber_|md_content)/.test(key);
-              if (!isHistoryKey && !isOverflowChamberKey && !isDuplicateLegacy && typeof value === 'string' && value.length < 50000) {
+              const isImageOrAttachment = typeof key === 'string' && (key.startsWith('vienix_image_') || key.startsWith('vienix_attachment_'));
+              const sizeThreshold = (typeof key === 'string' && key.startsWith('vienix_folder_files_')) ? 35000 : 40000;
+              if (!isHistoryKey && !isOverflowChamberKey && !isDuplicateLegacy && !isImageOrAttachment && typeof value === 'string' && value.length < sizeThreshold) {
                 localStorage.setItem(key, value);
+              } else if (isOverflowChamberKey || isDuplicateLegacy || isImageOrAttachment || (typeof value === 'string' && value.length >= sizeThreshold)) {
+                try { localStorage.removeItem(key); } catch (_) {}
               }
             } catch (quotaErr) {}
             resolve(true);
@@ -408,18 +421,127 @@
     },
 
     // ─────────────────────────────────────────────────────────────
-    // 6. STORAGE QUOTA ESTIMATION
+    // 6. STORAGE QUOTA ESTIMATION & SAFE LOCALSTORAGE OFFLOAD
     // ─────────────────────────────────────────────────────────────
+    quotaEstimate: null,
+
+    getRedundantLocalStorageCandidates: function () {
+      const candidates = [];
+      try {
+        for (let i = 0; i < localStorage.length; i++) {
+          const key = localStorage.key(i);
+          if (!key || (!key.startsWith('vienix_') && !key.startsWith('yaser_'))) continue;
+          if (key.startsWith('vienix_drive_') || key.startsWith('vienix_google_') || key === 'vienix_idb_migrated_v1' || key === 'vienix_app_initialized') {
+            continue;
+          }
+          const val = localStorage.getItem(key) || '';
+          const mCh = key.match(/^(?:vienix|yaser)_chamber_(?:meta_)?(\d+)$/);
+          const isOverflowCh = !!(mCh && parseInt(mCh[1], 10) >= 8);
+          const isDupYaser = /^yaser_(?:chamber_(?:meta_)?\d+|md_content)$/.test(key);
+          const isHistOrMedia = key.startsWith('vienix_history_') || key.startsWith('vienix_image_') || key.startsWith('vienix_attachment_');
+          const isLargeFolder = key.startsWith('vienix_folder_files_') && val.length >= 35000;
+          const isHeavyPayload = val.length >= 40000;
+          if (isOverflowCh || isDupYaser || isHistOrMedia || isLargeFolder || isHeavyPayload) {
+            candidates.push({ key, val, chars: key.length + val.length });
+          }
+        }
+      } catch (e) {}
+      return candidates;
+    },
+
+    cleanupRedundantLocalStorage: async function () {
+      if (!this.db || !this.isReady) return { cleanedCount: 0, freedBytes: 0 };
+      const migrated = this.memoryCache['vienix_idb_migrated_v1'] === 'true' || localStorage.getItem('vienix_idb_migrated_v1') === 'true';
+      if (!migrated) return { cleanedCount: 0, freedBytes: 0 };
+
+      const candidates = this.getRedundantLocalStorageCandidates();
+      if (candidates.length === 0) return { cleanedCount: 0, freedBytes: 0 };
+
+      let cleanedCount = 0;
+      let freedChars = 0;
+
+      try {
+        await new Promise((resolve) => {
+          const tx = this.db.transaction([STORE_NAME], 'readwrite');
+          const store = tx.objectStore(STORE_NAME);
+          const confirmedKeys = [];
+
+          candidates.forEach(({ key, val }) => {
+            const getReq = store.get(key);
+            getReq.onsuccess = () => {
+              const idbVal = getReq.result;
+              const isEmptyInIdb = idbVal === undefined || idbVal === null ||
+                (typeof idbVal === 'string' && idbVal.trim() === '' && val.trim() !== '');
+              if (isEmptyInIdb) {
+                // Ensure the data is safely stored in IndexedDB before ever removing from localStorage
+                const canonicalKey = key.startsWith('yaser_') ? key.replace(/^yaser_/, 'vienix_') : key;
+                if (canonicalKey !== key) {
+                  const canonReq = store.get(canonicalKey);
+                  canonReq.onsuccess = () => {
+                    if (canonReq.result === undefined || canonReq.result === null) {
+                      store.put(val, canonicalKey);
+                      this.memoryCache[canonicalKey] = val;
+                    }
+                    store.put(val, key);
+                    this.memoryCache[key] = val;
+                    confirmedKeys.push(key);
+                  };
+                  canonReq.onerror = () => {
+                    store.put(val, key);
+                    this.memoryCache[key] = val;
+                    confirmedKeys.push(key);
+                  };
+                } else {
+                  store.put(val, key);
+                  this.memoryCache[key] = val;
+                  confirmedKeys.push(key);
+                }
+              } else {
+                confirmedKeys.push(key);
+              }
+            };
+          });
+
+          tx.oncomplete = () => {
+            confirmedKeys.forEach((k) => {
+              try {
+                const v = localStorage.getItem(k);
+                freedChars += k.length + (v ? v.length : 0);
+                localStorage.removeItem(k);
+                cleanedCount++;
+              } catch (_) {}
+            });
+            resolve();
+          };
+          tx.onerror = () => resolve();
+          tx.onabort = () => resolve();
+        });
+      } catch (e) {
+        console.warn('[VienixIDB] Safe localStorage cleanup warning:', e);
+      }
+
+      if (cleanedCount > 0) {
+        console.info(`[VienixIDB] Offloaded ${cleanedCount} heavy/duplicate keys from localStorage safely (${((freedChars * 2) / 1024).toFixed(1)} KB freed in LS).`);
+      }
+      return { cleanedCount, freedBytes: freedChars * 2 };
+    },
+
     estimateQuota: async function () {
       if (navigator.storage && navigator.storage.estimate) {
         try {
           const est = await navigator.storage.estimate();
-          return {
-            usageBytes: est.usage || 0,
-            quotaBytes: est.quota || 0,
-            usageMB: ((est.usage || 0) / (1024 * 1024)).toFixed(2),
-            quotaGB: ((est.quota || 0) / (1024 * 1024 * 1024)).toFixed(1)
+          const usageBytes = est.usage || 0;
+          const quotaBytes = est.quota || 0;
+          const summary = {
+            usageBytes,
+            quotaBytes,
+            usageMB: (usageBytes / (1024 * 1024)).toFixed(2),
+            quotaMB: (quotaBytes / (1024 * 1024)).toFixed(0),
+            quotaGB: (quotaBytes / (1024 * 1024 * 1024)).toFixed(1),
+            percent: quotaBytes > 0 ? Math.min(100, Math.round((usageBytes / quotaBytes) * 100)) : 0
           };
+          this.quotaEstimate = summary;
+          return summary;
         } catch (e) {}
       }
       return null;

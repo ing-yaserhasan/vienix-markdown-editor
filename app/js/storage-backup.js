@@ -23,15 +23,19 @@
     limitBytes: STORAGE_LIMIT_BYTES,
 
     // ─────────────────────────────────────────────────────────────
-    // 1. STORAGE METRICS & ANALYTICS
+    // 1. STORAGE METRICS & ANALYTICS (Dual IndexedDB + LocalStorage)
     // ─────────────────────────────────────────────────────────────
+    _quotaRefreshTriggered: false,
+
     getStats: function () {
       let totalChars = 0;
       let chambersChars = 0;
       let imagesChars = 0;
       let foldersChars = 0;
       let settingsChars = 0;
+      let historyChars = 0;
       let otherChars = 0;
+      let lsChars = 0;
       let imageCount = 0;
       let activeChambersCount = 0;
 
@@ -41,7 +45,11 @@
         const keySet = new Set();
         for (let i = 0; i < localStorage.length; i++) {
           const k = localStorage.key(i);
-          if (k) keySet.add(k);
+          if (k) {
+            keySet.add(k);
+            const lsVal = localStorage.getItem(k) || '';
+            lsChars += k.length + lsVal.length;
+          }
         }
         if (window.VienixIDB && window.VienixIDB.memoryCache) {
           Object.keys(window.VienixIDB.memoryCache).forEach(k => keySet.add(k));
@@ -64,12 +72,13 @@
           if (key.startsWith('vienix_image_') || key.startsWith('vienix_attachment_')) {
             imagesChars += itemChars;
             imageCount++;
+          } else if (key.startsWith('vienix_history_')) {
+            historyChars += itemChars;
           } else if (key.includes('chamber') || key.includes('md_content')) {
             chambersChars += itemChars;
             if (val.trim().length > 0 && !key.includes('meta')) {
               activeChambersCount++;
             }
-            // Scan for embedded Base64 images inside chamber content
             const imgMatches = val.match(imageRegex);
             if (imgMatches) {
               imageCount += imgMatches.length;
@@ -94,11 +103,23 @@
       const chambersBytes = chambersChars * 2;
       const imagesBytes = imagesChars * 2;
       const foldersBytes = foldersChars * 2;
+      const historyBytes = historyChars * 2;
       const settingsBytes = settingsChars * 2;
       const otherBytes = otherChars * 2;
+      const lsBytes = lsChars * 2;
 
-      // Calculate percentage against 5MB
-      const percent = Math.min(100, Math.round((totalBytes / STORAGE_LIMIT_BYTES) * 100));
+      const lsPercent = Math.min(100, Math.round((lsBytes / STORAGE_LIMIT_BYTES) * 100));
+      const idbReady = !!(window.VienixIDB && window.VienixIDB.isReady && window.VienixIDB.db);
+      const quotaEst = (window.VienixIDB && window.VienixIDB.quotaEstimate) ? window.VienixIDB.quotaEstimate : null;
+
+      let percent = lsPercent;
+      if (idbReady) {
+        if (quotaEst && quotaEst.quotaBytes > 0) {
+          percent = Math.min(100, Math.round((Math.max(totalBytes, quotaEst.usageBytes || 0) / quotaEst.quotaBytes) * 100));
+        } else {
+          percent = 1;
+        }
+      }
 
       let status = 'safe';
       if (percent >= 90) {
@@ -114,6 +135,11 @@
         limitMB: (STORAGE_LIMIT_BYTES / (1024 * 1024)).toFixed(1),
         percent,
         status,
+        idbReady,
+        quotaEstimate: quotaEst,
+        lsBytes,
+        lsMB: (lsBytes / (1024 * 1024)).toFixed(2),
+        lsPercent,
         imageCount,
         activeChambersCount,
         breakdown: {
@@ -123,6 +149,8 @@
           imagesMB: (imagesBytes / (1024 * 1024)).toFixed(2),
           foldersBytes,
           foldersKB: (foldersBytes / 1024).toFixed(1),
+          historyBytes,
+          historyMB: (historyBytes / (1024 * 1024)).toFixed(2),
           settingsBytes,
           settingsKB: (settingsBytes / 1024).toFixed(1),
           otherBytes,
@@ -139,26 +167,50 @@
       if (!el) return;
 
       const stats = this.getStats();
+      if (stats.idbReady && !stats.quotaEstimate && !this._quotaRefreshTriggered && window.VienixIDB && typeof window.VienixIDB.estimateQuota === 'function') {
+        this._quotaRefreshTriggered = true;
+        window.VienixIDB.estimateQuota().then((est) => {
+          if (est) this.updateStatusMeter();
+        }).catch(() => {});
+      }
+
       const textEl = document.getElementById('stat-storage-text');
       const badgeClass = `status-storage-${stats.status}`;
 
       el.classList.remove('status-storage-safe', 'status-storage-warning', 'status-storage-danger');
       el.classList.add(badgeClass);
 
-      let statusIcon = '📊';
+      let statusIcon = stats.idbReady ? '⚡' : '📊';
       if (stats.status === 'danger') statusIcon = '🚨';
       else if (stats.status === 'warning') statusIcon = '⚠️';
 
       if (textEl) {
-        textEl.textContent = `${statusIcon} الذاكرة: ${stats.totalMB} / ${stats.limitMB} MB (${stats.percent}%)`;
+        if (stats.idbReady) {
+          const capLabel = (stats.quotaEstimate && Number(stats.quotaEstimate.quotaGB) > 0)
+            ? ` / ${stats.quotaEstimate.quotaGB} GB`
+            : ' (IndexedDB)';
+          const stateLabel = stats.status === 'safe' ? 'آمن' : `${stats.percent}%`;
+          textEl.textContent = `${statusIcon} الذاكرة: ${stats.totalMB} MB${capLabel} • ${stateLabel}`;
+        } else {
+          textEl.textContent = `${statusIcon} الذاكرة: ${stats.totalMB} / ${stats.limitMB} MB (${stats.percent}%)`;
+        }
       }
 
-      el.title = `استهلاك الذاكرة المحلية (LocalStorage): ${stats.percent}% (${stats.totalMB} MB مستخدم من أصل ${stats.limitMB} MB).\n` +
-        `• الحجرات: ${stats.breakdown.chambersMB} MB\n` +
-        `• الصور المضمنة (${stats.imageCount}): ${stats.breakdown.imagesMB} MB\n` +
-        `انقر لفتح إدارة البيانات والنسخ الاحتياطي.`;
+      if (stats.idbReady) {
+        const capInfo = stats.quotaEstimate ? `من أصل ${stats.quotaEstimate.quotaGB} GB متاحة` : 'سعة متصفح واسعة';
+        el.title = `قاعدة البيانات المحلية (IndexedDB): ${stats.totalMB} MB (${capInfo}).\n` +
+          `• الحجرات والنصوص: ${stats.breakdown.chambersMB} MB\n` +
+          `• الصور المضمنة (${stats.imageCount}): ${stats.breakdown.imagesMB} MB\n` +
+          `• سجلات التراجع المحفوظة: ${stats.breakdown.historyMB} MB\n` +
+          `• الذاكرة الاحتياطية السريعة (LocalStorage): ${stats.lsMB} / ${stats.limitMB} MB (${stats.lsPercent}%)\n` +
+          `انقر لفتح إدارة التخزين وتنظيف البقايا.`;
+      } else {
+        el.title = `استهلاك الذاكرة المحلية (LocalStorage): ${stats.percent}% (${stats.totalMB} MB مستخدم من أصل ${stats.limitMB} MB).\n` +
+          `• الحجرات: ${stats.breakdown.chambersMB} MB\n` +
+          `• الصور المضمنة (${stats.imageCount}): ${stats.breakdown.imagesMB} MB\n` +
+          `انقر لفتح إدارة البيانات والنسخ الاحتياطي.`;
+      }
 
-      // Update Settings UI if opened
       this.updateSettingsUI(stats);
     },
 
@@ -177,19 +229,27 @@
       const container = document.getElementById('s-storage-interactive-box');
       if (!container) return;
 
-      let statusLabel = 'حالة آمنة ومستقرة';
+      let statusLabel = stats.idbReady ? 'حالة آمنة ومستقرة (IndexedDB نشط)' : 'حالة آمنة ومستقرة';
       let statusColor = '#10b981';
-      let statusDesc = 'المساحة المستخدمة ضمن الحدود الطبيعية لمتصفحك.';
+      let statusDesc = stats.idbReady
+        ? 'يتم حفظ كافة الحجرات والملفات والصور في قاعدة IndexedDB المحلية الفائقة دون التقيد بحد الـ 5MB.'
+        : 'المساحة المستخدمة ضمن الحدود الطبيعية لمتصفحك.';
 
       if (stats.status === 'warning') {
-        statusLabel = 'تحذير: اقتراب من حد الذاكرة (70%+)';
+        statusLabel = 'تحذير: استهلاك مرتفع لمساحة المتصفح (70%+)';
         statusColor = '#f59e0b';
-        statusDesc = 'استهلكت معظم مساحة المتصفح، يُنصح بتصدير نسخة احتياطية دورية.';
+        statusDesc = 'يُنصح بتشغيل أداة تنظيف البقايا وتصدير نسخة احتياطية دورية.';
       } else if (stats.status === 'danger') {
-        statusLabel = 'خطر شديد: امتلاء الذاكرة وشيك (90%+)';
+        statusLabel = 'تحذير حرج: مساحة المتصفح تقترب من الامتلاء (90%+)';
         statusColor = '#ef4444';
-        statusDesc = 'المساحة ممتلئة تقريباً! احفظ نسخة احتياطية فوراً لتجنب فقدان النصوص أو الصور.';
+        statusDesc = 'المساحة المتبقية ضيقة! صدّر نسخة احتياطية واستخدم أداة تحرير المساحة فوراً.';
       }
+
+      const idbCapLabel = (stats.idbReady && stats.quotaEstimate && Number(stats.quotaEstimate.quotaGB) > 0)
+        ? `${stats.quotaEstimate.quotaGB} GB`
+        : (stats.idbReady ? 'سعة متصفح واسعة' : `${stats.limitMB} MB`);
+
+      const lsBarColor = stats.lsPercent >= 90 ? '#ef4444' : (stats.lsPercent >= 70 ? '#f59e0b' : '#10b981');
 
       container.innerHTML = `
         <div class="storage-meter-head">
@@ -198,20 +258,29 @@
               <span class="storage-meter-badge" style="background:${statusColor}20; color:${statusColor}; border:1px solid ${statusColor}40;">
                 ${stats.status === 'danger' ? '🚨' : stats.status === 'warning' ? '⚠️' : '🟢'} ${statusLabel}
               </span>
-              <span class="storage-meter-badge" style="background:rgba(99, 102, 241, 0.15); color:var(--accent-color, #6366f1); border:1px solid rgba(99, 102, 241, 0.35);">
-                ⚡ محرك IndexedDB نشط (سعة غير محدودة)
-              </span>
+              ${stats.idbReady ? `
+                <span class="storage-meter-badge" style="background:rgba(99, 102, 241, 0.14); color:var(--accent-color, #6366f1); border:1px solid rgba(99, 102, 241, 0.35);">
+                  ⚡ IndexedDB + LocalStorage
+                </span>
+              ` : ''}
             </div>
             <span class="storage-meter-numbers">
-              <strong>${stats.totalMB} MB</strong> من أصل <strong>${stats.limitMB} MB</strong> (${stats.percent}%)
+              <strong>${stats.totalMB} MB</strong> من أصل <strong>${idbCapLabel}</strong> ${stats.idbReady && stats.status === 'safe' ? '(آمن)' : `(${stats.percent}%)`}
             </span>
           </div>
-          <p class="storage-meter-subdesc">${window.VienixIDB && window.VienixIDB.isReady ? 'يتم حفظ كافة الحجرات والصور المضمنة في قاعدة بيانات IndexedDB المحلية الفائقة دون التقيد بحدود المتصفح.' : statusDesc}</p>
+          <p class="storage-meter-subdesc">${statusDesc}</p>
         </div>
 
         <div class="storage-progress-track">
-          <div class="storage-progress-bar" style="width: ${stats.percent}%; background: ${statusColor};"></div>
+          <div class="storage-progress-bar" style="width: ${Math.max(stats.idbReady ? 2 : 0, stats.percent)}%; background: ${statusColor};"></div>
         </div>
+
+        ${stats.idbReady ? `
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; font-size:0.78rem; color:var(--text-secondary); background:var(--bg-surface, #ffffff); border:1px solid var(--border-color, #e2e8f0); border-radius:8px; padding:8px 12px; margin-bottom:14px;">
+            <span>🔒 الذاكرة الاحتياطية السريعة (LocalStorage الفعلي):</span>
+            <strong style="color:${lsBarColor};">${stats.lsMB} / ${stats.limitMB} MB (${stats.lsPercent}%)</strong>
+          </div>
+        ` : ''}
 
         <div class="storage-breakdown-grid">
           <div class="storage-breakdown-card">
@@ -239,14 +308,30 @@
           </div>
 
           <div class="storage-breakdown-card">
-            <div class="storage-breakdown-icon">⚙️</div>
+            <div class="storage-breakdown-icon">🕒</div>
             <div class="storage-breakdown-info">
-              <span class="storage-breakdown-name">الإعدادات والتفضيلات</span>
-              <span class="storage-breakdown-val">${stats.breakdown.settingsKB} KB</span>
+              <span class="storage-breakdown-name">التراجع والإعدادات</span>
+              <span class="storage-breakdown-val">${((stats.breakdown.historyBytes + stats.breakdown.settingsBytes) / (1024 * 1024)).toFixed(2)} MB</span>
             </div>
           </div>
         </div>
       `;
+
+      const cleanupSummaryEl = document.getElementById('s-storage-cleanup-summary');
+      if (cleanupSummaryEl && typeof this.analyzeCleanupSavings === 'function') {
+        const analysis = this.analyzeCleanupSavings();
+        if (!analysis.hasAnythingToClean) {
+          cleanupSummaryEl.textContent = 'بيئة التخزين نظيفة حالياً — لا توجد صور أو بقايا غير مستخدمة.';
+        } else {
+          const parts = [];
+          if (analysis.orphanImages.length > 0) parts.push(`${analysis.orphanImages.length} صورة غير مستخدمة`);
+          if (analysis.orphanHistories.length + analysis.trimHistories.length > 0) {
+            parts.push(`${analysis.orphanHistories.length + analysis.trimHistories.length} سجل تراجع قديم`);
+          }
+          if (analysis.lsCandidates.length > 0) parts.push(`${analysis.lsCandidates.length} نسخة مكررة بـ localStorage`);
+          cleanupSummaryEl.textContent = `يمكن تحرير ${analysis.totalReclaimableMB} MB (${parts.join(' • ')}) دون المساس بأي ملف أو صورة مستخدمة.`;
+        }
+      }
     },
 
     // ─────────────────────────────────────────────────────────────
@@ -1205,9 +1290,253 @@
     },
 
     // ─────────────────────────────────────────────────────────────
-    // 8. QUOTA EXCEEDED ALERT SHIELD
+    // 8. SAFE ORPHAN & REDUNDANT STORAGE CLEANUP + QUOTA SHIELD
     // ─────────────────────────────────────────────────────────────
+    analyzeCleanupSavings: function () {
+      const referencedAssetIds = new Set();
+      const activeFileIds = new Set();
+
+      const scanRefs = (text) => {
+        if (!text || typeof text !== 'string') return;
+        const uriMatches = text.match(/vienix-(?:img|image):\/\/([a-zA-Z0-9_-]+)/g);
+        if (uriMatches) {
+          uriMatches.forEach(m => {
+            const id = m.replace(/^vienix-(?:img|image):\/\//i, '').trim();
+            if (id) referencedAssetIds.add(id);
+          });
+        }
+        const attrMatches = text.match(/data-attachment-id=["']?([a-zA-Z0-9_-]+)/g);
+        if (attrMatches) {
+          attrMatches.forEach(m => {
+            const id = m.replace(/^data-attachment-id=["']?/i, '').trim();
+            if (id) referencedAssetIds.add(id);
+          });
+        }
+      };
+
+      // 1. Scan active editors in DOM (including unsaved edits!)
+      try {
+        const ed = document.getElementById('markdown-input');
+        const ce = document.getElementById('classic-markdown-input');
+        if (ed && ed.value) scanRefs(ed.value);
+        if (ce && ce.value) scanRefs(ce.value);
+      } catch (_) {}
+
+      // 2. Gather all keys across VienixIDB & localStorage
+      const allKeys = new Set();
+      try {
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k) allKeys.add(k);
+        }
+      } catch (_) {}
+      if (window.VienixIDB && window.VienixIDB.memoryCache) {
+        Object.keys(window.VienixIDB.memoryCache).forEach(k => allKeys.add(k));
+      }
+
+      const readVal = (k) => {
+        if (window.VienixIDB && window.VienixIDB.memoryCache && window.VienixIDB.memoryCache[k] !== undefined) {
+          return window.VienixIDB.memoryCache[k];
+        }
+        try { return localStorage.getItem(k); } catch (_) { return null; }
+      };
+
+      // Scan active chambers & folder files
+      allKeys.forEach(k => {
+        if (/^(?:vienix|yaser)_chamber_(\d+)$/.test(k) || k === 'vienix_md_content' || k === 'yaser_md_content') {
+          const v = readVal(k);
+          if (typeof v === 'string') scanRefs(v);
+        } else if (k.startsWith('vienix_folder_files_')) {
+          const folderKey = k.replace('vienix_folder_files_', '');
+          const raw = readVal(k);
+          if (!raw) return;
+          try {
+            const list = typeof raw === 'string' ? JSON.parse(raw) : raw;
+            if (Array.isArray(list)) {
+              list.forEach(item => {
+                if (!item) return;
+                if (item.id) activeFileIds.add(`${folderKey}_${item.id}`);
+                if (item.content) scanRefs(item.content);
+              });
+            }
+          } catch (_) {}
+        }
+      });
+
+      const orphanImages = [];
+      const orphanHistories = [];
+      const trimHistories = [];
+      let reclaimableIDBChars = 0;
+
+      allKeys.forEach(k => {
+        if (k.startsWith('vienix_image_') || k.startsWith('vienix_attachment_')) {
+          const id = k.replace(/^vienix_(?:image|attachment)_/, '');
+          if (!referencedAssetIds.has(id)) {
+            const v = String(readVal(k) || '');
+            const chars = k.length + v.length;
+            orphanImages.push({ key: k, bytes: chars * 2 });
+            reclaimableIDBChars += chars;
+          }
+        } else if (k.startsWith('vienix_history_')) {
+          const raw = readVal(k);
+          const docId = k.replace('vienix_history_', '');
+          if (docId.startsWith('file_')) {
+            const fileToken = docId.slice(5); // "<folderKey>_<fileId>"
+            if (!activeFileIds.has(fileToken)) {
+              const v = String(raw || '');
+              const chars = k.length + v.length;
+              orphanHistories.push({ key: k, bytes: chars * 2 });
+              reclaimableIDBChars += chars;
+              return;
+            }
+          }
+          // Trim huge undo stacks beyond the most recent 25 snapshots per document
+          try {
+            const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+            if (parsed && Array.isArray(parsed.undoStack) && parsed.undoStack.length > 25) {
+              const trimmed = Object.assign({}, parsed, {
+                undoStack: parsed.undoStack.slice(-25),
+                redoStack: Array.isArray(parsed.redoStack) ? parsed.redoStack.slice(-15) : []
+              });
+              const oldLen = String(raw || '').length;
+              const newStr = JSON.stringify(trimmed);
+              const savedChars = Math.max(0, oldLen - newStr.length);
+              if (savedChars > 1000) {
+                trimHistories.push({ key: k, newVal: newStr, savedBytes: savedChars * 2 });
+                reclaimableIDBChars += savedChars;
+              }
+            }
+          } catch (_) {}
+        }
+      });
+
+      const lsCandidates = (window.VienixIDB && typeof window.VienixIDB.getRedundantLocalStorageCandidates === 'function')
+        ? window.VienixIDB.getRedundantLocalStorageCandidates()
+        : [];
+      const reclaimableLSBytes = lsCandidates.reduce((sum, item) => sum + ((item.chars || 0) * 2), 0);
+      const reclaimableIDBBytes = reclaimableIDBChars * 2;
+      const totalReclaimableMB = ((reclaimableIDBBytes + reclaimableLSBytes) / (1024 * 1024)).toFixed(2);
+      const hasAnythingToClean = orphanImages.length > 0 || orphanHistories.length > 0 || trimHistories.length > 0 || lsCandidates.length > 0;
+
+      return {
+        orphanImages,
+        orphanHistories,
+        trimHistories,
+        lsCandidates,
+        reclaimableIDBBytes,
+        reclaimableLSBytes,
+        totalReclaimableMB,
+        hasAnythingToClean
+      };
+    },
+
+    runSmartStorageCleanup: async function () {
+      const analysis = this.analyzeCleanupSavings();
+      const deleteKeys = [
+        ...analysis.orphanImages.map(x => x.key),
+        ...analysis.orphanHistories.map(x => x.key)
+      ];
+      const updateEntries = analysis.trimHistories.map(x => [x.key, x.newVal]);
+
+      if (deleteKeys.length > 0) {
+        if (window.VienixIDB && typeof window.VienixIDB.removeBatch === 'function') {
+          await window.VienixIDB.removeBatch(deleteKeys);
+        } else {
+          deleteKeys.forEach(k => {
+            try { localStorage.removeItem(k); } catch (_) {}
+            if (window.VienixIDB && typeof window.VienixIDB.remove === 'function') window.VienixIDB.remove(k);
+          });
+        }
+      }
+
+      if (updateEntries.length > 0) {
+        if (window.VienixIDB && typeof window.VienixIDB.setBatch === 'function') {
+          await window.VienixIDB.setBatch(updateEntries);
+        } else {
+          updateEntries.forEach(([k, v]) => {
+            if (window.VienixIDB && typeof window.VienixIDB.set === 'function') window.VienixIDB.set(k, v);
+          });
+        }
+      }
+
+      let lsFreed = { cleanedCount: 0, freedBytes: 0 };
+      if (window.VienixIDB && typeof window.VienixIDB.cleanupRedundantLocalStorage === 'function') {
+        lsFreed = await window.VienixIDB.cleanupRedundantLocalStorage();
+      }
+
+      if (window.VienixIDB && typeof window.VienixIDB.estimateQuota === 'function') {
+        await window.VienixIDB.estimateQuota();
+      }
+
+      if (typeof window.vienixSyncCleanedHistories === 'function') {
+        window.vienixSyncCleanedHistories(
+          analysis.orphanHistories.map(x => x.key),
+          analysis.trimHistories.map(x => x.key)
+        );
+      }
+
+      this.updateStatusMeter();
+      this.updateSettingsUI();
+      return {
+        deletedImages: analysis.orphanImages.length,
+        deletedHistories: analysis.orphanHistories.length,
+        trimmedHistories: analysis.trimHistories.length,
+        cleanedLSKeys: lsFreed.cleanedCount || 0,
+        freedMB: analysis.totalReclaimableMB
+      };
+    },
+
+    promptSmartStorageCleanup: function () {
+      const analysis = this.analyzeCleanupSavings();
+      if (!analysis.hasAnythingToClean) {
+        this.showCustomModal({
+          title: 'مساحة التخزين نظيفة ✨',
+          icon: '🧹',
+          content: '<p style="color:var(--text-secondary);">لا توجد صور يتيمة أو سجلات تراجع محذوفة أو نسخ مكررة في <code>localStorage</code> تحتاج إلى تنظيف.</p>',
+          confirmText: 'ممتاز'
+        });
+        return;
+      }
+
+      const idbMB = (analysis.reclaimableIDBBytes / (1024 * 1024)).toFixed(2);
+      const lsKB = (analysis.reclaimableLSBytes / 1024).toFixed(1);
+
+      this.showCustomModal({
+        title: 'تحرير المساحة وتنظيف البقايا',
+        icon: '🧹',
+        content: `
+          <p style="color:var(--text-secondary); margin-bottom:12px;">سيتم تنظيف البيانات غير المستخدمة فقط دون المساس بأي نص أو صورة موجودة في ملفاتك أو حجراتك:</p>
+          <div style="background:var(--bg-canvas); border:1px solid var(--border-color); border-radius:8px; padding:12px; font-size:0.84rem; line-height:1.9;">
+            <div>🖼️ صور مرفقة محذوفة من النصوص: <strong>${analysis.orphanImages.length}</strong></div>
+            <div>🕒 سجلات تراجع قديمة / زائدة: <strong>${analysis.orphanHistories.length + analysis.trimHistories.length}</strong></div>
+            <div>💾 نسخ مكررة في localStorage: <strong>${analysis.lsCandidates.length}</strong> (${lsKB} KB)</div>
+            <div style="margin-top:6px; padding-top:6px; border-top:1px dashed var(--border-color); color:#10b981; font-weight:700;">
+              ✨ إجمالي المساحة التي سيتم تحريرها: ~${analysis.totalReclaimableMB} MB (منها ${idbMB} MB في IndexedDB)
+            </div>
+          </div>
+        `,
+        confirmText: 'تنفيذ التنظيف الآمن',
+        confirmColor: '#10b981',
+        cancelText: 'إلغاء',
+        onConfirm: async () => {
+          const res = await this.runSmartStorageCleanup();
+          if (window.showToast) {
+            window.showToast(`تم تحرير ~${res.freedMB} MB وتنظيف البقايا بأمان 🧹✨`, 'success', 3200);
+          }
+        }
+      });
+    },
+
     handleQuotaExceeded: function (failedKey, error) {
+      // If IndexedDB is active and healthy, silently offload duplicate localStorage keys instead of blocking UI
+      if (window.VienixIDB && window.VienixIDB.isReady && window.VienixIDB.db) {
+        console.warn('[VienixStorage] LocalStorage full while IndexedDB is active; offloading redundant LS copies for:', failedKey);
+        if (typeof window.VienixIDB.cleanupRedundantLocalStorage === 'function') {
+          window.VienixIDB.cleanupRedundantLocalStorage().then(() => this.updateStatusMeter());
+        }
+        return;
+      }
+
       console.error('[VienixStorage] LocalStorage Quota Exceeded on key:', failedKey, error);
 
       // Force meter update to danger state

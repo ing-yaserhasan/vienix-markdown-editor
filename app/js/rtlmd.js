@@ -589,6 +589,27 @@
     }, 600);
   }
 
+  /** Keep in-memory undo/redo cache aligned after smart storage cleanup or trimming. */
+  window.vienixSyncCleanedHistories = function (deletedHistoryKeys = [], trimmedHistoryKeys = []) {
+    try {
+      const allKeys = [...(deletedHistoryKeys || []), ...(trimmedHistoryKeys || [])];
+      allKeys.forEach(fullKey => {
+        const docKey = String(fullKey || '').replace(/^vienix_history_/, '');
+        if (!docKey) return;
+        if (historyPersistTimers[docKey]) {
+          clearTimeout(historyPersistTimers[docKey]);
+          delete historyPersistTimers[docKey];
+        }
+        delete documentHistories[docKey];
+      });
+      const activeKey = getActiveDocumentKey();
+      if (activeKey && (trimmedHistoryKeys || []).includes('vienix_history_' + activeKey)) {
+        getActiveDocHistory(activeKey);
+        updateHistoryButtonStates();
+      }
+    } catch (e) {}
+  };
+
   function persistDocHistory(docKey = getActiveDocumentKey()) {
     if (historyPersistTimers[docKey]) {
       clearTimeout(historyPersistTimers[docKey]);

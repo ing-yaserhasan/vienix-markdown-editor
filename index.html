@@ -3624,11 +3624,28 @@
 
             <!-- Live Interactive Storage Monitor Box -->
             <div class="settings-group">
-              <label class="settings-label">حالة الذاكرة التخزينية المحلية (LocalStorage)</label>
+              <label class="settings-label">حالة الذاكرة التخزينية (IndexedDB + LocalStorage)</label>
               <div class="storage-meter-box" id="s-storage-interactive-box">
                 <div class="storage-meter-head">
                   <span id="s-storage-used">جارٍ قياس وتحليل استهلاك البيانات...</span>
                 </div>
+              </div>
+              <div class="backup-action-card" style="margin-top: 12px;">
+                <div class="backup-action-info">
+                  <div class="backup-action-title">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#10b981" stroke-width="2">
+                      <path d="M3 6h18"></path>
+                      <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"></path>
+                      <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                    </svg>
+                    <span>تحرير المساحة وتنظيف البقايا غير المستخدمة</span>
+                  </div>
+                  <p class="backup-action-desc" id="s-storage-cleanup-summary">فحص الصور اليتيمة المحذوفة وسجلات التراجع القديمة والنسخ المكررة بأمان تام.</p>
+                </div>
+                <button type="button" class="btn btn-primary" style="background:#10b981; border-color:#10b981;"
+                  onclick="VienixStorage.promptSmartStorageCleanup()">
+                  🧹 تنظيف البقايا
+                </button>
               </div>
             </div>
 
@@ -4010,13 +4027,13 @@
   <script src="assets/icons/twemoji/twemoji_data.js"></script>
 
   <!-- Next-Gen Storage Adapter (IndexedDB Unlimited Storage - Phase 1) -->
-  <script src="app/js/vienix-idb.js?v=2.4"></script>
+  <script src="app/js/vienix-idb.js?v=2.5"></script>
 
   <!-- Application Main Script -->
-  <script src="app/js/rtlmd.js?v=obsidian123"></script>
+  <script src="app/js/rtlmd.js?v=obsidian124"></script>
 
   <!-- Storage Health Monitor & Full Workspace Backup Module (Phase 0) -->
-  <script src="app/js/storage-backup.js?v=2.5"></script>
+  <script src="app/js/storage-backup.js?v=2.6"></script>
 
   <!-- Google Drive Personal Cloud Sync Engine (Phase 2) -->
   <script src="app/js/vienix-drive.js?v=3.0"></script>
