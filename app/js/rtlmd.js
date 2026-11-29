@@ -7392,15 +7392,20 @@ function exportDocument(format) {
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed && typeof parsed === 'object') {
+          let viewMode = parsed.viewMode;
+          if (viewMode !== 'compact' && viewMode !== 'card' && viewMode !== 'expanded') {
+            viewMode = parsed.cardView ? 'card' : 'compact';
+          }
           return {
-            cardView: !!parsed.cardView,
+            viewMode,
+            cardView: viewMode !== 'compact',
             folderColors: (parsed.folderColors && typeof parsed.folderColors === 'object') ? parsed.folderColors : {},
             fileColors: (parsed.fileColors && typeof parsed.fileColors === 'object') ? parsed.fileColors : {}
           };
         }
       }
     } catch (e) {}
-    return { cardView: false, folderColors: {}, fileColors: {} };
+    return { viewMode: 'compact', cardView: false, folderColors: {}, fileColors: {} };
   }
 
   function saveExplorerUiPrefs(prefs) {
@@ -7411,20 +7416,39 @@ function exportDocument(format) {
 
   function applyExplorerViewModeUI() {
     const prefs = getExplorerUiPrefs();
+    const viewMode = prefs.viewMode || (prefs.cardView ? 'card' : 'compact');
+    const isCardLike = viewMode === 'card' || viewMode === 'expanded';
+    const isExpanded = viewMode === 'expanded';
     const drawer = document.getElementById('explorer-drawer');
     const tree = document.getElementById('explorer-tree');
     const btn = document.getElementById('btn-toggle-explorer-card-view');
-    if (drawer) drawer.classList.toggle('is-card-view', !!prefs.cardView);
-    if (tree) tree.classList.toggle('explorer-card-view', !!prefs.cardView);
+    if (drawer) {
+      drawer.classList.toggle('is-card-view', isCardLike);
+      drawer.classList.toggle('is-card-expanded', isExpanded);
+    }
+    if (tree) {
+      tree.classList.toggle('explorer-card-view', isCardLike);
+      tree.classList.toggle('explorer-card-expanded', isExpanded);
+    }
     if (btn) {
-      btn.classList.toggle('is-active', !!prefs.cardView);
-      btn.setAttribute('aria-pressed', prefs.cardView ? 'true' : 'false');
+      btn.classList.toggle('is-active', viewMode === 'card');
+      btn.classList.toggle('is-expanded', isExpanded);
+      btn.setAttribute('aria-pressed', isCardLike ? 'true' : 'false');
+      btn.setAttribute('data-view-mode', viewMode);
+      btn.title = viewMode === 'expanded'
+        ? 'عرض البطاقات الموسّع (2) — انقر للإيقاف والعودة للنمط التقليدي'
+        : (viewMode === 'card'
+          ? 'عرض البطاقات (1) — انقر للتبديل إلى العرض الموسّع الكامل (2)'
+          : 'النمط التقليدي — انقر للتبديل إلى عرض البطاقات (1)');
     }
   }
 
   window.toggleExplorerCardView = function () {
     const prefs = getExplorerUiPrefs();
-    prefs.cardView = !prefs.cardView;
+    const current = prefs.viewMode || (prefs.cardView ? 'card' : 'compact');
+    const next = current === 'compact' ? 'card' : (current === 'card' ? 'expanded' : 'compact');
+    prefs.viewMode = next;
+    prefs.cardView = next !== 'compact';
     saveExplorerUiPrefs(prefs);
     applyExplorerViewModeUI();
     renderChambersExplorerTree();
@@ -7544,7 +7568,7 @@ function exportDocument(format) {
       .trim();
   }
 
-  function extractExplorerCardDisplay(rawTitle, rawContent, fallbackTitle) {
+  function extractExplorerCardDisplay(rawTitle, rawContent, fallbackTitle, allowFullText = false) {
     const lines = String(rawContent || '')
       .split(/\r?\n/)
       .map(cleanDisplayMarkdownLine)
@@ -7562,8 +7586,8 @@ function exportDocument(format) {
       }
     }
     return {
-      displayTitle: displayTitle.slice(0, 80),
-      subtitle: subtitle.slice(0, 75)
+      displayTitle: allowFullText ? displayTitle : displayTitle.slice(0, 80),
+      subtitle: allowFullText ? subtitle : subtitle.slice(0, 75)
     };
   }
 
@@ -7574,6 +7598,7 @@ function exportDocument(format) {
     applyExplorerViewModeUI();
     const uiPrefs = getExplorerUiPrefs();
     const isCardView = !!uiPrefs.cardView;
+    const isExpandedCardView = uiPrefs.viewMode === 'expanded';
     const paletteSvg = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><circle cx="13.5" cy="6.5" r=".8" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".8" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".8" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".8" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>`;
     const treeEl = document.getElementById('explorer-tree');
     if (!treeEl) return;
@@ -7704,7 +7729,7 @@ function exportDocument(format) {
       const colorTargetId = `ch_${item.num}`;
       const fileColor = uiPrefs.fileColors[colorTargetId] || '';
       const cardIconSvg = isCardView ? buildExplorerFileCardSvg(fileColor) : '';
-      const cardDisplay = isCardView ? extractExplorerCardDisplay(item.title, item.content, `ملف ${formattedNum}`) : null;
+      const cardDisplay = isCardView ? extractExplorerCardDisplay(item.title, item.content, `ملف ${formattedNum}`, isExpandedCardView) : null;
       const shownTitle = cardDisplay ? cardDisplay.displayTitle : item.title;
       const shownSubtitle = (cardDisplay && cardDisplay.subtitle) ? `<span class="explorer-card-subtitle" dir="auto">${escapeHtml(cardDisplay.subtitle)}</span>` : '';
 
@@ -7767,7 +7792,7 @@ function exportDocument(format) {
       const colorTargetId = `file_${file.id}`;
       const fileColor = uiPrefs.fileColors[colorTargetId] || '';
       const cardIconSvg = isCardView ? buildExplorerFileCardSvg(fileColor) : '';
-      const cardDisplay = isCardView ? extractExplorerCardDisplay(file.title, file.content, `ملف ${formattedNum}`) : null;
+      const cardDisplay = isCardView ? extractExplorerCardDisplay(file.title, file.content, `ملف ${formattedNum}`, isExpandedCardView) : null;
       const shownTitle = cardDisplay ? cardDisplay.displayTitle : file.title;
       const shownSubtitle = (cardDisplay && cardDisplay.subtitle) ? `<span class="explorer-card-subtitle" dir="auto">${escapeHtml(cardDisplay.subtitle)}</span>` : '';
 
@@ -7879,8 +7904,10 @@ function exportDocument(format) {
               ${folderSvg}
             </span>
             <span class="obsidian-folder-name" id="folder-name-${f.key}">${f.name}</span>
-            ${countBadge}
-            ${folderCardActionsHTML}
+            <div class="explorer-folder-card-tail">
+              ${countBadge}
+              ${folderCardActionsHTML}
+            </div>
           </div>
           <div class="obsidian-folder-children" id="obsidian-children-${f.key}" ${childrenStyle} ondragover="handleFolderDragOver(event, '${f.key}')" ondragleave="handleFolderDragLeave(event, '${f.key}')" ondrop="handleFolderDrop(event, '${f.key}')">
       `;
