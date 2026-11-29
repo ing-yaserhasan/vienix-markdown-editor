@@ -45,6 +45,7 @@
     comfortReadingColor: '#F8F9FA', // لون خلفية وضع القراءة المريح الافتراضي (#F8F8F7 / #FCFCFC / #F8F9FA / #FAF6EE)
     edgeeverPreviewMode: false, // نمط العرض الواضح (EdgeEver Style) لقسم العرض فقط مع استثناء المخططات والأكواد
     edgeeverWhiteBg: false, // خلفية بيضاء (#FFFFFF) لقسم العرض عند تفعيل نمط العرض الواضح (اختياري ولا يتفعل تلقائياً)
+    edgeeverFontSize: '18', // حجم خط العرض الواضح الافتراضي (18px) مع قابلية التكبير فقط عند تفعيل النمط
     workspaceLineHeight: '1.85', // المسافة الموحدة بين الأسطر لكلا القسمين (المحرر والعرض)
     previewFont: 'system',
     previewFontSize: '16',
@@ -221,6 +222,10 @@
         applyEdgeeverWhiteBg(!!value);
         break;
 
+      case 'edgeeverFontSize':
+        applyEdgeeverFontSize(value);
+        break;
+
       case 'workspaceLineHeight':
         applyWorkspaceLineHeight(value);
         break;
@@ -306,6 +311,10 @@
     if (whiteBgGroup) {
       whiteBgGroup.style.display = isEnabled ? 'block' : 'none';
     }
+    const fontSizeGroup = document.getElementById('edgeever-font-size-group');
+    if (fontSizeGroup) {
+      fontSizeGroup.style.display = isEnabled ? 'block' : 'none';
+    }
   };
 
   window.applyEdgeeverWhiteBg = function (enabled) {
@@ -313,6 +322,21 @@
     document.body.classList.toggle('edgeever-white-bg', isWhite);
     const chk = document.getElementById('s-edgeever-white-bg');
     if (chk) chk.checked = isWhite;
+  };
+
+  window.applyEdgeeverFontSize = function (value) {
+    const parsed = parseInt(value, 10);
+    const sizePx = isNaN(parsed) ? 18 : Math.max(18, Math.min(32, parsed));
+    const formatted = String(sizePx);
+    const scale = (sizePx / 18).toFixed(4);
+    document.documentElement.style.setProperty('--edgeever-font-size', `${formatted}px`);
+    document.documentElement.style.setProperty('--edgeever-font-scale', scale);
+    document.body.style.setProperty('--edgeever-font-size', `${formatted}px`);
+    document.body.style.setProperty('--edgeever-font-scale', scale);
+    const slider = document.getElementById('s-edgeever-font-size');
+    if (slider) slider.value = formatted;
+    const valLabel = document.getElementById('s-edgeever-font-size-val');
+    if (valLabel) valLabel.textContent = `${formatted}px`;
   };
 
   window.applyWorkspaceLineHeight = function (value) {
@@ -444,6 +468,9 @@
       if (typeof window.applyEdgeeverWhiteBg === 'function') {
         window.applyEdgeeverWhiteBg(vienixSettings.edgeeverWhiteBg === true);
       }
+      if (typeof window.applyEdgeeverFontSize === 'function') {
+        window.applyEdgeeverFontSize(vienixSettings.edgeeverFontSize || '18');
+      }
       if (typeof window.applyWorkspaceLineHeight === 'function') {
         window.applyWorkspaceLineHeight(vienixSettings.workspaceLineHeight || '1.85');
       }
@@ -460,6 +487,9 @@
     }
     if (typeof window.applyEdgeeverWhiteBg === 'function') {
       window.applyEdgeeverWhiteBg(vienixSettings.edgeeverWhiteBg === true);
+    }
+    if (typeof window.applyEdgeeverFontSize === 'function') {
+      window.applyEdgeeverFontSize(vienixSettings.edgeeverFontSize || '18');
     }
     if (typeof window.applyWorkspaceLineHeight === 'function') {
       window.applyWorkspaceLineHeight(vienixSettings.workspaceLineHeight || '1.85');
@@ -503,6 +533,9 @@
     }
     if (typeof applyEdgeeverWhiteBg === 'function') {
       applyEdgeeverWhiteBg(vienixSettings.edgeeverWhiteBg === true);
+    }
+    if (typeof applyEdgeeverFontSize === 'function') {
+      applyEdgeeverFontSize(vienixSettings.edgeeverFontSize || '18');
     }
     if (typeof applyWorkspaceLineHeight === 'function') {
       applyWorkspaceLineHeight(vienixSettings.workspaceLineHeight || '1.85');
@@ -15722,6 +15755,14 @@ function exportDocument(format) {
     if (edgeeverWhiteBgGroup) edgeeverWhiteBgGroup.style.display = isEdgeeverEnabled ? 'block' : 'none';
     const edgeeverWhiteBgChk = document.getElementById('s-edgeever-white-bg');
     if (edgeeverWhiteBgChk) edgeeverWhiteBgChk.checked = s.edgeeverWhiteBg === true;
+    const edgeeverFontSizeGroup = document.getElementById('edgeever-font-size-group');
+    if (edgeeverFontSizeGroup) edgeeverFontSizeGroup.style.display = isEdgeeverEnabled ? 'block' : 'none';
+    const edgeeverFontParsed = parseInt(s.edgeeverFontSize, 10);
+    const edgeeverFontVal = String(isNaN(edgeeverFontParsed) ? 18 : Math.max(18, Math.min(32, edgeeverFontParsed)));
+    const edgeeverFontSlider = document.getElementById('s-edgeever-font-size');
+    if (edgeeverFontSlider) edgeeverFontSlider.value = edgeeverFontVal;
+    const edgeeverFontLabel = document.getElementById('s-edgeever-font-size-val');
+    if (edgeeverFontLabel) edgeeverFontLabel.textContent = `${edgeeverFontVal}px`;
 
     // Workspace Line Height
     const lhParsed = parseFloat(s.workspaceLineHeight);

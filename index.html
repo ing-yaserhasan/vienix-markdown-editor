@@ -31,7 +31,7 @@
     href="https://fonts.googleapis.com/css2?family=Almarai:wght@400;700&family=Cairo:wght@400;600;700&family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&family=Noto+Sans+Arabic:wght@300;400;500;600;700&family=Tajawal:wght@400;500;700;800&family=JetBrains+Mono:wght@400;500;600&family=Fira+Code:wght@400;500&display=swap">
   <link rel="stylesheet" href="https://fonts.googleapis.com/earlyaccess/droidarabicnaskh.css">
   <link rel="stylesheet" href="assets/fonts/tajawal.css">
-  <link rel="stylesheet" href="app/css/style.css?v=obsidian87">
+  <link rel="stylesheet" href="app/css/style.css?v=obsidian88">
   <link rel="stylesheet" href="app/css/classic.css?v=obsidian4">
 </head>
 
@@ -2898,6 +2898,37 @@
               </div>
             </div>
 
+            <!-- خيار فرعي (يظهر فقط عند تفعيل نمط العرض الواضح): تكبير حجم خط العرض -->
+            <div class="settings-group settings-edgeever-font-size-card" id="edgeever-font-size-group" style="display: none;">
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px;">
+                <label class="settings-label" style="margin: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 6px;">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"
+                    style="color: #16a06e;">
+                    <path d="M4 20h6"></path>
+                    <path d="M7 4v16"></path>
+                    <path d="M13 12h7"></path>
+                    <path d="M16.5 8v12"></path>
+                  </svg>
+                  <span>حجم الخط (نمط العرض الواضح)</span>
+                  <span class="settings-tab-badge" style="background: rgba(22, 160, 110, 0.14); color: #11694a;">قسم العرض فقط</span>
+                </label>
+                <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
+                  <span class="settings-slider-value" id="s-edgeever-font-size-val">18px</span>
+                  <button type="button" class="settings-mini-btn"
+                    onclick="applySetting('edgeeverFontSize', '18');">افتراضي</button>
+                </div>
+              </div>
+              <span class="settings-toggle-desc" style="display: block; margin-bottom: 8px;">
+                يكبّر حجم خط قسم العرض فقط مع إبقاء الافتراضي (18px) دون المساس بقسم المحرر أو المخططات أو بلوكات الأكواد.
+              </span>
+              <div class="settings-slider-row">
+                <span class="settings-slider-label-start">18px</span>
+                <input type="range" class="settings-slider" id="s-edgeever-font-size" min="18" max="32" value="18"
+                  step="1" oninput="applySetting('edgeeverFontSize', this.value)">
+                <span class="settings-slider-label-end">32px</span>
+              </div>
+            </div>
+
             <!-- خيارات المعاينة السريعة في مستكشف الملفات -->
             <div class="settings-group">
               <label class="settings-label" style="display: flex; align-items: center; gap: 6px;">
@@ -3932,7 +3963,7 @@
   <script src="app/js/vienix-idb.js?v=2.2"></script>
 
   <!-- Application Main Script -->
-  <script src="app/js/rtlmd.js?v=obsidian119"></script>
+  <script src="app/js/rtlmd.js?v=obsidian120"></script>
 
   <!-- Storage Health Monitor & Full Workspace Backup Module (Phase 0) -->
   <script src="app/js/storage-backup.js?v=2.3"></script>
