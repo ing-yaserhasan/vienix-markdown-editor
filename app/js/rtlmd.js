@@ -10767,12 +10767,12 @@ function exportDocument(format) {
     if (host === 'vm.tiktok.com' || host === 'vt.tiktok.com') {
       return {
         href, host,
-        platform: 'TikTok Short',
+        platform: 'TikTok',
         mediaType: 'iframe',
         embedSrc: '',
         thumbSrc: '',
         defaultAspect: '9:16',
-        requiresResolve: true,
+        needsResolve: true,
         isGenericWeb: false
       };
     }
@@ -10786,7 +10786,7 @@ function exportDocument(format) {
           embedSrc: `https://www.tiktok.com/embed/v2/${m[1]}`,
           thumbSrc: '',
           defaultAspect: '9:16',
-          requiresResolve: false,
+          needsResolve: false,
           isGenericWeb: false
         };
       }
@@ -10805,23 +10805,53 @@ function exportDocument(format) {
           embedSrc: `https://www.instagram.com/${seg}/${m[2]}/embed/`,
           thumbSrc: '',
           defaultAspect: kind === 'p' ? '1:1' : '9:16',
-          requiresResolve: false,
+          needsResolve: false,
+          isGenericWeb: false
+        };
+      }
+      if (host === 'instagr.am') {
+        return {
+          href, host,
+          platform: 'Instagram',
+          mediaType: 'iframe',
+          embedSrc: '',
+          thumbSrc: '',
+          defaultAspect: '9:16',
+          needsResolve: true,
           isGenericWeb: false
         };
       }
     }
 
-    // 4. Facebook Video / Reels / fb.watch
+    // 4. Facebook Video / Reels / Share Links / fb.watch
     if (host === 'fb.watch' || host === 'facebook.com' || host.endsWith('.facebook.com')) {
+      const cleanFb = new URL(href);
+      cleanFb.hostname = host === 'fb.watch' ? 'fb.watch' : 'www.facebook.com';
+      ['mibextid', 'rdid', 'share_url', 'fs', 's', 'ref', 'fbclid', 'locale', '__tn__', 'ref_component', 'ref_page', 'notif_id', 'notif_t'].forEach(p => {
+        cleanFb.searchParams.delete(p);
+      });
+      if (path.includes('/video.php') && cleanFb.searchParams.get('v')) {
+        const vid = cleanFb.searchParams.get('v');
+        cleanFb.pathname = '/watch/';
+        cleanFb.search = `?v=${encodeURIComponent(vid)}`;
+      }
+      const cleanHref = cleanFb.href;
+      const isShareLink = host === 'fb.watch' || /^\/share(?:\/|$)/i.test(path);
+      const isPostOnly = !isShareLink && (path.includes('/posts/') || path.includes('/permalink.php') || path.includes('/photo'));
       const isReel = path.includes('/reel/') || path.includes('/share/r/');
+      const pluginPath = isPostOnly ? 'plugins/post.php' : 'plugins/video.php';
       return {
         href, host,
+        canonicalHref: cleanHref,
         platform: isReel ? 'Facebook Reel' : 'Facebook',
         mediaType: 'iframe',
-        embedSrc: `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(href)}&show_text=false&autoplay=true`,
+        embedSrc: isShareLink
+          ? ''
+          : `https://www.facebook.com/${pluginPath}?href=${encodeURIComponent(cleanHref)}&show_text=false&autoplay=true`,
+        isFacebook: true,
         thumbSrc: '',
         defaultAspect: isReel ? '9:16' : '16:9',
-        requiresResolve: false,
+        needsResolve: isShareLink,
         isGenericWeb: false
       };
     }
@@ -11004,12 +11034,86 @@ function exportDocument(format) {
     }
   }
 
-  function mountActualMediaIntoStage(stage, info) {
-    if (!stage || stage.getAttribute('data-embed-loaded') === 'true') return;
+  const resolvedEmbedCache = new Map();
+
+  function resolveShortEmbedUrl(shortUrl) {
+    const norm = normalizeEmbedUrl(shortUrl);
+    if (!norm) return Promise.resolve(null);
+    if (resolvedEmbedCache.has(norm)) return resolvedEmbedCache.get(norm);
+
+    const p = (async () => {
+      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), 7000) : null;
+      try {
+        const res = await fetch(`https://api.microlink.io/?url=${encodeURIComponent(norm)}`, {
+          signal: ctrl ? ctrl.signal : undefined
+        });
+        if (!res || !res.ok) return null;
+        const json = await res.json();
+        const resolvedUrl = normalizeEmbedUrl(json && json.data && json.data.url);
+        if (!resolvedUrl) return null;
+        const thumbUrl = (json.data.image && json.data.image.url) ? json.data.image.url : '';
+        return { url: resolvedUrl, thumb: thumbUrl };
+      } catch (_) {
+        return null;
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    })();
+
+    resolvedEmbedCache.set(norm, p);
+    return p;
+  }
+
+  function showEmbedFallbackNotice(stage, info) {
+    stage.removeAttribute('data-embed-loaded');
+    stage.innerHTML = `
+      <div class="vienix-embed-facade is-notice">
+        <div class="vienix-embed-notice-box">
+          <span class="vienix-embed-notice-title">رابط مشاركة مختصر (${escapeHtml(info.platform)})</span>
+          <span class="vienix-embed-notice-desc">تعذر فك الرابط تلقائياً أو أن الفيديو خاص/محمي. افتح الرابط مرة واحدة أو الصق رابطه الكامل.</span>
+          <a class="vienix-embed-notice-btn" href="${escapeHtml(info.href)}" target="_blank" rel="noopener">فتح في ${escapeHtml(info.platform)} ↗</a>
+        </div>
+      </div>
+    `;
+  }
+
+  async function mountActualMediaIntoStage(stage, info) {
+    if (!stage || stage.getAttribute('data-embed-loaded') === 'true' || stage.getAttribute('data-embed-loading') === 'true') return;
+
+    let targetInfo = info;
+    if (info.needsResolve || !info.embedSrc) {
+      stage.setAttribute('data-embed-loading', 'true');
+      const hintEl = stage.querySelector('.vienix-embed-web-hint');
+      if (hintEl) hintEl.textContent = 'جاري جلب رابط الفيديو الأصلي... ⏳';
+      const resolved = await resolveShortEmbedUrl(info.href);
+      stage.removeAttribute('data-embed-loading');
+      if (resolved && resolved.url) {
+        const parsedResolved = parseEmbedInfo(resolved.url);
+        if (parsedResolved && parsedResolved.embedSrc && !parsedResolved.needsResolve) {
+          targetInfo = parsedResolved;
+        } else {
+          showEmbedFallbackNotice(stage, info);
+          return;
+        }
+      } else {
+        showEmbedFallbackNotice(stage, info);
+        return;
+      }
+    }
+
     stage.setAttribute('data-embed-loaded', 'true');
-    if (info.mediaType === 'video') {
+    let finalSrc = targetInfo.embedSrc;
+    if (targetInfo.isFacebook && finalSrc.includes('plugins/')) {
+      const stageW = Math.max(260, Math.round(stage.clientWidth || 480));
+      if (!finalSrc.includes('width=')) {
+        finalSrc += `&width=${stageW}`;
+      }
+    }
+
+    if (targetInfo.mediaType === 'video') {
       const video = document.createElement('video');
-      video.src = info.embedSrc;
+      video.src = finalSrc;
       video.controls = true;
       video.autoplay = true;
       video.playsInline = true;
@@ -11019,12 +11123,12 @@ function exportDocument(format) {
       return;
     }
     const iframe = document.createElement('iframe');
-    iframe.src = info.embedSrc;
+    iframe.src = finalSrc;
     iframe.loading = 'lazy';
     iframe.allowFullscreen = true;
     iframe.referrerPolicy = 'strict-origin-when-cross-origin';
     iframe.setAttribute('allow', 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen');
-    if (info.isGenericWeb) {
+    if (targetInfo.isGenericWeb) {
       iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-popups allow-presentation');
     }
     iframe.className = 'vienix-embed-media';
@@ -11058,46 +11162,40 @@ function exportDocument(format) {
     const stage = document.createElement('div');
     stage.className = 'vienix-embed-stage';
 
-    if (info.requiresResolve) {
-      stage.innerHTML = `
-        <div class="vienix-embed-facade is-notice">
-          <div class="vienix-embed-notice-box">
-            <span class="vienix-embed-notice-title">رابط تيك توك مختصر (${escapeHtml(info.host)})</span>
-            <span class="vienix-embed-notice-desc">افتح الرابط مرة واحدة وانسخ رابط الفيديو الكامل من المتصفح لعرضه هنا مباشرة.</span>
-            <a class="vienix-embed-notice-btn" href="${escapeHtml(info.href)}" target="_blank" rel="noopener">فتح في TikTok ↗</a>
-          </div>
+    const thumbImg = info.thumbSrc
+      ? `<img class="vienix-embed-thumb" src="${escapeHtml(info.thumbSrc)}" loading="lazy" alt="${escapeHtml(labelText || info.platform)}" />`
+      : '';
+    const subHintText = info.isGenericWeb
+      ? `${info.host} • انقر لفتح الصفحة داخل الإطار`
+      : (info.needsResolve ? `${info.platform} • انقر لتجهيز وتشغيل الفيديو` : '');
+    const subHint = subHintText
+      ? `<span class="vienix-embed-web-hint">${escapeHtml(subHintText)}</span>`
+      : '';
+    stage.innerHTML = `
+      <button type="button" class="vienix-embed-facade" aria-label="تشغيل ${escapeHtml(info.platform)}">
+        ${thumbImg}
+        <span class="vienix-embed-shade"></span>
+        <span class="vienix-embed-play-circle">
+          <svg viewBox="0 0 24 24" width="32" height="32" fill="currentColor"><polygon points="6,4 20,12 6,20"></polygon></svg>
+        </span>
+        ${subHint}
+        <div class="vienix-embed-mock-chrome" aria-hidden="true">
+          <span class="vienix-embed-mock-play">▶</span>
+          <span class="vienix-embed-mock-track"><span class="vienix-embed-mock-knob"></span></span>
+          <span class="vienix-embed-mock-icons">🔊 &nbsp;⛶ &nbsp;⋮</span>
         </div>
-      `;
-    } else {
-      const thumbImg = info.thumbSrc
-        ? `<img class="vienix-embed-thumb" src="${escapeHtml(info.thumbSrc)}" loading="lazy" alt="${escapeHtml(labelText || info.platform)}" />`
-        : '';
-      const subHint = info.isGenericWeb
-        ? `<span class="vienix-embed-web-hint">${escapeHtml(info.host)} • انقر لفتح الصفحة داخل الإطار</span>`
-        : '';
-      stage.innerHTML = `
-        <button type="button" class="vienix-embed-facade" aria-label="تشغيل ${escapeHtml(info.platform)}">
-          ${thumbImg}
-          <span class="vienix-embed-shade"></span>
-          <span class="vienix-embed-play-circle">
-            <svg viewBox="0 0 24 24" width="32" height="32" fill="currentColor"><polygon points="6,4 20,12 6,20"></polygon></svg>
-          </span>
-          ${subHint}
-          <div class="vienix-embed-mock-chrome" aria-hidden="true">
-            <span class="vienix-embed-mock-play">▶</span>
-            <span class="vienix-embed-mock-track"><span class="vienix-embed-mock-knob"></span></span>
-            <span class="vienix-embed-mock-icons">🔊 &nbsp;⛶ &nbsp;⋮</span>
-          </div>
-        </button>
-      `;
-      const facadeBtn = stage.querySelector('.vienix-embed-facade');
-      if (facadeBtn) {
-        facadeBtn.addEventListener('click', (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          mountActualMediaIntoStage(stage, info);
-        });
+      </button>
+    `;
+    const facadeBtn = stage.querySelector('.vienix-embed-facade');
+    if (facadeBtn) {
+      if (info.needsResolve) {
+        facadeBtn.addEventListener('pointerenter', () => { resolveShortEmbedUrl(info.href); }, { once: true });
       }
+      facadeBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        mountActualMediaIntoStage(stage, info);
+      });
     }
 
     wrapper.appendChild(bar);
