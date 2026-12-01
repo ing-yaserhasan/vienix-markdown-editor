@@ -31,7 +31,7 @@
     href="https://fonts.googleapis.com/css2?family=Almarai:wght@400;700&family=Cairo:wght@400;600;700&family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&family=Noto+Sans+Arabic:wght@300;400;500;600;700&family=Tajawal:wght@400;500;700;800&family=JetBrains+Mono:wght@400;500;600&family=Fira+Code:wght@400;500&display=swap">
   <link rel="stylesheet" href="https://fonts.googleapis.com/earlyaccess/droidarabicnaskh.css">
   <link rel="stylesheet" href="assets/fonts/tajawal.css">
-  <link rel="stylesheet" href="app/css/style.css?v=obsidian92">
+  <link rel="stylesheet" href="app/css/style.css?v=obsidian93">
   <link rel="stylesheet" href="app/css/classic.css?v=obsidian4">
   <link rel="stylesheet" href="app/css/vienix-audio-ai.css?v=1.1">
 </head>
@@ -3173,6 +3173,99 @@
                   </select>
                 </div>
               </div>
+
+              <!-- أبعاد بطاقات الملفات (تُطبق في أوضاع عرض البطاقات فقط دون النمط التقليدي) -->
+              <div class="settings-explorer-subbox">
+                <div class="settings-explorer-subbox-head">
+                  <span class="settings-explorer-subbox-title">📐 أبعاد بطاقات الملفات (وضع البطاقات فقط)</span>
+                  <span class="settings-explorer-subbox-hint">لا يؤثر على النمط التقليدي ولا على المجلدات</span>
+                </div>
+                <div class="settings-explorer-typo-grid">
+                  <div class="settings-explorer-typo-cell">
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                      <span class="settings-explorer-sublabel">عرض البطاقة أفقياً</span>
+                      <span class="settings-slider-value" id="s-explorer-card-width-val">افتراضي</span>
+                    </div>
+                    <div class="settings-slider-row">
+                      <input type="range" class="settings-slider" id="s-explorer-card-width" min="65" max="100" value="100" step="1"
+                        oninput="applySetting('explorerCardWidthPct', this.value)">
+                      <button type="button" class="settings-mini-btn" onclick="applySetting('explorerCardWidthPct', '')">افتراضي</button>
+                    </div>
+                  </div>
+
+                  <div class="settings-explorer-typo-cell">
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                      <span class="settings-explorer-sublabel">ارتفاع وحشوة البطاقة عمودياً</span>
+                      <span class="settings-slider-value" id="s-explorer-card-vscale-val">افتراضي</span>
+                    </div>
+                    <div class="settings-slider-row">
+                      <input type="range" class="settings-slider" id="s-explorer-card-vscale" min="45" max="100" value="100" step="5"
+                        oninput="applySetting('explorerCardVerticalScale', this.value)">
+                      <button type="button" class="settings-mini-btn" onclick="applySetting('explorerCardVerticalScale', '')">افتراضي</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- خلفية المجلدات والملفات الموحدة (أوضاع البطاقات + الوضع النهاري فقط) -->
+              <div class="settings-explorer-subbox">
+                <div class="settings-explorer-subbox-head">
+                  <span class="settings-explorer-subbox-title">🎨 خلفية بطاقات المجلدات والملفات (الوضع النهاري)</span>
+                  <span class="settings-explorer-subbox-hint">تُطبق موحّدة على الخلفية فقط في أوضاع البطاقات مع حفظ تمييز الملف النشط</span>
+                </div>
+
+                <!-- خلفية المجلدات -->
+                <div class="settings-explorer-bg-block" data-bg-target="folder">
+                  <div class="settings-explorer-bg-top">
+                    <span class="settings-explorer-sublabel">خلفية جميع المجلدات</span>
+                    <div class="settings-explorer-bg-mode-pills" id="s-explorer-folder-bg-modes">
+                      <button type="button" class="settings-explorer-mode-btn is-active" data-mode="default" onclick="setExplorerBgMode('folder', 'default')">افتراضي</button>
+                      <button type="button" class="settings-explorer-mode-btn" data-mode="solid" onclick="setExplorerBgMode('folder', 'solid')">لون فاتح</button>
+                      <button type="button" class="settings-explorer-mode-btn" data-mode="gradient" onclick="setExplorerBgMode('folder', 'gradient')">تدرج خفيف</button>
+                    </div>
+                  </div>
+                  <div class="settings-explorer-bg-swatches" id="s-explorer-folder-bg-swatches"></div>
+                  <div class="settings-explorer-bg-pickers">
+                    <div class="settings-color-row">
+                      <input type="color" class="settings-color-picker" id="s-explorer-folder-bg-c1" value="#f0f7ff"
+                        oninput="updateExplorerBgColor('folder', 1, this.value)">
+                      <span class="settings-explorer-sublabel" style="font-weight:500;">لون 1</span>
+                    </div>
+                    <div class="settings-color-row" id="s-explorer-folder-bg-c2-wrap">
+                      <input type="color" class="settings-color-picker" id="s-explorer-folder-bg-c2" value="#f5f3ff"
+                        oninput="updateExplorerBgColor('folder', 2, this.value)">
+                      <span class="settings-explorer-sublabel" style="font-weight:500;">إلى لون 2</span>
+                    </div>
+                    <span class="settings-explorer-bg-preview" id="s-explorer-folder-bg-preview" title="معاينة خلفية المجلد"></span>
+                  </div>
+                </div>
+
+                <!-- خلفية الملفات -->
+                <div class="settings-explorer-bg-block" data-bg-target="file" style="margin-top: 12px; padding-top: 10px; border-top: 1px dashed rgba(148, 163, 184, 0.35);">
+                  <div class="settings-explorer-bg-top">
+                    <span class="settings-explorer-sublabel">خلفية جميع الملفات</span>
+                    <div class="settings-explorer-bg-mode-pills" id="s-explorer-file-bg-modes">
+                      <button type="button" class="settings-explorer-mode-btn is-active" data-mode="default" onclick="setExplorerBgMode('file', 'default')">افتراضي</button>
+                      <button type="button" class="settings-explorer-mode-btn" data-mode="solid" onclick="setExplorerBgMode('file', 'solid')">لون فاتح</button>
+                      <button type="button" class="settings-explorer-mode-btn" data-mode="gradient" onclick="setExplorerBgMode('file', 'gradient')">تدرج خفيف</button>
+                    </div>
+                  </div>
+                  <div class="settings-explorer-bg-swatches" id="s-explorer-file-bg-swatches"></div>
+                  <div class="settings-explorer-bg-pickers">
+                    <div class="settings-color-row">
+                      <input type="color" class="settings-color-picker" id="s-explorer-file-bg-c1" value="#fffbeb"
+                        oninput="updateExplorerBgColor('file', 1, this.value)">
+                      <span class="settings-explorer-sublabel" style="font-weight:500;">لون 1</span>
+                    </div>
+                    <div class="settings-color-row" id="s-explorer-file-bg-c2-wrap">
+                      <input type="color" class="settings-color-picker" id="s-explorer-file-bg-c2" value="#f0f9ff"
+                        oninput="updateExplorerBgColor('file', 2, this.value)">
+                      <span class="settings-explorer-sublabel" style="font-weight:500;">إلى لون 2</span>
+                    </div>
+                    <span class="settings-explorer-bg-preview" id="s-explorer-file-bg-preview" title="معاينة خلفية الملف"></span>
+                  </div>
+                </div>
+              </div>
             </div>
 
             <div class="settings-group">
@@ -4204,7 +4297,7 @@
   <script src="app/js/vienix-idb.js?v=2.5"></script>
 
   <!-- Application Main Script -->
-  <script src="app/js/rtlmd.js?v=obsidian129"></script>
+  <script src="app/js/rtlmd.js?v=obsidian130"></script>
 
   <!-- Storage Health Monitor & Full Workspace Backup Module (Phase 0) -->
   <script src="app/js/storage-backup.js?v=2.6"></script>

@@ -96,7 +96,16 @@
     explorerTitleFontSize: '',
     explorerTitleFontWeight: '500',
     explorerSubtitleFontSize: '',
-    explorerSubtitleFontWeight: '400'
+    explorerSubtitleFontWeight: '400',
+    // Explorer Card Dimensions & Unified Backgrounds (أبعاد وخلفيات بطاقات المستكشف)
+    explorerCardWidthPct: '',
+    explorerCardVerticalScale: '',
+    explorerFolderBgMode: 'default',
+    explorerFolderBgColor1: '#f0f7ff',
+    explorerFolderBgColor2: '#f5f3ff',
+    explorerFileBgMode: 'default',
+    explorerFileBgColor1: '#fffbeb',
+    explorerFileBgColor2: '#f0f9ff'
   };
 
   var vienixSettings = Object.assign({}, SETTINGS_DEFAULTS);
@@ -303,6 +312,14 @@
       case 'explorerTitleFontWeight':
       case 'explorerSubtitleFontSize':
       case 'explorerSubtitleFontWeight':
+      case 'explorerCardWidthPct':
+      case 'explorerCardVerticalScale':
+      case 'explorerFolderBgMode':
+      case 'explorerFolderBgColor1':
+      case 'explorerFolderBgColor2':
+      case 'explorerFileBgMode':
+      case 'explorerFileBgColor1':
+      case 'explorerFileBgColor2':
         if (typeof applyExplorerTypographySettings === 'function') {
           applyExplorerTypographySettings();
         }
@@ -486,7 +503,7 @@
     }
   };
 
-  /** Maps explorer typography/color settings keys to root CSS custom properties. */
+  /** Maps explorer typography/color/dimension settings keys to root CSS custom properties. */
   const EXPLORER_TYPO_VARS = [
     ['explorerFontFamily', '--explorer-font-family', v => (v && v !== 'system') ? v : ''],
     ['explorerFolderTextColor', '--explorer-folder-color', v => (v && String(v).trim()) ? String(v).trim() : ''],
@@ -497,11 +514,119 @@
     ['explorerTitleFontSize', '--explorer-title-size', v => (v && !isNaN(parseFloat(v))) ? `${parseFloat(v)}px` : ''],
     ['explorerTitleFontWeight', '--explorer-title-weight', v => (v && String(v).trim()) ? String(v).trim() : ''],
     ['explorerSubtitleFontSize', '--explorer-subtitle-size', v => (v && !isNaN(parseFloat(v))) ? `${parseFloat(v)}px` : ''],
-    ['explorerSubtitleFontWeight', '--explorer-subtitle-weight', v => (v && String(v).trim()) ? String(v).trim() : '']
+    ['explorerSubtitleFontWeight', '--explorer-subtitle-weight', v => (v && String(v).trim()) ? String(v).trim() : ''],
+    ['explorerCardWidthPct', '--explorer-card-width', v => (v !== '' && v !== undefined && !isNaN(parseFloat(v))) ? `${Math.min(100, Math.max(65, parseFloat(v)))}%` : ''],
+    ['explorerCardVerticalScale', '--explorer-card-vscale', v => (v !== '' && v !== undefined && !isNaN(parseFloat(v))) ? String(Math.min(100, Math.max(45, parseFloat(v))) / 100) : '']
   ];
 
+  const EXPLORER_BG_TARGETS = {
+    folder: {
+      modeKey: 'explorerFolderBgMode',
+      c1Key: 'explorerFolderBgColor1',
+      c2Key: 'explorerFolderBgColor2',
+      cssVar: '--explorer-folder-bg',
+      rootClass: 'has-explorer-folder-bg',
+      defC1: '#f0f7ff',
+      defC2: '#f5f3ff',
+      prefix: 's-explorer-folder-bg'
+    },
+    file: {
+      modeKey: 'explorerFileBgMode',
+      c1Key: 'explorerFileBgColor1',
+      c2Key: 'explorerFileBgColor2',
+      cssVar: '--explorer-file-bg',
+      rootClass: 'has-explorer-file-bg',
+      defC1: '#fffbeb',
+      defC2: '#f0f9ff',
+      prefix: 's-explorer-file-bg'
+    }
+  };
+
+  const EXPLORER_BG_PRESETS = [
+    { mode: 'solid', c1: '#f8fafc', label: 'أبيض ثلجي خفيف' },
+    { mode: 'solid', c1: '#eff6ff', label: 'أزرق سماوي فاتح' },
+    { mode: 'solid', c1: '#ecfdf5', label: 'نعناعي هادئ' },
+    { mode: 'solid', c1: '#fefce8', label: 'كريمي دافئ' },
+    { mode: 'solid', c1: '#f5f3ff', label: 'لافندر ناعم' },
+    { mode: 'solid', c1: '#fdf2f8', label: 'وردي خفيف' },
+    { mode: 'gradient', c1: '#f8fafc', c2: '#eef2ff', label: 'تدرج ثلجي إلى أزرق باهت' },
+    { mode: 'gradient', c1: '#ecfdf5', c2: '#eff6ff', label: 'تدرج نعناعي إلى سماوي' },
+    { mode: 'gradient', c1: '#fffbeb', c2: '#fdf2f8', label: 'تدرج كريمي إلى وردي' },
+    { mode: 'gradient', c1: '#f5f3ff', c2: '#ecfeff', label: 'تدرج لافندر إلى سماوي' }
+  ];
+
+  function resolveExplorerBgCssValue(targetCfg, s) {
+    const mode = s[targetCfg.modeKey] || 'default';
+    const c1 = s[targetCfg.c1Key] || targetCfg.defC1;
+    const c2 = s[targetCfg.c2Key] || targetCfg.defC2;
+    if (mode === 'solid') return c1;
+    if (mode === 'gradient') return `linear-gradient(135deg, ${c1} 0%, ${c2} 100%)`;
+    return '';
+  }
+
+  function renderExplorerBgSwatchesOnce(targetName) {
+    const cfg = EXPLORER_BG_TARGETS[targetName];
+    if (!cfg) return;
+    const container = document.getElementById(`${cfg.prefix}-swatches`);
+    if (!container || container.childElementCount > 0) return;
+
+    EXPLORER_BG_PRESETS.forEach((p, idx) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'settings-explorer-bg-swatch';
+      btn.title = p.label;
+      btn.setAttribute('data-preset-idx', String(idx));
+      btn.style.background = p.mode === 'gradient'
+        ? `linear-gradient(135deg, ${p.c1} 0%, ${p.c2} 100%)`
+        : p.c1;
+      btn.addEventListener('click', () => {
+        window.applyExplorerBgPreset(targetName, p.mode, p.c1, p.c2 || cfg.defC2);
+      });
+      container.appendChild(btn);
+    });
+  }
+
+  window.setExplorerBgMode = function (targetName, mode) {
+    const cfg = EXPLORER_BG_TARGETS[targetName];
+    if (!cfg) return;
+    vienixSettings[cfg.modeKey] = mode || 'default';
+    window.vienixSettings = vienixSettings;
+    saveSettings();
+    applyExplorerTypographySettings();
+    syncExplorerTypoControlsUI();
+  };
+
+  window.updateExplorerBgColor = function (targetName, colorIdx, hexVal) {
+    const cfg = EXPLORER_BG_TARGETS[targetName];
+    if (!cfg) return;
+    const cleanHex = String(hexVal || '').trim();
+    if (!cleanHex) return;
+    vienixSettings[colorIdx === 2 ? cfg.c2Key : cfg.c1Key] = cleanHex;
+    // إذا كان المستخدم على الوضع الافتراضي ثم حرّك منتقي اللون، نفعّل اللون أو التدرج تلقائياً
+    if ((vienixSettings[cfg.modeKey] || 'default') === 'default') {
+      vienixSettings[cfg.modeKey] = colorIdx === 2 ? 'gradient' : 'solid';
+    }
+    window.vienixSettings = vienixSettings;
+    saveSettings();
+    applyExplorerTypographySettings();
+    syncExplorerTypoControlsUI();
+  };
+
+  window.applyExplorerBgPreset = function (targetName, mode, c1, c2) {
+    const cfg = EXPLORER_BG_TARGETS[targetName];
+    if (!cfg) return;
+    vienixSettings[cfg.modeKey] = mode;
+    vienixSettings[cfg.c1Key] = c1;
+    if (c2) vienixSettings[cfg.c2Key] = c2;
+    window.vienixSettings = vienixSettings;
+    saveSettings();
+    applyExplorerTypographySettings();
+    syncExplorerTypoControlsUI();
+  };
+
   window.applyExplorerTypographySettings = function () {
-    const rootStyle = document.documentElement.style;
+    const rootEl = document.documentElement;
+    const rootStyle = rootEl.style;
     const s = vienixSettings || SETTINGS_DEFAULTS;
     EXPLORER_TYPO_VARS.forEach(([key, cssVar, transform]) => {
       const resolved = transform(s[key]);
@@ -509,6 +634,18 @@
         rootStyle.setProperty(cssVar, resolved);
       } else {
         rootStyle.removeProperty(cssVar);
+      }
+    });
+
+    Object.keys(EXPLORER_BG_TARGETS).forEach((targetName) => {
+      const cfg = EXPLORER_BG_TARGETS[targetName];
+      const bgVal = resolveExplorerBgCssValue(cfg, s);
+      if (bgVal) {
+        rootStyle.setProperty(cfg.cssVar, bgVal);
+        rootEl.classList.add(cfg.rootClass);
+      } else {
+        rootStyle.removeProperty(cfg.cssVar);
+        rootEl.classList.remove(cfg.rootClass);
       }
     });
   };
@@ -529,17 +666,19 @@
     syncColor('s-explorer-title-color', 's-explorer-title-color-label', s.explorerFileTitleColor, '#212121');
     syncColor('s-explorer-subtitle-color', 's-explorer-subtitle-color-label', s.explorerSubtitleColor, '#b93855');
 
-    const syncSize = (sliderId, labelId, val, defaultNum) => {
+    const syncSize = (sliderId, labelId, val, defaultNum, unit) => {
       const slider = document.getElementById(sliderId);
       const label = document.getElementById(labelId);
       const num = parseFloat(val);
       const hasCustom = val !== '' && val !== undefined && val !== null && !isNaN(num);
       if (slider) slider.value = hasCustom ? String(num) : String(defaultNum);
-      if (label) label.textContent = hasCustom ? `${num}px` : 'افتراضي';
+      if (label) label.textContent = hasCustom ? `${num}${unit}` : 'افتراضي';
     };
-    syncSize('s-explorer-folder-size', 's-explorer-folder-size-val', s.explorerFolderFontSize, 17);
-    syncSize('s-explorer-title-size', 's-explorer-title-size-val', s.explorerTitleFontSize, 16);
-    syncSize('s-explorer-subtitle-size', 's-explorer-subtitle-size-val', s.explorerSubtitleFontSize, 13);
+    syncSize('s-explorer-folder-size', 's-explorer-folder-size-val', s.explorerFolderFontSize, 17, 'px');
+    syncSize('s-explorer-title-size', 's-explorer-title-size-val', s.explorerTitleFontSize, 16, 'px');
+    syncSize('s-explorer-subtitle-size', 's-explorer-subtitle-size-val', s.explorerSubtitleFontSize, 13, 'px');
+    syncSize('s-explorer-card-width', 's-explorer-card-width-val', s.explorerCardWidthPct, 100, '%');
+    syncSize('s-explorer-card-vscale', 's-explorer-card-vscale-val', s.explorerCardVerticalScale, 100, '%');
 
     const syncWeight = (selId, val, def) => {
       const el = document.getElementById(selId);
@@ -548,18 +687,62 @@
     syncWeight('s-explorer-folder-weight', s.explorerFolderFontWeight, '500');
     syncWeight('s-explorer-title-weight', s.explorerTitleFontWeight, '500');
     syncWeight('s-explorer-subtitle-weight', s.explorerSubtitleFontWeight, '400');
+
+    // مزامنة ألوان وتدرجات خلفيات المجلدات والملفات بشكل موحّد
+    Object.keys(EXPLORER_BG_TARGETS).forEach((targetName) => {
+      renderExplorerBgSwatchesOnce(targetName);
+      const cfg = EXPLORER_BG_TARGETS[targetName];
+      const mode = s[cfg.modeKey] || 'default';
+      const c1 = (s[cfg.c1Key] || cfg.defC1).toLowerCase();
+      const c2 = (s[cfg.c2Key] || cfg.defC2).toLowerCase();
+
+      const modesWrap = document.getElementById(`${cfg.prefix}-modes`);
+      if (modesWrap) {
+        modesWrap.querySelectorAll('.settings-explorer-mode-btn').forEach((b) => {
+          b.classList.toggle('is-active', b.getAttribute('data-mode') === mode);
+        });
+      }
+
+      const c1El = document.getElementById(`${cfg.prefix}-c1`);
+      if (c1El) c1El.value = c1;
+      const c2El = document.getElementById(`${cfg.prefix}-c2`);
+      if (c2El) c2El.value = c2;
+      const c2Wrap = document.getElementById(`${cfg.prefix}-c2-wrap`);
+      if (c2Wrap) c2Wrap.style.display = mode === 'gradient' ? 'flex' : 'none';
+
+      const prevEl = document.getElementById(`${cfg.prefix}-preview`);
+      if (prevEl) {
+        const bgVal = resolveExplorerBgCssValue(cfg, s);
+        prevEl.style.background = bgVal || '#ffffff';
+        prevEl.style.opacity = bgVal ? '1' : '0.45';
+      }
+
+      const swatchWrap = document.getElementById(`${cfg.prefix}-swatches`);
+      if (swatchWrap) {
+        swatchWrap.querySelectorAll('.settings-explorer-bg-swatch').forEach((sw) => {
+          const p = EXPLORER_BG_PRESETS[parseInt(sw.getAttribute('data-preset-idx'), 10)];
+          const matched = p && p.mode === mode && p.c1.toLowerCase() === c1 && (p.mode !== 'gradient' || p.c2.toLowerCase() === c2);
+          sw.classList.toggle('is-active', !!matched);
+        });
+      }
+    });
   };
 
   window.resetExplorerTypographySettings = function () {
     EXPLORER_TYPO_VARS.forEach(([key]) => {
       vienixSettings[key] = SETTINGS_DEFAULTS[key];
     });
+    Object.values(EXPLORER_BG_TARGETS).forEach((cfg) => {
+      vienixSettings[cfg.modeKey] = SETTINGS_DEFAULTS[cfg.modeKey];
+      vienixSettings[cfg.c1Key] = SETTINGS_DEFAULTS[cfg.c1Key];
+      vienixSettings[cfg.c2Key] = SETTINGS_DEFAULTS[cfg.c2Key];
+    });
     window.vienixSettings = vienixSettings;
     saveSettings();
     applyExplorerTypographySettings();
     syncExplorerTypoControlsUI();
     if (typeof showToast === 'function') {
-      showToast('تمت إعادة خطوط وألوان المستكشف للوضع الافتراضي ✓', 'info');
+      showToast('تمت إعادة خطوط وألوان وأبعاد المستكشف للوضع الافتراضي ✓', 'info');
     }
   };
 
