@@ -385,13 +385,97 @@
   height: 30px;
 }
 
+/* ── Typing Label & Compact Stop/Retry Icon Buttons ── */
+.ai-bubble-typing {
+  max-width: 94% !important;
+  flex-wrap: nowrap;
+  gap: 8px !important;
+  padding: 10px 14px !important;
+}
+
+.ai-typing-dots {
+  flex-shrink: 0;
+}
+
+.ai-typing-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: normal;
+  word-break: normal;
+  overflow-wrap: break-word;
+  writing-mode: horizontal-tb !important;
+  line-height: 1.5;
+  text-align: right;
+  font-size: 12.5px;
+}
+
+.vai-typing-ctrl-icons {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  margin-inline-start: 4px;
+}
+
+.vai-ctrl-icon-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  border: 1px solid var(--border-color, #cbd5e1);
+  background: var(--bg-surface, #ffffff);
+  color: var(--text-secondary, #475569);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all 0.15s ease;
+}
+
+.vai-ctrl-icon-btn:hover {
+  transform: scale(1.06);
+}
+
+.vai-ctrl-stop:hover {
+  border-color: rgba(239, 68, 68, 0.45);
+  background: rgba(239, 68, 68, 0.1);
+  color: #ef4444;
+}
+
+.vai-ctrl-retry:hover {
+  border-color: rgba(59, 130, 246, 0.45);
+  background: rgba(59, 130, 246, 0.1);
+  color: #2563eb;
+}
+
+.ai-retry-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(59, 130, 246, 0.3);
+  background: rgba(59, 130, 246, 0.08);
+  color: #2563eb;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  font-family: inherit;
+  transition: all 0.15s ease;
+}
+
+.ai-retry-btn:hover {
+  background: rgba(59, 130, 246, 0.16);
+}
+
 /* ── Active Session Context Indicator in Chat ── */
 .vai-session-ctx-bar {
   display: none;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 6px 14px;
+  padding: 6px 12px;
   font-size: 11.5px;
   background: rgba(16, 185, 129, 0.09);
   color: #047857;
@@ -400,6 +484,28 @@
 
 .vai-session-ctx-bar.is-visible {
   display: flex;
+}
+
+.vai-session-ctx-text {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vai-session-ctx-bar .vai-mini-pill-btn {
+  white-space: nowrap;
+  flex-shrink: 0;
+  padding: 4px 9px;
+  font-size: 11px;
+}
+
+.vai-qd-status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 /* ── Quick Voice Capture & Live Dictation Floating Dock ── */
@@ -834,12 +940,31 @@
 [data-theme="dark"] .vai-staged-card,
 [data-theme="dark"] .vai-mini-pill-btn,
 [data-theme="dark"] .vai-icon-btn,
+[data-theme="dark"] .vai-ctrl-icon-btn,
 [data-theme="dark"] .vai-vault-item,
 [data-theme="dark"] .vai-coach-modal,
 [data-theme="dark"] .vai-quick-dock {
   background: var(--bg-surface, #131b26);
   border-color: var(--border-color, #1e293b);
   color: var(--text-primary, #f8fafc);
+}
+
+[data-theme="dark"] .vai-ctrl-stop:hover {
+  border-color: rgba(248, 113, 113, 0.5);
+  background: rgba(239, 68, 68, 0.16);
+  color: #f87171;
+}
+
+[data-theme="dark"] .vai-ctrl-retry:hover {
+  border-color: rgba(96, 165, 250, 0.5);
+  background: rgba(59, 130, 246, 0.16);
+  color: #60a5fa;
+}
+
+[data-theme="dark"] .ai-retry-btn {
+  background: rgba(59, 130, 246, 0.15);
+  border-color: rgba(96, 165, 250, 0.35);
+  color: #93c5fd;
 }
 
 [data-theme="dark"] .vai-engine-select,
@@ -873,6 +998,17 @@
 
 /* ── Mobile Responsive Polishing ── */
 @media (max-width: 640px) {
+  .ai-chat-input-bar {
+    gap: 6px !important;
+    padding: 10px 10px !important;
+  }
+
+  .ai-chat-input-bar input {
+    min-width: 0;
+    padding: 9px 10px !important;
+    font-size: 13px !important;
+  }
+
   .vai-icon-btn {
     width: 34px;
     height: 34px;

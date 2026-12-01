@@ -33,7 +33,7 @@
   <link rel="stylesheet" href="assets/fonts/tajawal.css">
   <link rel="stylesheet" href="app/css/style.css?v=obsidian92">
   <link rel="stylesheet" href="app/css/classic.css?v=obsidian4">
-  <link rel="stylesheet" href="app/css/vienix-audio-ai.css?v=1.0">
+  <link rel="stylesheet" href="app/css/vienix-audio-ai.css?v=1.1">
 </head>
 
 <body>
@@ -4442,11 +4442,17 @@
         });
       };
 
+      var _aiSlowNetTimer = null;
+
       function setAiLoading(v) {
         var btn = document.getElementById('ai-chat-send-btn');
         var inp = document.getElementById('ai-chat-input');
         if (btn) btn.disabled = v;
         if (inp) inp.disabled = v;
+        if (_aiSlowNetTimer) {
+          clearTimeout(_aiSlowNetTimer);
+          _aiSlowNetTimer = null;
+        }
         var typingEl = document.getElementById('ai-typing-indicator');
         if (v) {
           if (!typingEl) {
@@ -4454,10 +4460,26 @@
             var div = document.createElement('div');
             div.id = 'ai-typing-indicator';
             div.className = 'ai-bubble-row ai-bubble-row-bot';
-            div.innerHTML = '<div class="ai-bubble ai-bubble-bot ai-bubble-typing"><span class="ai-typing-dots"><span></span><span></span><span></span></span><span>جاري صياغة الرد...</span></div>';
+            div.innerHTML =
+              '<div class="ai-bubble ai-bubble-bot ai-bubble-typing">' +
+                '<span class="ai-typing-dots"><span></span><span></span><span></span></span>' +
+                '<span class="ai-typing-label" id="ai-typing-label">جاري صياغة الرد...</span>' +
+                '<span class="vai-typing-ctrl-icons">' +
+                  '<button type="button" class="vai-ctrl-icon-btn vai-ctrl-stop" onclick="stopActiveAiRequest()" title="إيقاف الطلب فوراً" aria-label="إيقاف">' +
+                    '<svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"></rect></svg>' +
+                  '</button>' +
+                  '<button type="button" class="vai-ctrl-icon-btn vai-ctrl-retry" onclick="retryLastAiRequest()" title="إعادة المحاولة فوراً" aria-label="إعادة المحاولة">' +
+                    '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"></path><polyline points="21 3 21 9 15 9"></polyline></svg>' +
+                  '</button>' +
+                '</span>' +
+              '</div>';
             body.appendChild(div);
             div.scrollIntoView({ behavior: 'smooth', block: 'end' });
           }
+          _aiSlowNetTimer = setTimeout(function () {
+            var lbl = document.getElementById('ai-typing-label');
+            if (lbl) lbl.textContent = 'الاستجابة تتأخر بسبب الشبكة — يمكنك الإيقاف أو إعادة المحاولة';
+          }, 18000);
         } else {
           if (typingEl) typingEl.remove();
         }
@@ -4499,13 +4521,20 @@
             window.VienixAudioAI.renderBubbleAudioAttachment(bubble, m.audioMeta);
           }
 
-          // Insert to editor button (only for AI responses, not errors)
+          // Insert to editor button (only for AI responses, not errors) or Retry button on latest error/cancelled bubble
           if (m.role === 'model' && !m.isError) {
             var actions = document.createElement('div');
             actions.className = 'ai-bubble-actions';
             actions.innerHTML = '<button class="ai-insert-btn" onclick="insertAiResponseToEditor(' + idx + ')" title="إدراج هذا الرد في المحرر عند موضع المؤشر"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg> إدراج في المحرر</button>' +
               '<button class="ai-copy-btn" onclick="copyAiResponse(' + idx + ')" title="نسخ الرد"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg> نسخ</button>';
             bubble.appendChild(actions);
+          } else if (m.role === 'model' && m.isError && idx === _aiMessages.length - 1) {
+            var errActions = document.createElement('div');
+            errActions.className = 'ai-bubble-actions';
+            errActions.innerHTML = '<button type="button" class="ai-retry-btn" onclick="retryLastAiRequest()" title="إعادة المحاولة الآن">' +
+              '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"></path><polyline points="21 3 21 9 15 9"></polyline></svg>' +
+              ' إعادة المحاولة</button>';
+            bubble.appendChild(errActions);
           }
 
           row.appendChild(bubble);
@@ -4589,10 +4618,12 @@
         var overlay = document.getElementById('ai-chat-overlay');
         if (!overlay) return;
         overlay.classList.remove('ai-chat-visible');
+        _chatReqSeq++;
         if (_aiAbortCtrl) { _aiAbortCtrl.abort(); _aiAbortCtrl = null; }
         if (window.VienixAudioAI && typeof window.VienixAudioAI.onAskAiModalClose === 'function') {
           window.VienixAudioAI.onAskAiModalClose();
         }
+        setAiLoading(false);
         setTimeout(function () {
           overlay.style.display = 'none';
           var ctxPill = document.getElementById('ai-chat-word-context-pill');
@@ -4880,39 +4911,163 @@
           if (inp) { inp.placeholder = '\u0627\u0643\u062a\u0628 \u0623\u064a \u0634\u064a\u0621 \u2014 Gemini \u062c\u0627\u0647\u0632 \u0644\u0644\u0645\u0633\u0627\u0639\u062f\u0629'; inp.focus(); }
         }
       };
-      // Override sendAiMessage to include file context + content manipulation + Audio AI
+      // Override sendAiMessage to include file context + content manipulation + Audio AI + Stop/Retry
       var _origSendAiMessage = window.sendAiMessage;
-      window.sendAiMessage = function () {
-        var input = document.getElementById('ai-chat-input');
+      var _chatReqSeq = 0;
+      var _lastAiRequestKind = null;
+      var _lastTextAttemptPayload = null;
+      var _lastAudioChatBridge = null;
 
-        if (window.VienixAudioAI && typeof window.VienixAudioAI.handleAskAiSubmit === 'function') {
-          var handledByAudio = window.VienixAudioAI.handleAskAiSubmit(input, {
-            getMessages: function () { return _aiMessages; },
-            renderChat: function () {
-              renderAiChat();
-              setTimeout(function () {
-                var bubbles2 = document.querySelectorAll('.ai-bubble-bot');
-                if (bubbles2.length) bubbles2[bubbles2.length - 1].scrollIntoView({ behavior: 'smooth', block: 'start' });
-              }, 120);
-            },
-            setLoading: setAiLoading,
-            saveHistory: function (msgs) {
-              if (window._currentAiWordContext) {
-                var wKey = window._currentAiWordContext.word;
-                if (wKey && typeof _wordSessionChats !== 'undefined') {
-                  _wordSessionChats[wKey] = JSON.parse(JSON.stringify(msgs));
-                }
-                var sb1 = document.getElementById('ai-chat-save-btn');
-                if (sb1) sb1.classList.remove('is-saved');
-              } else if (window._currentAiPhraseContext) {
-                var sb2 = document.getElementById('ai-chat-save-btn');
-                if (sb2) sb2.classList.remove('is-saved');
-              } else {
-                saveAiChatHistory(msgs);
+      function _buildAudioChatBridge() {
+        return {
+          getMessages: function () { return _aiMessages; },
+          renderChat: function () {
+            renderAiChat();
+            setTimeout(function () {
+              var bubbles2 = document.querySelectorAll('.ai-bubble-bot');
+              if (bubbles2.length) bubbles2[bubbles2.length - 1].scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }, 120);
+          },
+          setLoading: setAiLoading,
+          saveHistory: function (msgs) {
+            if (window._currentAiWordContext) {
+              var wKey = window._currentAiWordContext.word;
+              if (wKey && typeof _wordSessionChats !== 'undefined') {
+                _wordSessionChats[wKey] = JSON.parse(JSON.stringify(msgs));
+              }
+              var sb1 = document.getElementById('ai-chat-save-btn');
+              if (sb1) sb1.classList.remove('is-saved');
+            } else if (window._currentAiPhraseContext) {
+              var sb2 = document.getElementById('ai-chat-save-btn');
+              if (sb2) sb2.classList.remove('is-saved');
+            } else {
+              saveAiChatHistory(msgs);
+            }
+          }
+        };
+      }
+
+      function _executeTextAiAttempt(payload) {
+        if (!payload) return;
+        var mySeq = ++_chatReqSeq;
+        _lastAiRequestKind = 'text';
+        _lastTextAttemptPayload = payload;
+        if (_aiAbortCtrl) { try { _aiAbortCtrl.abort(); } catch (_) {} }
+        _aiAbortCtrl = new AbortController();
+
+        setAiLoading(true);
+        var apiOpts = Object.assign({}, payload.apiOpts || {}, { signal: _aiAbortCtrl.signal });
+
+        callGeminiAPI(payload.fullPrompt, apiOpts).then(function (reply) {
+          if (mySeq !== _chatReqSeq) return;
+          var aiMsg = { role: 'model', content: reply, time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) };
+          _aiMessages.push(aiMsg);
+
+          if (window._currentAiWordContext) {
+            var wKey = window._currentAiWordContext.word;
+            if (wKey && typeof _wordSessionChats !== 'undefined') {
+              _wordSessionChats[wKey] = JSON.parse(JSON.stringify(_aiMessages));
+            }
+            var saveBtn = document.getElementById('ai-chat-save-btn');
+            if (saveBtn) {
+              saveBtn.classList.remove('is-saved');
+              saveBtn.title = 'لديك ردود وتفرعات جديدة — انقر لتحديث حفظ الكلمة 💾';
+            }
+          } else if (window._currentAiPhraseContext) {
+            var saveBtn = document.getElementById('ai-chat-save-btn');
+            if (saveBtn) {
+              saveBtn.classList.remove('is-saved');
+              saveBtn.title = 'لديك ردود وتفرعات جديدة — انقر لحفظ المحادثة المحدثة 💾';
+            }
+          } else {
+            saveAiChatHistory(_aiMessages);
+          }
+
+          setAiLoading(false);
+          renderAiChat();
+
+          if (_aiFileContextAbsorbed) {
+            var bubbles = document.querySelectorAll('.ai-bubble-bot');
+            var lastBubble = bubbles[bubbles.length - 1];
+            if (lastBubble) {
+              var existingActions = lastBubble.querySelector('.ai-bubble-actions');
+              if (existingActions) {
+                var applyBtn = document.createElement('button');
+                applyBtn.className = 'ai-apply-btn';
+                applyBtn.onclick = function () { applyAiContentToEditor(_aiMessages.length - 1); };
+                applyBtn.title = 'استبدال محتوى المحرر بالكامل بهذا الرد';
+                applyBtn.innerHTML = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"></polyline></svg> تطبيق على المحرر';
+                existingActions.insertBefore(applyBtn, existingActions.firstChild);
               }
             }
-          });
-          if (handledByAudio) return;
+          }
+
+          setTimeout(function () {
+            var bubbles2 = document.querySelectorAll('.ai-bubble-bot');
+            if (bubbles2.length) bubbles2[bubbles2.length - 1].scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }, 120);
+        }).catch(function (err) {
+          if (mySeq !== _chatReqSeq) return;
+          var errMsg = { role: 'model', content: '⚠️ ' + (err && err.message ? err.message : 'تعذر الاتصال'), time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), isError: true };
+          _aiMessages.push(errMsg);
+          setAiLoading(false);
+          renderAiChat();
+        });
+      }
+
+      window.stopActiveAiRequest = function () {
+        _chatReqSeq++;
+        if (_aiAbortCtrl) {
+          try { _aiAbortCtrl.abort(); } catch (_) {}
+          _aiAbortCtrl = null;
+        }
+        if (window.VienixAudioAI && typeof window.VienixAudioAI.abortActiveRequest === 'function') {
+          window.VienixAudioAI.abortActiveRequest();
+        }
+        setAiLoading(false);
+        _aiMessages.push({
+          role: 'model',
+          content: '⏹️ تم إيقاف الطلب.',
+          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          isError: true
+        });
+        renderAiChat();
+      };
+
+      window.retryLastAiRequest = function () {
+        _chatReqSeq++;
+        if (_aiAbortCtrl) {
+          try { _aiAbortCtrl.abort(); } catch (_) {}
+          _aiAbortCtrl = null;
+        }
+        if (window.VienixAudioAI && typeof window.VienixAudioAI.abortActiveRequest === 'function') {
+          window.VienixAudioAI.abortActiveRequest();
+        }
+        if (_aiMessages.length > 0 && _aiMessages[_aiMessages.length - 1].isError) {
+          _aiMessages.pop();
+        }
+        renderAiChat();
+
+        if (_lastAiRequestKind === 'audio' && window.VienixAudioAI && typeof window.VienixAudioAI.retryLastAudioAttempt === 'function') {
+          window.VienixAudioAI.retryLastAudioAttempt(_lastAudioChatBridge || _buildAudioChatBridge());
+          return;
+        }
+        if (_lastTextAttemptPayload) {
+          _executeTextAiAttempt(_lastTextAttemptPayload);
+        }
+      };
+
+      window.sendAiMessage = function () {
+        var input = document.getElementById('ai-chat-input');
+        var bridge = _buildAudioChatBridge();
+
+        if (window.VienixAudioAI && typeof window.VienixAudioAI.handleAskAiSubmit === 'function') {
+          var handledByAudio = window.VienixAudioAI.handleAskAiSubmit(input, bridge);
+          if (handledByAudio) {
+            _lastAiRequestKind = 'audio';
+            _lastAudioChatBridge = bridge;
+            return;
+          }
         }
 
         var text = (input.value || '').trim();
@@ -4933,7 +5088,6 @@
           }
         }
         renderAiChat();
-        setAiLoading(true);
 
         // Build prompt — include file context if absorbed, or word/sentence context if active
         var fullPrompt = AI_SYSTEM_PROMPT;
@@ -4962,69 +5116,13 @@
         });
         fullPrompt += '\nAI:';
 
-        _aiAbortCtrl = new AbortController();
-
         // إرسال الصور مع الطلب إن وجدت (multimodal OCR)
-        var apiOpts = { signal: _aiAbortCtrl.signal };
+        var apiOpts = {};
         if (_aiFileContextAbsorbed && _aiFileContextImages && _aiFileContextImages.length > 0) {
           apiOpts.imageParts = _aiFileContextImages;
         }
 
-        callGeminiAPI(fullPrompt, apiOpts).then(function (reply) {
-          var aiMsg = { role: 'model', content: reply, time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) };
-          _aiMessages.push(aiMsg);
-
-          if (window._currentAiWordContext) {
-            var wKey = window._currentAiWordContext.word;
-            if (wKey && typeof _wordSessionChats !== 'undefined') {
-              _wordSessionChats[wKey] = JSON.parse(JSON.stringify(_aiMessages));
-            }
-            var saveBtn = document.getElementById('ai-chat-save-btn');
-            if (saveBtn) {
-              saveBtn.classList.remove('is-saved');
-              saveBtn.title = 'لديك ردود وتفرعات جديدة — انقر لتحديث حفظ الكلمة 💾';
-            }
-          } else if (window._currentAiPhraseContext) {
-            var saveBtn = document.getElementById('ai-chat-save-btn');
-            if (saveBtn) {
-              saveBtn.classList.remove('is-saved');
-              saveBtn.title = 'لديك ردود وتفرعات جديدة — انقر لحفظ المحادثة المحدثة 💾';
-            }
-          } else {
-            saveAiChatHistory(_aiMessages);
-          }
-
-          setAiLoading(false);
-          renderAiChat();
-
-          // Add "Apply to editor" button for context-aware responses
-          if (_aiFileContextAbsorbed) {
-            // Check if this looks like modified content (not a simple answer)
-            var bubbles = document.querySelectorAll('.ai-bubble-bot');
-            var lastBubble = bubbles[bubbles.length - 1];
-            if (lastBubble) {
-              var existingActions = lastBubble.querySelector('.ai-bubble-actions');
-              if (existingActions) {
-                var applyBtn = document.createElement('button');
-                applyBtn.className = 'ai-apply-btn';
-                applyBtn.onclick = function () { applyAiContentToEditor(_aiMessages.length - 1); };
-                applyBtn.title = 'استبدال محتوى المحرر بالكامل بهذا الرد';
-                applyBtn.innerHTML = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"></polyline></svg> تطبيق على المحرر';
-                existingActions.insertBefore(applyBtn, existingActions.firstChild);
-              }
-            }
-          }
-
-          setTimeout(function () {
-            var bubbles2 = document.querySelectorAll('.ai-bubble-bot');
-            if (bubbles2.length) bubbles2[bubbles2.length - 1].scrollIntoView({ behavior: 'smooth', block: 'start' });
-          }, 120);
-        }).catch(function (err) {
-          var errMsg = { role: 'model', content: '⚠️ ' + err.message, time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), isError: true };
-          _aiMessages.push(errMsg);
-          setAiLoading(false);
-          renderAiChat();
-        });
+        _executeTextAiAttempt({ fullPrompt: fullPrompt, apiOpts: apiOpts });
       };
 
       // Apply AI content to editor (full replacement)
@@ -5478,7 +5576,7 @@
   </script>
 
   <!-- Audio AI Studio & Isolated Audio Vault Module -->
-  <script src="app/js/vienix-audio-ai.js?v=1.0"></script>
+  <script src="app/js/vienix-audio-ai.js?v=1.1"></script>
 
   <!-- ═══════ PWA Service Worker & Install Prompt ═══════ -->
   <script>

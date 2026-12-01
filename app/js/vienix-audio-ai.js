@@ -1116,6 +1116,8 @@
   var _selectedChatPreset = 'structured';
   var _chatVaultSaveChecked = false;
   var _abortController = null;
+  var _audioChatReqSeq = 0;
+  var _lastAudioAttempt = null;                // { clipId, isFirstUpload, preset, userPrompt, wantSaveVault, engineMode }
 
   function clearStagedChatAudio() {
     if (_stagedChatAudio && _stagedChatAudio.objectUrl && !_sessionAudioCache[_stagedChatAudio.tempId]) {
@@ -1149,7 +1151,7 @@
       return;
     }
     bar.innerHTML =
-      '<span>🎧 سياق الصوت نشط للمتابعة: <strong>' + escapeHtml(ctx.fileName) + '</strong> (' + formatDuration(ctx.durationSec) + ')</span>' +
+      '<span class="vai-session-ctx-text">🎧 سياق الصوت نشط: <bdi dir="ltr"><strong>' + escapeHtml(ctx.fileName) + '</strong></bdi> <span dir="ltr">(' + formatDuration(ctx.durationSec) + ')</span></span>' +
       '<button type="button" class="vai-mini-pill-btn" onclick="VienixAudioAI.detachSessionAudio()">إزالة السياق</button>';
     bar.classList.add('is-visible');
   }
@@ -1397,6 +1399,106 @@
     });
   }
 
+  function _executeAudioChatAttempt(attempt, apiBridge) {
+    if (!attempt || !apiBridge) return;
+    _lastAudioAttempt = attempt;
+    var mySeq = ++_audioChatReqSeq;
+
+    if (_abortController) {
+      try { _abortController.abort(); } catch (_) {}
+    }
+    _abortController = new AbortController();
+    apiBridge.setLoading(true);
+
+    var msgs = apiBridge.getMessages();
+
+    (async function () {
+      try {
+        var sessionRec = _sessionAudioCache[attempt.clipId];
+        if (!sessionRec) {
+          throw new Error('انتهت صلاحية الجلسة الصوتية المؤقتة — أرفق المقطع مجدداً');
+        }
+        var result;
+
+        // Reuse cached transcript on follow-ups unless direct Gemini audio inspection is explicitly selected
+        if (!attempt.isFirstUpload && sessionRec.transcript && attempt.engineMode !== 'gemini') {
+          var followPrompt = buildAudioPrompt('free', {
+            question: attempt.userPrompt,
+            transcript: sessionRec.transcript
+          });
+          var lbl = document.getElementById('ai-typing-label');
+          if (lbl) lbl.textContent = 'جاري صياغة الإجابة من سياق الصوت...';
+          var fReply = await window.callGeminiAPI(followPrompt, {
+            signal: _abortController.signal,
+            maxTokens: 8192
+          });
+          result = { text: fReply, engineUsed: 'سياق الصوت النشط', transcript: sessionRec.transcript };
+        } else {
+          result = await analyzeAudio({
+            blob: sessionRec.blob,
+            fileName: sessionRec.fileName,
+            preset: attempt.preset,
+            question: attempt.userPrompt,
+            engine: attempt.engineMode,
+            signal: _abortController.signal,
+            onProgress: function (statusMsg) {
+              var lbl = document.getElementById('ai-typing-label');
+              if (lbl) lbl.textContent = statusMsg;
+            }
+          });
+          if (result.transcript && !sessionRec.transcript) {
+            sessionRec.transcript = result.transcript;
+          } else if (!sessionRec.transcript && result.text && (attempt.preset === 'verbatim' || attempt.preset === 'timestamps')) {
+            sessionRec.transcript = result.text;
+          }
+        }
+
+        if (mySeq !== _audioChatReqSeq) return;
+
+        // Save in isolated vault ONLY if explicitly opted-in
+        var markerSuffix = '';
+        if (attempt.wantSaveVault && !sessionRec.vaultId) {
+          try {
+            var vRec = await AudioVault.saveClip(sessionRec.blob, {
+              name: sessionRec.fileName,
+              mimeType: sessionRec.mimeType,
+              durationSec: sessionRec.durationSec
+            });
+            sessionRec.vaultId = vRec.id;
+            if (attempt.audioMeta) attempt.audioMeta.vaultId = vRec.id;
+            markerSuffix = buildAudioMarkerComment(vRec);
+            refreshVaultUI();
+          } catch (vErr) {
+            notify('تم التحليل، لكن تعذر الحفظ في الخزنة: ' + vErr.message, 'warning');
+          }
+        }
+
+        if (mySeq !== _audioChatReqSeq) return;
+
+        var finalReply = result.text + markerSuffix;
+        msgs.push({
+          role: 'model',
+          content: finalReply,
+          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' • ' + result.engineUsed
+        });
+        apiBridge.saveHistory(msgs);
+        apiBridge.setLoading(false);
+        apiBridge.renderChat();
+      } catch (err) {
+        if (mySeq !== _audioChatReqSeq) return;
+        if (err && (err.name === 'AbortError' || err.message === 'تم إلغاء الطلب')) return;
+        msgs.push({
+          role: 'model',
+          content: '⚠️ ' + (err && err.message ? err.message : 'تعذر تحليل الصوت'),
+          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          isError: true
+        });
+        apiBridge.setLoading(false);
+        apiBridge.renderChat();
+      }
+    })();
+  }
+
   /**
    * Called by index.html bridge when user submits inside Ask AI modal.
    * Returns true if audio context handled this submission cleanly, false to let default text flow run.
@@ -1407,7 +1509,7 @@
     if (!staged && !followUpCtx) return false;
 
     var userPrompt = (textInputEl ? textInputEl.value : '').trim();
-    if (!userPrompt && !staged) return false; // Normal empty guard when only follow-up exists
+    if (!userPrompt && !staged) return false;
 
     if (textInputEl) textInputEl.value = '';
     var preset = staged ? _selectedChatPreset : 'free';
@@ -1417,7 +1519,7 @@
     var targetClip = staged || followUpCtx;
     var clipId = staged ? staged.tempId : _activeChatAudioContextId;
 
-    var wantSaveVault = staged && (document.getElementById('vai-chat-vault-save') ? document.getElementById('vai-chat-vault-save').checked : getAudioSettings().retainByDefault);
+    var wantSaveVault = !!(staged && (document.getElementById('vai-chat-vault-save') ? document.getElementById('vai-chat-vault-save').checked : getAudioSettings().retainByDefault));
 
     // Move staged clip into lightweight in-memory session cache (no base64 in localStorage!)
     if (staged) {
@@ -1455,90 +1557,18 @@
       audioMeta: staged ? audioMeta : null
     });
     apiBridge.renderChat();
-    apiBridge.setLoading(true);
-
-    if (_abortController) {
-      try { _abortController.abort(); } catch (_) {}
-    }
-    _abortController = new AbortController();
 
     var engineMode = (document.getElementById('vai-chat-engine-select') && document.getElementById('vai-chat-engine-select').value) || getAudioSettings().engineMode || 'auto';
 
-    (async function () {
-      try {
-        var sessionRec = _sessionAudioCache[clipId];
-        var result;
-
-        // If following up in the same chat session and Whisper/session transcript already exists,
-        // reuse transcript seamlessly unless user switched to direct Gemini acoustic inspection!
-        if (!staged && sessionRec && sessionRec.transcript && engineMode !== 'gemini') {
-          var followPrompt = buildAudioPrompt('free', {
-            question: userPrompt,
-            transcript: sessionRec.transcript
-          });
-          var fReply = await window.callGeminiAPI(followPrompt, {
-            signal: _abortController.signal,
-            maxTokens: 8192
-          });
-          result = { text: fReply, engineUsed: 'سياق الصوت النشط', transcript: sessionRec.transcript };
-        } else {
-          result = await analyzeAudio({
-            blob: sessionRec.blob,
-            fileName: sessionRec.fileName,
-            preset: preset,
-            question: userPrompt,
-            engine: engineMode,
-            signal: _abortController.signal,
-            onProgress: function (statusMsg) {
-              var typingTxt = document.querySelector('#ai-typing-indicator .ai-bubble-typing span:last-child');
-              if (typingTxt) typingTxt.textContent = statusMsg;
-            }
-          });
-          if (result.transcript && !sessionRec.transcript) {
-            sessionRec.transcript = result.transcript;
-          } else if (!sessionRec.transcript && result.text && (preset === 'verbatim' || preset === 'timestamps')) {
-            sessionRec.transcript = result.text;
-          }
-        }
-
-        // Save in isolated vault ONLY if explicitly opted-in
-        var markerSuffix = '';
-        if (wantSaveVault && sessionRec && !sessionRec.vaultId) {
-          try {
-            var vRec = await AudioVault.saveClip(sessionRec.blob, {
-              name: sessionRec.fileName,
-              mimeType: sessionRec.mimeType,
-              durationSec: sessionRec.durationSec
-            });
-            sessionRec.vaultId = vRec.id;
-            audioMeta.vaultId = vRec.id;
-            markerSuffix = buildAudioMarkerComment(vRec);
-            refreshVaultUI();
-          } catch (vErr) {
-            notify('تم التحليل، لكن تعذر الحفظ في الخزنة: ' + vErr.message, 'warning');
-          }
-        }
-
-        var finalReply = result.text + markerSuffix;
-        msgs.push({
-          role: 'model',
-          content: finalReply,
-          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' • ' + result.engineUsed
-        });
-        apiBridge.saveHistory(msgs);
-        apiBridge.setLoading(false);
-        apiBridge.renderChat();
-      } catch (err) {
-        msgs.push({
-          role: 'model',
-          content: '⚠️ ' + (err && err.message ? err.message : 'تعذر تحليل الصوت'),
-          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          isError: true
-        });
-        apiBridge.setLoading(false);
-        apiBridge.renderChat();
-      }
-    })();
+    _executeAudioChatAttempt({
+      clipId: clipId,
+      isFirstUpload: !!staged,
+      preset: preset,
+      userPrompt: userPrompt,
+      wantSaveVault: wantSaveVault,
+      engineMode: engineMode,
+      audioMeta: audioMeta
+    }, apiBridge);
 
     return true;
   }
@@ -1743,19 +1773,73 @@
     }
   }
 
-  function setQuickStatus(msg) {
+  var _quickAbortCtrl = null;
+  var _quickReqSeq = 0;
+  var _lastQuickAttempt = null;
+
+  function _renderStatusWithControls(el, msg, ctrlOpts) {
+    if (!el) return;
+    ctrlOpts = ctrlOpts || {};
+    var stopHtml = ctrlOpts.onStopFn
+      ? '<button type="button" class="vai-ctrl-icon-btn vai-ctrl-stop" data-vai-stop="1" title="إيقاف الطلب فوراً" aria-label="إيقاف">' +
+          '<svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"></rect></svg>' +
+        '</button>'
+      : '';
+    var retryHtml = ctrlOpts.onRetryFn
+      ? '<button type="button" class="vai-ctrl-icon-btn vai-ctrl-retry" data-vai-retry="1" title="إعادة المحاولة" aria-label="إعادة المحاولة">' +
+          '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"></path><polyline points="21 3 21 9 15 9"></polyline></svg>' +
+        '</button>'
+      : '';
+    el.innerHTML =
+      '<div class="vai-qd-status-row">' +
+        '<span class="ai-typing-label">' + escapeHtml(msg) + '</span>' +
+        ((stopHtml || retryHtml) ? '<span class="vai-typing-ctrl-icons">' + stopHtml + retryHtml + '</span>' : '') +
+      '</div>';
+    var sBtn = el.querySelector('[data-vai-stop]');
+    if (sBtn && ctrlOpts.onStopFn) sBtn.onclick = ctrlOpts.onStopFn;
+    var rBtn = el.querySelector('[data-vai-retry]');
+    if (rBtn && ctrlOpts.onRetryFn) rBtn.onclick = ctrlOpts.onRetryFn;
+  }
+
+  function setQuickStatus(msg, showStopRetry) {
     var st = document.getElementById('vai-qd-status');
     if (!st) return;
     if (!msg) {
       st.classList.remove('is-visible');
-      st.textContent = '';
+      st.innerHTML = '';
     } else {
-      st.textContent = msg;
+      _renderStatusWithControls(st, msg, {
+        onStopFn: showStopRetry ? stopQuickAudioAnalysis : null,
+        onRetryFn: (_lastQuickAttempt && (showStopRetry || String(msg).startsWith('⚠️') || String(msg).startsWith('⏹️'))) ? retryQuickAudioAnalysis : null
+      });
       st.classList.add('is-visible');
     }
   }
 
+  function stopQuickAudioAnalysis() {
+    _quickReqSeq++;
+    if (_quickAbortCtrl) {
+      try { _quickAbortCtrl.abort(); } catch (_) {}
+      _quickAbortCtrl = null;
+    }
+    var recBtn = document.getElementById('vai-qd-rec-btn');
+    var upBtn = document.getElementById('vai-qd-upload-btn');
+    if (recBtn) recBtn.disabled = false;
+    if (upBtn) upBtn.disabled = false;
+    setQuickStatus('⏹️ تم إيقاف التحليل.', false);
+  }
+
+  function retryQuickAudioAnalysis() {
+    if (!_lastQuickAttempt) return;
+    processQuickAudioBlob(_lastQuickAttempt.blob, _lastQuickAttempt.fileName);
+  }
+
   async function processQuickAudioBlob(blob, fileName) {
+    _lastQuickAttempt = { blob: blob, fileName: fileName };
+    var mySeq = ++_quickReqSeq;
+    if (_quickAbortCtrl) { try { _quickAbortCtrl.abort(); } catch (_) {} }
+    _quickAbortCtrl = new AbortController();
+
     var recBtn = document.getElementById('vai-qd-rec-btn');
     var upBtn = document.getElementById('vai-qd-upload-btn');
     var destSel = document.getElementById('vai-qd-target-mode');
@@ -1763,28 +1847,39 @@
     if (recBtn) recBtn.disabled = true;
     if (upBtn) upBtn.disabled = true;
 
+    setQuickStatus('جاري تجهيز وإرسال الصوت...', true);
+
     try {
       var res = await analyzeAudio({
         blob: blob,
         fileName: fileName,
         preset: _quickPreset,
-        onProgress: setQuickStatus
+        signal: _quickAbortCtrl.signal,
+        onProgress: function (m) {
+          if (mySeq === _quickReqSeq) setQuickStatus(m, true);
+        }
       });
+
+      if (mySeq !== _quickReqSeq) return;
 
       if (dest === 'chamber' && typeof window.insertContentInNewChamberOrFile === 'function') {
         window.insertContentInNewChamberOrFile(res.text);
-        setQuickStatus('✅ تم التحليل والحفظ في حجرة/ملف جديد (' + res.engineUsed + ')');
+        setQuickStatus('✅ تم التحليل والحفظ في حجرة/ملف جديد (' + res.engineUsed + ')', false);
       } else {
         insertTextToEditor(res.text);
-        setQuickStatus('✅ تم التحليل والإدراج في المحرر (' + res.engineUsed + ')');
+        setQuickStatus('✅ تم التحليل والإدراج في المحرر (' + res.engineUsed + ')', false);
         notify('تم إدراج النص الصوتي بنجاح ✓', 'success');
       }
     } catch (err) {
-      setQuickStatus('⚠️ ' + (err && err.message ? err.message : 'تعذر التحليل'));
+      if (mySeq !== _quickReqSeq) return;
+      if (err && (err.name === 'AbortError' || err.message === 'تم إلغاء الطلب')) return;
+      setQuickStatus('⚠️ ' + (err && err.message ? err.message : 'تعذر التحليل'), false);
       notify(err.message || 'فشل التحليل الصوتي', 'error');
     } finally {
-      if (recBtn) recBtn.disabled = false;
-      if (upBtn) upBtn.disabled = false;
+      if (mySeq === _quickReqSeq) {
+        if (recBtn) recBtn.disabled = false;
+        if (upBtn) upBtn.disabled = false;
+      }
     }
   }
 
@@ -1991,7 +2086,66 @@
     document.getElementById('vai-coach-overlay').classList.add('is-open');
   }
 
+  var _coachAbortCtrl = null;
+  var _coachReqSeq = 0;
+  var _coachLastFileName = '';
+
+  function _evaluateCoachRecording(blob, fileName) {
+    var hintEl = document.getElementById('vai-coach-mic-hint');
+    var resEl = document.getElementById('vai-coach-result');
+    var saveRow = document.getElementById('vai-coach-save-row');
+    if (!blob || !resEl) return;
+
+    var mySeq = ++_coachReqSeq;
+    if (_coachAbortCtrl) { try { _coachAbortCtrl.abort(); } catch (_) {} }
+    _coachAbortCtrl = new AbortController();
+
+    hintEl.textContent = 'جاري تحليل مخارج الحروف وتقييم نطقك...';
+    resEl.innerHTML = '';
+    _renderStatusWithControls(resEl, 'يستمع Gemini لنطقك الآن...', {
+      onStopFn: function () {
+        _coachReqSeq++;
+        if (_coachAbortCtrl) { try { _coachAbortCtrl.abort(); } catch (_) {} _coachAbortCtrl = null; }
+        _renderStatusWithControls(resEl, '⏹️ تم إيقاف التقييم.', {
+          onRetryFn: function () { _evaluateCoachRecording(_coachState.lastBlob, _coachLastFileName); }
+        });
+        hintEl.textContent = 'تم إيقاف الطلب — يمكنك إعادة المحاولة أو التسجيل مجدداً';
+      },
+      onRetryFn: function () { _evaluateCoachRecording(_coachState.lastBlob, _coachLastFileName); }
+    });
+    resEl.classList.add('is-visible');
+
+    analyzeAudio({
+      blob: blob,
+      fileName: fileName,
+      preset: 'pronunciation_coach',
+      targetPhrase: _coachState.phrase,
+      targetLang: _coachState.lang,
+      signal: _coachAbortCtrl.signal
+    }).then(function (result) {
+      if (mySeq !== _coachReqSeq) return;
+      _coachState.lastReport = result.text;
+      if (typeof marked !== 'undefined') {
+        resEl.innerHTML = marked.parse(result.text);
+      } else {
+        resEl.textContent = result.text;
+      }
+      saveRow.style.display = 'flex';
+      hintEl.textContent = 'اكتمل التقييم — اسمع تسجيلك وقارنه بالملاحظات أعلاه!';
+    }).catch(function (err) {
+      if (mySeq !== _coachReqSeq) return;
+      if (err && (err.name === 'AbortError' || err.message === 'تم إلغاء الطلب')) return;
+      _renderStatusWithControls(resEl, '⚠️ ' + (err && err.message ? err.message : 'حدث خطأ أثناء تقييم النطق'), {
+        onRetryFn: function () { _evaluateCoachRecording(_coachState.lastBlob, _coachLastFileName); }
+      });
+      resEl.classList.add('is-visible');
+      hintEl.textContent = 'تعذر إتمام التقييم — اضغط إعادة المحاولة أو سجّل مجدداً';
+    });
+  }
+
   function closePronunciationCoach() {
+    _coachReqSeq++;
+    if (_coachAbortCtrl) { try { _coachAbortCtrl.abort(); } catch (_) {} _coachAbortCtrl = null; }
     if (RecorderEngine.isRecording() && RecorderEngine.activeOwner === 'coach') {
       RecorderEngine.cancel();
     }
@@ -2022,33 +2176,15 @@
           try { URL.revokeObjectURL(_coachState.lastUrl); } catch (_) {}
         }
         _coachState.lastBlob = rec.blob;
+        _coachLastFileName = rec.fileName;
         _coachState.lastUrl = URL.createObjectURL(rec.blob);
         pbWrap.innerHTML = '<audio class="vai-audio-player" controls src="' + _coachState.lastUrl + '"></audio>';
         pbWrap.style.display = 'block';
 
-        hintEl.textContent = 'جاري تحليل مخارج الحروف وتقييم نطقك...';
-        resEl.innerHTML = '<div style="display:flex;align-items:center;gap:8px;"><span class="wtb-spinner"></span><span>يستمع Gemini لنطقك الآن...</span></div>';
-        resEl.classList.add('is-visible');
-
-        var result = await analyzeAudio({
-          blob: rec.blob,
-          fileName: rec.fileName,
-          preset: 'pronunciation_coach',
-          targetPhrase: _coachState.phrase,
-          targetLang: _coachState.lang
-        });
-
-        _coachState.lastReport = result.text;
-        if (typeof marked !== 'undefined') {
-          resEl.innerHTML = marked.parse(result.text);
-        } else {
-          resEl.textContent = result.text;
-        }
-        saveRow.style.display = 'flex';
-        hintEl.textContent = 'اكتمل التقييم — اسمع تسجيلك وقارنه بالملاحظات أعلاه!';
+        _evaluateCoachRecording(rec.blob, rec.fileName);
       } catch (err) {
         micBtn.classList.remove('is-recording');
-        resEl.innerHTML = '⚠️ ' + escapeHtml(err && err.message ? err.message : 'حدث خطأ أثناء تقييم النطق');
+        _renderStatusWithControls(resEl, '⚠️ ' + (err && err.message ? err.message : 'حدث خطأ أثناء تقييم النطق'), {});
         resEl.classList.add('is-visible');
         hintEl.textContent = 'اضغط الميكروفون للمحاولة مجدداً';
       }
@@ -2257,12 +2393,25 @@
     closePronunciationCoach: closePronunciationCoach,
     hydrateSavedAudioMarkers: hydrateSavedAudioMarkers,
     handleAskAiSubmit: handleAskAiSubmit,
+    abortActiveRequest: function () {
+      _audioChatReqSeq++;
+      if (_abortController) {
+        try { _abortController.abort(); } catch (_) {}
+        _abortController = null;
+      }
+    },
+    retryLastAudioAttempt: function (apiBridge) {
+      if (_lastAudioAttempt && apiBridge) {
+        _executeAudioChatAttempt(_lastAudioAttempt, apiBridge);
+      }
+    },
     renderBubbleAudioAttachment: renderBubbleAudioAttachment,
     ensureAskAiModalDOM: ensureAskAiModalDOM,
     detachSessionAudio: function () { clearSessionAudioContext(false); },
     onAskAiModalContextSwitch: function (isSameContext) {
       if (!isSameContext) {
         clearSessionAudioContext(false);
+        _lastAudioAttempt = null;
       }
       if (RecorderEngine.isRecording() && RecorderEngine.activeOwner === 'chat') {
         RecorderEngine.cancel();
@@ -2270,6 +2419,7 @@
       renderChatStagingUI();
     },
     onAskAiModalClose: function () {
+      _audioChatReqSeq++;
       if (RecorderEngine.isRecording() && RecorderEngine.activeOwner === 'chat') {
         RecorderEngine.cancel();
       }
@@ -2280,6 +2430,8 @@
       renderChatStagingUI();
     },
     onAskAiChatCleared: function () {
+      _audioChatReqSeq++;
+      _lastAudioAttempt = null;
       clearSessionAudioContext(true);
     }
   };
