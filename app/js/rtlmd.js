@@ -8310,6 +8310,92 @@ function exportDocument(format) {
   }
   window.renderChambersExplorerTree = renderChambersExplorerTree;
 
+  // جسر حالة المستكشف والمحرر لدعم سجل التنقل والعودة من شريط الموبايل بدقة تامة
+  window.VienixExplorerNavBridge = {
+    isExplorerOpen: function () {
+      return !!isExplorerOpen;
+    },
+    getDocState: function () {
+      const hasFile = (activeChamber === 8 && activeExplorerFile && activeExplorerFile.folderKey && activeExplorerFile.fileId);
+      return {
+        chamber: activeChamber,
+        folderFile: hasFile
+          ? { folderKey: activeExplorerFile.folderKey, fileId: activeExplorerFile.fileId }
+          : null
+      };
+    },
+    sameDoc: function (a, b) {
+      if (!a || !b) return false;
+      const af = a.folderFile;
+      const bf = b.folderFile;
+      return a.chamber === b.chamber &&
+        ((af && af.folderKey) || '') === ((bf && bf.folderKey) || '') &&
+        ((af && af.fileId) || '') === ((bf && bf.fileId) || '');
+    },
+    restoreDocState: function (doc) {
+      if (!doc) return;
+      if (doc.folderFile && doc.folderFile.folderKey && doc.folderFile.fileId) {
+        if (typeof window.openFolderFileDirectly === 'function') {
+          window.openFolderFileDirectly(doc.folderFile.folderKey, doc.folderFile.fileId);
+        }
+      } else if (typeof doc.chamber === 'number') {
+        if (typeof window.switchChamber === 'function') {
+          window.switchChamber(doc.chamber);
+        }
+      }
+    },
+    getViewState: function () {
+      const classicPrevBtn = document.getElementById('classic-tab-preview-btn');
+      return {
+        viewMode: currentViewMode || 'split',
+        isClassicMode: !!isClassicMode,
+        isZen: document.body.classList.contains('zen-reading-mode'),
+        classicTab: (classicPrevBtn && classicPrevBtn.classList.contains('active')) ? 'preview' : 'editor'
+      };
+    },
+    getExplorerSnapshot: function () {
+      const treeEl = document.getElementById('explorer-tree');
+      const searchInput = document.getElementById('explorer-search-input');
+      return {
+        scrollTop: treeEl ? treeEl.scrollTop : 0,
+        searchFilter: explorerSearchFilter || '',
+        searchInputValue: searchInput ? searchInput.value : (explorerSearchFilter || ''),
+        collapsedSnapshot: Object.assign({}, collapsedFolders),
+        doc: this.getDocState()
+      };
+    },
+    restoreExplorerSnapshot: function (snap) {
+      const targetScroll = (snap && typeof snap.scrollTop === 'number') ? snap.scrollTop : 0;
+      if (snap && snap.collapsedSnapshot) {
+        Object.keys(collapsedFolders).forEach((k) => { delete collapsedFolders[k]; });
+        Object.assign(collapsedFolders, snap.collapsedSnapshot);
+      }
+      if (snap && typeof snap.searchFilter === 'string') {
+        explorerSearchFilter = snap.searchFilter.trim().toLowerCase();
+        const searchInput = document.getElementById('explorer-search-input');
+        if (searchInput) searchInput.value = snap.searchInputValue || snap.searchFilter || '';
+        const clearBtn = document.getElementById('explorer-search-clear');
+        if (clearBtn) clearBtn.style.display = explorerSearchFilter.length > 0 ? 'block' : 'none';
+      }
+      if (!isExplorerOpen && typeof window.toggleChambersExplorer === 'function') {
+        window.toggleChambersExplorer(true);
+      } else {
+        renderChambersExplorerTree();
+      }
+      const applyScroll = () => {
+        const treeEl = document.getElementById('explorer-tree');
+        if (treeEl) treeEl.scrollTop = targetScroll;
+      };
+      applyScroll();
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => {
+          applyScroll();
+          requestAnimationFrame(applyScroll);
+        });
+      }
+    }
+  };
+
   window.handleTreeItemClick = function (e, chNum) {
     if (Date.now() - lastLongPressTriggerTime < 500) return;
     if (e && e.target && (e.target.closest('.obsidian-item-actions') || e.target.closest('.obsidian-inline-edit-box') || e.target.closest('.tree-action-btn'))) {

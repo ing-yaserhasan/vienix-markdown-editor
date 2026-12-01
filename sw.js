@@ -4,8 +4,8 @@
  * Provides offline capabilities, instant caching, and PWA support.
  */
 
-const CACHE_NAME = 'vienix-md-editor-v1.3.21';
-const RUNTIME_CACHE = 'vienix-runtime-v1.3.21';
+const CACHE_NAME = 'vienix-md-editor-v1.3.22';
+const RUNTIME_CACHE = 'vienix-runtime-v1.3.22';
 
 // Core assets required for 100% offline functionality
 const PRECACHE_ASSETS = [
@@ -25,6 +25,7 @@ const PRECACHE_ASSETS = [
   './app/js/vienix-drive.js',
   './app/js/vienix-idb.js',
   './app/js/vienix-audio-ai.js',
+  './app/js/vienix-nav-history.js',
   './app/js/autogrow.js',
   './assets/icons/twemoji/twemoji_data.js',
   './assets/vendor/marked.min.js',
