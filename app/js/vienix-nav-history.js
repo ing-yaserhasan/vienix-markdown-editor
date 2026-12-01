@@ -534,6 +534,9 @@
       if (popped.restoredViewMode && typeof window.setViewMode === 'function') {
         window.setViewMode(popped.restoredViewMode);
       }
+      if (popped.restoredClassicTab && typeof window.setClassicMobileTab === 'function') {
+        window.setClassicMobileTab(popped.restoredClassicTab);
+      }
       if (landingFrame && landingFrame.kind === 'explorer' && bridge) {
         if (!bridge.isExplorerOpen()) {
           // Mobile: user closed Explorer upon opening file -> bring user straight back to exact Explorer spot
@@ -775,7 +778,12 @@
 
       if (!_bootComplete || _isRestoring || _inWindowResize || _inClassicToggle) return result;
       if (prevTab !== nextTab) {
-        ensureTurn();
+        const turn = ensureTurn();
+        const top = frames[frames.length - 1];
+        if (turn.fileOpened && top && top.kind === 'doc-view' && top.fromExplorer && !top.restoredClassicTab) {
+          top.restoredClassicTab = prevTab;
+          return result;
+        }
         pushFrame({ kind: 'classic-tab', prevTab: prevTab, tab: nextTab });
       }
       return result;
@@ -943,6 +951,15 @@
 
   window.VienixNavHistory = {
     __initialized: true,
+    markExplorerOpening: function () {
+      if (!_bootComplete || _isRestoring) return;
+      const turn = ensureTurn();
+      turn.fileOpenedFromPreview = true;
+      const bridge = getBridge();
+      if (bridge && bridge.isExplorerOpen()) {
+        updateLatestExplorerSnapshot(bridge.getExplorerSnapshot());
+      }
+    },
     getStackDebug: function () {
       return {
         epoch: EPOCH,

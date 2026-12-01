@@ -6437,44 +6437,96 @@ function exportDocument(format) {
   };
 
   // تفاعل النقر على ملف داخل مجلد: عرض معاينة سريعة أو فتحه
-  window.handleFolderFileClick = function (folderKey, fileId, e) {
+  function openExplorerItemInDisplayScreen(openDocFn) {
+    if (typeof window.hideFilePreview === 'function') {
+      window.hideFilePreview();
+    }
+    if (window.VienixNavHistory && typeof window.VienixNavHistory.markExplorerOpening === 'function') {
+      window.VienixNavHistory.markExplorerOpening();
+    }
+    if (typeof openDocFn === 'function') {
+      openDocFn();
+    }
+    if (typeof window.toggleChambersExplorer === 'function') {
+      window.toggleChambersExplorer(false);
+    }
+    if (typeof isClassicMode !== 'undefined' && isClassicMode && typeof window.setClassicMobileTab === 'function') {
+      window.setClassicMobileTab('preview');
+    } else if (typeof window.setViewMode === 'function') {
+      window.setViewMode('preview');
+    }
+  }
+
+  function processExplorerItemClick(opts) {
+    const { e, clickKey, previewType, previewId, title, content, onOpenDoc } = opts;
     if (Date.now() - lastLongPressTriggerTime < 500) return;
     if (e && e.target && (e.target.closest('.obsidian-item-actions') || e.target.closest('.obsidian-inline-edit-box') || e.target.closest('.tree-action-btn'))) {
       return;
     }
 
-    // إذا كانت ميزة المعاينة السريعة معطلة بالمفتاح:
-    // نقرة واحدة: فتح الملف في المحرر والمستكشف مفتوح كما هو
-    // نقرتان متتاليتان: إغلاق المستكشف وفتح الملف في وضع العرض (Live Preview)
     const isQpEnabled = (typeof vienixSettings !== 'undefined' ? vienixSettings.quickPreviewEnabled : (window.vienixSettings && window.vienixSettings.quickPreviewEnabled)) !== false;
-    if (!isQpEnabled) {
-      const now = Date.now();
-      const clickKey = 'file_' + folderKey + '_' + fileId;
-      const isDblClick = (lastExplorerFileClickKey === clickKey) && (now - lastExplorerFileClickTime < 450);
+    const now = Date.now();
+    const isDblClick = (lastExplorerFileClickKey === clickKey) && (now - lastExplorerFileClickTime < 450);
+    if (isDblClick) {
+      lastExplorerFileClickTime = 0;
+      lastExplorerFileClickKey = null;
+    } else {
       lastExplorerFileClickTime = now;
       lastExplorerFileClickKey = clickKey;
+    }
 
-      window.openFolderFileDirectly(folderKey, fileId);
-
+    // إذا كانت ميزة المعاينة السريعة معطلة بالمفتاح:
+    // نقرة واحدة: فتح الملف في المحرر والمستكشف مفتوح كما هو
+    // نقرتان متتاليتان: إغلاق المستكشف وفتح الملف في شاشة العرض (Live Preview)
+    if (!isQpEnabled) {
       if (isDblClick) {
-        lastExplorerFileClickTime = 0;
-        lastExplorerFileClickKey = null;
-        if (typeof window.toggleChambersExplorer === 'function') {
-          window.toggleChambersExplorer(false);
-        }
-        if (typeof window.setViewMode === 'function') {
-          window.setViewMode('preview');
-        }
+        openExplorerItemInDisplayScreen(onOpenDoc);
+      } else {
+        onOpenDoc();
       }
       return;
     }
 
-    // إذا كانت نافذة المعاينة معروضة بالفعل لهذا الملف المحدد → إغلاقها فوراً (Toggle off)
-    if (window._activePreviewTarget && window._activePreviewTarget.type === 'folder_file' && window._activePreviewTarget.fileId === fileId) {
+    // إذا كانت المعاينة السريعة مفعلة:
+    // دبل كليك: إغلاق المعاينة والمستكشف وفتح الملف فوراً في شاشة العرض (وليس المحرر)
+    if (isDblClick) {
+      openExplorerItemInDisplayScreen(onOpenDoc);
+      return;
+    }
+
+    // نقرة واحدة على نفس الملف المعاين حالياً → إغلاق نافذة المعاينة السريعة (Toggle off)
+    const activePrev = window._activePreviewTarget;
+    if (activePrev && activePrev.type === previewType &&
+        (previewType === 'folder_file' ? activePrev.fileId === previewId : activePrev.id === previewId)) {
       if (typeof window.hideFilePreview === 'function') window.hideFilePreview();
       return;
     }
 
+    if (typeof window.showFilePreview === 'function') {
+      const previewPayload = {
+        type: previewType,
+        title: title,
+        content: content || '',
+        onOpen: function () {
+          onOpenDoc();
+          if (window.innerWidth <= 768 && typeof window.toggleChambersExplorer === 'function') {
+            window.toggleChambersExplorer(false);
+          }
+        }
+      };
+      if (previewType === 'folder_file') {
+        previewPayload.folderKey = opts.folderKey;
+        previewPayload.fileId = previewId;
+      } else {
+        previewPayload.id = previewId;
+      }
+      window.showFilePreview(previewPayload);
+    } else {
+      onOpenDoc();
+    }
+  }
+
+  window.handleFolderFileClick = function (folderKey, fileId, e) {
     const files = getFolderFiles(folderKey);
     const file = files.find(f => f.id === fileId);
     if (!file) return;
@@ -6482,23 +6534,16 @@ function exportDocument(format) {
     const formattedNum = file.num ? String(file.num).padStart(2, '0') : '';
     const displayTitle = formattedNum ? `${formattedNum} • ${file.title}` : file.title;
 
-    if (typeof window.showFilePreview === 'function') {
-      window.showFilePreview({
-        type: 'folder_file',
-        folderKey: folderKey,
-        fileId: fileId,
-        title: displayTitle,
-        content: file.content || '',
-        onOpen: function () {
-          window.openFolderFileDirectly(folderKey, fileId);
-          if (window.innerWidth <= 768 && typeof window.toggleChambersExplorer === 'function') {
-            window.toggleChambersExplorer(false);
-          }
-        }
-      });
-    } else {
-      window.openFolderFileDirectly(folderKey, fileId);
-    }
+    processExplorerItemClick({
+      e,
+      clickKey: 'file_' + folderKey + '_' + fileId,
+      previewType: 'folder_file',
+      folderKey,
+      previewId: fileId,
+      title: displayTitle,
+      content: file.content || '',
+      onOpenDoc: () => window.openFolderFileDirectly(folderKey, fileId)
+    });
   };
 
   // الفتح المباشر للملف (يُستدعى عند النقر على نافذة المعاينة أو عند النقر على الملف النشط)
@@ -8397,67 +8442,23 @@ function exportDocument(format) {
   };
 
   window.handleTreeItemClick = function (e, chNum) {
-    if (Date.now() - lastLongPressTriggerTime < 500) return;
-    if (e && e.target && (e.target.closest('.obsidian-item-actions') || e.target.closest('.obsidian-inline-edit-box') || e.target.closest('.tree-action-btn'))) {
-      return;
-    }
-
-    // إذا كانت ميزة المعاينة السريعة معطلة بالمفتاح:
-    // نقرة واحدة: فتح الملف في المحرر والمستكشف مفتوح كما هو
-    // نقرتان متتاليتان: إغلاق المستكشف وفتح الملف في وضع العرض (Live Preview)
-    const isQpEnabled = (typeof vienixSettings !== 'undefined' ? vienixSettings.quickPreviewEnabled : (window.vienixSettings && window.vienixSettings.quickPreviewEnabled)) !== false;
-    if (!isQpEnabled) {
-      const now = Date.now();
-      const clickKey = 'chamber_' + chNum;
-      const isDblClick = (lastExplorerFileClickKey === clickKey) && (now - lastExplorerFileClickTime < 450);
-      lastExplorerFileClickTime = now;
-      lastExplorerFileClickKey = clickKey;
-
-      window.switchChamber(chNum);
-      renderChambersExplorerTree();
-
-      if (isDblClick) {
-        lastExplorerFileClickTime = 0;
-        lastExplorerFileClickKey = null;
-        if (typeof window.toggleChambersExplorer === 'function') {
-          window.toggleChambersExplorer(false);
-        }
-        if (typeof window.setViewMode === 'function') {
-          window.setViewMode('preview');
-        }
-      }
-      return;
-    }
-
-    // إذا كانت نافذة المعاينة معروضة بالفعل لهذا الملف المحدد → إغلاقها فوراً (Toggle off)
-    if (window._activePreviewTarget && window._activePreviewTarget.type === 'chamber' && window._activePreviewTarget.id === chNum) {
-      if (typeof window.hideFilePreview === 'function') window.hideFilePreview();
-      return;
-    }
-
     const content = getChamberContent(chNum);
     const rawTitle = getChamberTitle(chNum);
     const formattedNum = String(chNum).padStart(2, '0');
     const displayTitle = `${formattedNum} • ${rawTitle}`;
 
-    if (typeof window.showFilePreview === 'function') {
-      window.showFilePreview({
-        type: 'chamber',
-        id: chNum,
-        title: displayTitle,
-        content: content,
-        onOpen: function () {
-          window.switchChamber(chNum);
-          renderChambersExplorerTree();
-          if (window.innerWidth <= 768 && typeof window.toggleChambersExplorer === 'function') {
-            window.toggleChambersExplorer(false);
-          }
-        }
-      });
-    } else {
-      window.switchChamber(chNum);
-      renderChambersExplorerTree();
-    }
+    processExplorerItemClick({
+      e,
+      clickKey: 'chamber_' + chNum,
+      previewType: 'chamber',
+      previewId: chNum,
+      title: displayTitle,
+      content: content,
+      onOpenDoc: () => {
+        window.switchChamber(chNum);
+        renderChambersExplorerTree();
+      }
+    });
   };
 
   // ==========================================
