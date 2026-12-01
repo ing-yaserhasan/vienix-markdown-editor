@@ -4,8 +4,8 @@
  * Provides offline capabilities, instant caching, and PWA support.
  */
 
-const CACHE_NAME = 'vienix-md-editor-v1.3.18';
-const RUNTIME_CACHE = 'vienix-runtime-v1.3.18';
+const CACHE_NAME = 'vienix-md-editor-v1.3.19';
+const RUNTIME_CACHE = 'vienix-runtime-v1.3.19';
 
 // Core assets required for 100% offline functionality
 const PRECACHE_ASSETS = [
@@ -15,6 +15,7 @@ const PRECACHE_ASSETS = [
   './initcontent.md',
   './app/css/style.css',
   './app/css/classic.css',
+  './app/css/vienix-audio-ai.css',
   './assets/fonts/tajawal.css',
   './assets/fonts/tajawal-400.ttf',
   './assets/fonts/tajawal-500.ttf',
@@ -23,6 +24,7 @@ const PRECACHE_ASSETS = [
   './app/js/storage-backup.js',
   './app/js/vienix-drive.js',
   './app/js/vienix-idb.js',
+  './app/js/vienix-audio-ai.js',
   './app/js/autogrow.js',
   './assets/icons/twemoji/twemoji_data.js',
   './assets/vendor/marked.min.js',
@@ -44,6 +46,7 @@ const PRECACHE_ASSETS = [
 // Domains that should always bypass cache (APIs, OAuth, AI calls)
 const BYPASS_DOMAINS = [
   'generativelanguage.googleapis.com',
+  'api.groq.com',
   'accounts.google.com',
   'www.googleapis.com',
   'content.googleapis.com'

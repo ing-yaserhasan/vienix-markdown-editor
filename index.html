@@ -33,6 +33,7 @@
   <link rel="stylesheet" href="assets/fonts/tajawal.css">
   <link rel="stylesheet" href="app/css/style.css?v=obsidian92">
   <link rel="stylesheet" href="app/css/classic.css?v=obsidian4">
+  <link rel="stylesheet" href="app/css/vienix-audio-ai.css?v=1.0">
 </head>
 
 <body>
@@ -384,6 +385,17 @@
             <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
             <circle cx="8.5" cy="8.5" r="1.5"></circle>
             <polyline points="21 15 16 10 5 21"></polyline>
+          </svg>
+        </button>
+        <!-- Quick Voice Capture & Live Dictation -->
+        <button class="tool-btn" id="btn-toolbar-voice-capture"
+          onclick="if(window.VienixAudioAI){window.VienixAudioAI.toggleQuickDock();}"
+          title="تسجيل/رفع صوتي بالذكاء الاصطناعي أو إملاء حي مجاني للمحرر">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+            stroke-linejoin="round">
+            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path>
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+            <line x1="12" y1="19" x2="12" y2="22"></line>
           </svg>
         </button>
         <!-- Horizontal Rule -->
@@ -3918,8 +3930,9 @@
             </div>
 
             <div class="settings-group">
-              <label class="settings-label">مفتاح Groq API</label>
-              <p class="settings-hint">بديل مجاني مع حدود استخدام. <a href="https://console.groq.com/keys"
+              <label class="settings-label">مفتاح Groq API <span
+                  style="font-size:11px; font-weight:normal; color:var(--text-tertiary,#94a3b8);">(لتفريغ الصوت فائق السرعة Whisper + بديل AI)</span></label>
+              <p class="settings-hint">بديل مجاني فائق السرعة لتفريغ الملفات الصوتية واللغات المختلطة. <a href="https://console.groq.com/keys"
                   target="_blank" rel="noopener">الحصول على مفتاح مجاني</a></p>
               <div class="settings-api-row">
                 <input type="password" class="settings-input" id="s-groq-key" placeholder="gsk_..."
@@ -4008,6 +4021,35 @@
                   </svg><span>اختبار</span></button>
               </div>
               <div id="ai-keys-list"></div>
+            </div>
+
+            <!-- Audio AI & Isolated Audio Vault Settings -->
+            <div class="settings-group" style="margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--border-color, #e2e8f0);">
+              <label class="settings-label">🎙️ التحليل والتفريغ الصوتي بالذكاء الاصطناعي (Audio AI)</label>
+              <p class="settings-hint">اختر المحرك الافتراضي لتحويل التسجيلات والملفات الصوتية إلى ملاحظات أو مخططات. <span style="color:var(--accent-color,#3b82f6); cursor:pointer; text-decoration:underline;" onclick="switchSettingsTab('api')">» لإضافة مفتاح Groq Whisper السريع اضغط هنا (API)</span></p>
+              <select class="settings-input" id="s-vai-engine-mode" style="cursor:pointer; margin-bottom:10px;">
+                <option value="auto">تلقائي ذكي (Groq + Gemini للملفات الكبيرة و Gemini مباشر للقصيرة)</option>
+                <option value="hybrid">هجين دائماً (تفريغ Groq Whisper + تنسيق Gemini Markdown)</option>
+                <option value="gemini">Gemini مباشر (يسمع الصوت والنبرة + Files API للملفات الكبيرة)</option>
+                <option value="groq">Groq Whisper (أسرع تفريغ مجاني مع طوابع زمنية [mm:ss])</option>
+              </select>
+
+              <div class="settings-toggle-row" style="margin-bottom:10px;">
+                <label class="settings-label" style="flex:1; margin:0; font-size:12.5px;">خيار حفظ نسخة صوتية بالخزنة المعزولة افتراضياً</label>
+                <label class="ai-toggle-switch" title="عند التفعيل يُفعّل خيار الاحتفاظ بالصوت، ومع الإيقاف يُحذف الصوت فور استخراج النص (موصى به)">
+                  <input type="checkbox" id="s-vai-retain-default">
+                  <span class="ai-toggle-slider"></span>
+                </label>
+              </div>
+              <p class="settings-hint">المسار الافتراضي يحذف ملف الصوت من الذاكرة فور استخراج النص (0 بايت). الخزنة المعزولة لا تبطئ إقلاع المحرر ولا تدخل في النسخ النصي.</p>
+
+              <div class="vai-vault-card" style="margin-top:8px;">
+                <div class="vai-vault-summary">
+                  <span id="vai-vault-summary-text">0 مقطع محفوظ (0 B)</span>
+                  <button type="button" class="vai-mini-pill-btn is-danger" id="vai-vault-clear-btn" style="display:none;">🗑️ تفريغ الخزنة</button>
+                </div>
+                <div class="vai-vault-list" id="vai-vault-list"></div>
+              </div>
             </div>
           </div>
 
@@ -4230,15 +4272,15 @@
 
       window.callGeminiAPI = function (prompt, opts) {
         opts = opts || {};
-        var keys = loadAiKeys();
+        var keys = opts.pinnedApiKey ? [opts.pinnedApiKey] : loadAiKeys();
         if (!keys.length) return Promise.reject(new Error('يرجى إضافة مفتاح Gemini API في الإعدادات أولاً'));
         var preferredModel = opts.model || loadAiModel() || DEFAULT_AI_MODEL;
         var modelsToTry = [preferredModel].concat(CANDIDATE_MODELS.filter(function (m) { return m !== preferredModel; }));
         var totalKeys = keys.length;
-        var startIdx = getAiKeyIndex() % totalKeys;
+        var startIdx = opts.pinnedApiKey ? 0 : (getAiKeyIndex() % totalKeys);
         var lastErr = null;
 
-        // بناء parts: نص فقط أو نص + صور (multimodal OCR)
+        // بناء parts: نص فقط أو نص + صور (multimodal OCR) + صوتيات (audioParts)
         var requestParts = [{ text: prompt }];
         if (opts.imageParts && opts.imageParts.length > 0) {
           opts.imageParts.forEach(function (imgPart) {
@@ -4248,6 +4290,25 @@
                 data: imgPart.base64
               }
             });
+          });
+        }
+        if (opts.audioParts && opts.audioParts.length > 0) {
+          opts.audioParts.forEach(function (audioPart) {
+            if (audioPart.fileUri) {
+              requestParts.push({
+                file_data: {
+                  mime_type: audioPart.mimeType || 'audio/mp3',
+                  file_uri: audioPart.fileUri
+                }
+              });
+            } else if (audioPart.base64) {
+              requestParts.push({
+                inline_data: {
+                  mime_type: audioPart.mimeType || 'audio/webm',
+                  data: audioPart.base64
+                }
+              });
+            }
           });
         }
 
@@ -4434,6 +4495,10 @@
           bubble.innerHTML = '<div class="ai-bubble-text">' + contentHtml + '</div>' +
             '<span class="ai-bubble-time">' + (m.time || '') + '</span>';
 
+          if (m.role === 'user' && m.audioMeta && window.VienixAudioAI && typeof window.VienixAudioAI.renderBubbleAudioAttachment === 'function') {
+            window.VienixAudioAI.renderBubbleAudioAttachment(bubble, m.audioMeta);
+          }
+
           // Insert to editor button (only for AI responses, not errors)
           if (m.role === 'model' && !m.isError) {
             var actions = document.createElement('div');
@@ -4497,6 +4562,10 @@
         if (!overlay) return;
         window._currentAiPhraseContext = null;
         window._currentAiWordContext = null;
+        if (window.VienixAudioAI) {
+          if (typeof window.VienixAudioAI.ensureAskAiModalDOM === 'function') window.VienixAudioAI.ensureAskAiModalDOM();
+          if (typeof window.VienixAudioAI.onAskAiModalContextSwitch === 'function') window.VienixAudioAI.onAskAiModalContextSwitch(true);
+        }
         var ctxPill = document.getElementById('ai-chat-word-context-pill');
         if (ctxPill) ctxPill.style.display = 'none';
         var saveBtn = document.getElementById('ai-chat-save-btn');
@@ -4521,6 +4590,9 @@
         if (!overlay) return;
         overlay.classList.remove('ai-chat-visible');
         if (_aiAbortCtrl) { _aiAbortCtrl.abort(); _aiAbortCtrl = null; }
+        if (window.VienixAudioAI && typeof window.VienixAudioAI.onAskAiModalClose === 'function') {
+          window.VienixAudioAI.onAskAiModalClose();
+        }
         setTimeout(function () {
           overlay.style.display = 'none';
           var ctxPill = document.getElementById('ai-chat-word-context-pill');
@@ -4648,6 +4720,9 @@
         } else {
           saveAiChatHistory([]);
         }
+        if (window.VienixAudioAI && typeof window.VienixAudioAI.onAskAiChatCleared === 'function') {
+          window.VienixAudioAI.onAskAiChatCleared();
+        }
         renderAiChat();
       };
 
@@ -4660,6 +4735,9 @@
         var modelSel = document.getElementById('s-ai-model');
         if (modelSel) modelSel.value = loadAiModel();
         renderAiKeysList();
+        if (window.VienixAudioAI && typeof window.VienixAudioAI.syncAudioSettingsUI === 'function') {
+          window.VienixAudioAI.syncAudioSettingsUI();
+        }
       }
 
       // Init on DOM ready
@@ -4726,6 +4804,10 @@
         if (!overlay) return;
         window._currentAiPhraseContext = null;
         window._currentAiWordContext = null;
+        if (window.VienixAudioAI) {
+          if (typeof window.VienixAudioAI.ensureAskAiModalDOM === 'function') window.VienixAudioAI.ensureAskAiModalDOM();
+          if (typeof window.VienixAudioAI.onAskAiModalContextSwitch === 'function') window.VienixAudioAI.onAskAiModalContextSwitch(false);
+        }
         var ctxPill = document.getElementById('ai-chat-word-context-pill');
         if (ctxPill) ctxPill.style.display = 'none';
         var saveBtn = document.getElementById('ai-chat-save-btn');
@@ -4798,10 +4880,41 @@
           if (inp) { inp.placeholder = '\u0627\u0643\u062a\u0628 \u0623\u064a \u0634\u064a\u0621 \u2014 Gemini \u062c\u0627\u0647\u0632 \u0644\u0644\u0645\u0633\u0627\u0639\u062f\u0629'; inp.focus(); }
         }
       };
-      // Override sendAiMessage to include file context + content manipulation
+      // Override sendAiMessage to include file context + content manipulation + Audio AI
       var _origSendAiMessage = window.sendAiMessage;
       window.sendAiMessage = function () {
         var input = document.getElementById('ai-chat-input');
+
+        if (window.VienixAudioAI && typeof window.VienixAudioAI.handleAskAiSubmit === 'function') {
+          var handledByAudio = window.VienixAudioAI.handleAskAiSubmit(input, {
+            getMessages: function () { return _aiMessages; },
+            renderChat: function () {
+              renderAiChat();
+              setTimeout(function () {
+                var bubbles2 = document.querySelectorAll('.ai-bubble-bot');
+                if (bubbles2.length) bubbles2[bubbles2.length - 1].scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }, 120);
+            },
+            setLoading: setAiLoading,
+            saveHistory: function (msgs) {
+              if (window._currentAiWordContext) {
+                var wKey = window._currentAiWordContext.word;
+                if (wKey && typeof _wordSessionChats !== 'undefined') {
+                  _wordSessionChats[wKey] = JSON.parse(JSON.stringify(msgs));
+                }
+                var sb1 = document.getElementById('ai-chat-save-btn');
+                if (sb1) sb1.classList.remove('is-saved');
+              } else if (window._currentAiPhraseContext) {
+                var sb2 = document.getElementById('ai-chat-save-btn');
+                if (sb2) sb2.classList.remove('is-saved');
+              } else {
+                saveAiChatHistory(msgs);
+              }
+            }
+          });
+          if (handledByAudio) return;
+        }
+
         var text = (input.value || '').trim();
         if (!text) return;
         input.value = '';
@@ -5033,6 +5146,10 @@
         var normPhrase = (phraseText || '').trim();
         window._currentAiPhraseContext = normPhrase;
         window._currentAiWordContext = null;
+        if (window.VienixAudioAI) {
+          if (typeof window.VienixAudioAI.ensureAskAiModalDOM === 'function') window.VienixAudioAI.ensureAskAiModalDOM();
+          if (typeof window.VienixAudioAI.onAskAiModalContextSwitch === 'function') window.VienixAudioAI.onAskAiModalContextSwitch(false);
+        }
         var ctxPill = document.getElementById('ai-chat-word-context-pill');
         if (ctxPill) ctxPill.style.display = 'none';
 
@@ -5194,6 +5311,10 @@
         window._currentAiPhraseContext = null;
         _aiFileContextAbsorbed = false;
         _aiFileContextContent = '';
+        if (window.VienixAudioAI) {
+          if (typeof window.VienixAudioAI.ensureAskAiModalDOM === 'function') window.VienixAudioAI.ensureAskAiModalDOM();
+          if (typeof window.VienixAudioAI.onAskAiModalContextSwitch === 'function') window.VienixAudioAI.onAskAiModalContextSwitch(false);
+        }
 
         var saveBtn = document.getElementById('ai-chat-save-btn');
         if (saveBtn) {
@@ -5355,6 +5476,9 @@
 
     })();
   </script>
+
+  <!-- Audio AI Studio & Isolated Audio Vault Module -->
+  <script src="app/js/vienix-audio-ai.js?v=1.0"></script>
 
   <!-- ═══════ PWA Service Worker & Install Prompt ═══════ -->
   <script>

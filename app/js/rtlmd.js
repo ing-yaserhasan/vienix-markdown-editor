@@ -2309,6 +2309,10 @@ function exportDocument(format) {
     setupArrowResizers(previewContent);
     // تفعيل أزرار وإطارات تحويل الروابط إلى مشغل فيديو / إطار عرض
     setupLinkEmbedFrames(previewContent);
+    // ترطيب علامات التسجيلات الصوتية المحفوظة اختيارياً في الخزنة المعزولة
+    if (window.VienixAudioAI && typeof window.VienixAudioAI.hydrateSavedAudioMarkers === 'function') {
+      window.VienixAudioAI.hydrateSavedAudioMarkers(previewContent);
+    }
 
     // إذا كان وضع التحرير المباشر مفعلاً، نحافظ على خصائص التحرير وحماية العناصر، وإلا نضمن وضع القراءة المحمي بالكامل
     if (typeof isWysiwygActive !== 'undefined' && isWysiwygActive) {
@@ -3357,8 +3361,8 @@ function exportDocument(format) {
 
   // تحويل فقط مخططات Mermaid الانسيابية إلى صور ثابتة عالية الدقة (High-Res PNG)
   async function convertMermaidSvgsToPngImages(container) {
-    // إزالة أزرار واجهة المستخدم (نسخ الكود والزوم وشارات الروابط) من نسخة التصدير
-    container.querySelectorAll('.diagram-zoom-controls, .code-copy-btn, .vienix-link-embed-btn, .vienix-embed-bar').forEach((btn) => btn.remove());
+    // إزالة أزرار واجهة المستخدم (نسخ الكود والزوم وشارات الروابط وأزرار الصوتيات) من نسخة التصدير
+    container.querySelectorAll('.diagram-zoom-controls, .code-copy-btn, .vienix-link-embed-btn, .vienix-embed-bar, .vai-saved-audio-actions').forEach((btn) => btn.remove());
 
     const svgs = Array.from(container.querySelectorAll('.mermaid > svg'));
     for (const svg of svgs) {
@@ -3474,6 +3478,16 @@ function exportDocument(format) {
       } else {
         wrapper.remove();
       }
+    });
+
+    // 2c. تحويل بطاقات الصوت المحفوظة بالخزنة إلى شارات نصية نظيفة عند التصدير
+    clone.querySelectorAll('.vai-saved-audio-card').forEach((card) => {
+      const titleEl = card.querySelector('.vai-saved-audio-title');
+      const label = titleEl ? titleEl.textContent.trim() : 'تسجيل صوتي مرفق';
+      const p = document.createElement('p');
+      p.style.cssText = 'margin: 10px 0; padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 8px; background: #f8fafc; font-weight: 600;';
+      p.textContent = label;
+      card.parentNode.replaceChild(p, card);
     });
 
     // 3. معالجة وتطهير حاويات الصور ومقابض التحجيم لإنتاج كود نظيف وأبعاد دقيقة
@@ -6118,6 +6132,108 @@ function exportDocument(format) {
   };
 
   // اللصق السريع المتسلسل التلقائي (Clipboard-Plus)
+  function _placeTextInNextChamberOrFile(text, modeLabel) {
+    if (!text || text.trim().length === 0) return false;
+    const isClip = modeLabel === 'clipboard';
+    const currentVal = isClassicMode ? (classicEditor?.value || editor.value) : editor.value;
+    setChamberContent(activeChamber, currentVal);
+    updateChamberMetaStats(activeChamber, currentVal);
+
+    if ((currentVal || '').trim().length === 0) {
+      setChamberContent(activeChamber, text);
+      updateChamberMetaStats(activeChamber, text);
+      if (editor) editor.value = text;
+      if (classicEditor) classicEditor.value = text;
+      if (isClassicMode) renderClassicMarkdown(); else renderMarkdown();
+      initHistoryWithContent(text);
+      updateChambersUI();
+      if (typeof renderChambersExplorerTree === 'function') {
+        renderChambersExplorerTree();
+      }
+      showToast(isClip ? `تم لصق المحتوى في الحجرة الحالية (${activeChamber}) بنجاح! 📋✨` : `تم حفظ التفريغ الصوتي في الحجرة الحالية (${activeChamber}) ✓`, 'success', 1700);
+      return true;
+    }
+
+    let targetChamber = null;
+    if (activeChamber >= 1 && activeChamber < 7) {
+      for (let ch = activeChamber + 1; ch <= 7; ch++) {
+        const content = getChamberContent(ch);
+        if (!content || content.trim().length === 0) {
+          targetChamber = ch;
+          break;
+        }
+      }
+    }
+    if (!targetChamber) {
+      for (let ch = 1; ch <= 7; ch++) {
+        const content = getChamberContent(ch);
+        if (!content || content.trim().length === 0) {
+          targetChamber = ch;
+          break;
+        }
+      }
+    }
+
+    if (targetChamber !== null) {
+      setChamberContent(targetChamber, text);
+      updateChamberMetaStats(targetChamber, text);
+      window.switchChamber(targetChamber);
+      if (typeof renderChambersExplorerTree === 'function') {
+        renderChambersExplorerTree();
+      }
+      showToast(isClip ? `تم لصق المحتوى في الحجرة #${targetChamber} بنجاح! 📋✨` : `تم حفظ التفريغ الصوتي في الحجرة #${targetChamber} ✓`, 'success', 1700);
+      return true;
+    }
+
+    const targetFolderKey = (activeExplorerFile && activeExplorerFile.folderKey) ? activeExplorerFile.folderKey : 'book';
+    const files = getFolderFiles(targetFolderKey);
+    const nextNum = getNextFolderFileNum(targetFolderKey);
+
+    let fileTitle = `ملف ${nextNum}`;
+    const titleLines = text.trim().split('\n');
+    for (let tl of titleLines) {
+      tl = tl.trim();
+      if (!tl) continue;
+      const cleanTitle = tl.replace(/^[#\-*>]+\s*/, '').replace(/[*_~`]/g, '').trim();
+      if (cleanTitle) {
+        fileTitle = cleanTitle.length > 25 ? cleanTitle.substring(0, 25) + '...' : cleanTitle;
+        break;
+      }
+    }
+
+    const textWithoutDataUrls = text.replace(/data:image\/[^"')\s]+/g, '[صورة]');
+    const trimmed = textWithoutDataUrls.trim();
+    const wordsCount = trimmed ? (trimmed.match(/[\w\u0600-\u06FF]+/g) || []).length : 0;
+
+    const fileRecord = {
+      id: 'file_' + targetFolderKey + '_' + Date.now().toString(36) + '_' + Math.random().toString(36).substr(2, 5),
+      num: nextNum,
+      title: fileTitle,
+      content: text,
+      words: wordsCount,
+      chars: trimmed.length,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      linkedChamber: null
+    };
+
+    files.push(fileRecord);
+    saveFolderFiles(targetFolderKey, files);
+    collapsedFolders[targetFolderKey] = false;
+    window.openFolderFileDirectly(targetFolderKey, fileRecord.id);
+
+    if (typeof renderChambersExplorerTree === 'function') {
+      renderChambersExplorerTree();
+    }
+
+    showToast(`تم إنشاء "${fileTitle}" بنجاح وعرضه في الحجرة 8! 📄✨`, 'success', 1800);
+    return true;
+  }
+
+  window.insertContentInNewChamberOrFile = function (text) {
+    return _placeTextInNextChamberOrFile(text, 'audio');
+  };
+
   window.handleDockClipboardPlus = async function () {
     try {
       if (!navigator.clipboard || !navigator.clipboard.readText) {
@@ -6131,117 +6247,7 @@ function exportDocument(format) {
         return;
       }
 
-      // 1. حفظ المحتوى الحالي في الحجرة النشطة قبل الانتقال
-      const currentVal = isClassicMode ? (classicEditor?.value || editor.value) : editor.value;
-      setChamberContent(activeChamber, currentVal);
-      updateChamberMetaStats(activeChamber, currentVal);
-
-      // إذا كانت الحجرة النشطة الحالية فارغة تماماً، نلصق المحتوى فيها مباشرة دون الحاجة للقفز
-      if ((currentVal || '').trim().length === 0) {
-        setChamberContent(activeChamber, text);
-        updateChamberMetaStats(activeChamber, text);
-        if (editor) editor.value = text;
-        if (classicEditor) classicEditor.value = text;
-        if (isClassicMode) renderClassicMarkdown(); else renderMarkdown();
-        initHistoryWithContent(text);
-        updateChambersUI();
-        if (typeof renderChambersExplorerTree === 'function') {
-          renderChambersExplorerTree();
-        }
-        showToast(`تم لصق المحتوى في الحجرة الحالية (${activeChamber}) بنجاح! 📋✨`, 'success', 1600);
-        return;
-      }
-
-      // 2. البحث عن أول حجرة فارغة من الحجرات 1 إلى 7
-      let targetChamber = null;
-
-      // أ) البحث بدءاً من الحجرة التي تلي الحالية (إذا كانت الحالية < 7)
-      if (activeChamber >= 1 && activeChamber < 7) {
-        for (let ch = activeChamber + 1; ch <= 7; ch++) {
-          const content = getChamberContent(ch);
-          if (!content || content.trim().length === 0) {
-            targetChamber = ch;
-            break;
-          }
-        }
-      }
-
-      // ب) إذا لم نجد، نبحث من الحجرة 1 فصاعداً حتى 7
-      if (!targetChamber) {
-        for (let ch = 1; ch <= 7; ch++) {
-          const content = getChamberContent(ch);
-          if (!content || content.trim().length === 0) {
-            targetChamber = ch;
-            break;
-          }
-        }
-      }
-
-      // 3. الحالة الأولى: توجد حجرة فارغة بين 1 و 7
-      if (targetChamber !== null) {
-        setChamberContent(targetChamber, text);
-        updateChamberMetaStats(targetChamber, text);
-
-        window.switchChamber(targetChamber);
-        if (typeof renderChambersExplorerTree === 'function') {
-          renderChambersExplorerTree();
-        }
-
-        showToast(`تم لصق المحتوى في الحجرة #${targetChamber} بنجاح! 📋✨`, 'success', 1600);
-        return;
-      }
-
-      // 4. الحالة الثانية: الحجرات من 1 إلى 7 كلها ممتلئة
-      // إنشاء ملف جديد حقيقي برقم تسلسلي تصاعدي بعد كل الملفات والحجرات الحالية
-      // مع الحفاظ الكامل على الملف رقم 8 وكافة الملفات والحجرات الأخرى دون أي مساس بها
-      const targetFolderKey = (activeExplorerFile && activeExplorerFile.folderKey) ? activeExplorerFile.folderKey : 'book';
-      const files = getFolderFiles(targetFolderKey);
-      const nextNum = getNextFolderFileNum(targetFolderKey);
-
-      // استخراج العنوان الذكي من أول سطر في المحتوى (مثل سلوك الملفات 1 إلى 7)
-      let fileTitle = `ملف ${nextNum}`;
-      const titleLines = text.trim().split('\n');
-      for (let tl of titleLines) {
-        tl = tl.trim();
-        if (!tl) continue;
-        const cleanTitle = tl.replace(/^[#\-*>]+\s*/, '').replace(/[*_~`]/g, '').trim();
-        if (cleanTitle) {
-          fileTitle = cleanTitle.length > 25 ? cleanTitle.substring(0, 25) + '...' : cleanTitle;
-          break;
-        }
-      }
-
-      const textWithoutDataUrls = text.replace(/data:image\/[^"')\s]+/g, '[صورة]');
-      const trimmed = textWithoutDataUrls.trim();
-      const wordsCount = trimmed ? (trimmed.match(/[\w\u0600-\u06FF]+/g) || []).length : 0;
-
-      const fileRecord = {
-        id: 'file_' + targetFolderKey + '_' + Date.now().toString(36) + '_' + Math.random().toString(36).substr(2, 5),
-        num: nextNum,
-        title: fileTitle,
-        content: text,
-        words: wordsCount,
-        chars: trimmed.length,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-        linkedChamber: null
-      };
-
-      files.push(fileRecord);
-      saveFolderFiles(targetFolderKey, files);
-
-      // نضمن فتح المجلد ليظهر الملف الجديد في الشجرة فوراً
-      collapsedFolders[targetFolderKey] = false;
-
-      // فتح وعرض الملف الجديد عبر openFolderFileDirectly الموحدة برقم حجرته الحقيقي (nextNum)
-      window.openFolderFileDirectly(targetFolderKey, fileRecord.id);
-
-      if (typeof renderChambersExplorerTree === 'function') {
-        renderChambersExplorerTree();
-      }
-
-      showToast(`تم إنشاء "${fileTitle}" بنجاح وعرضه في الحجرة 8! 📄✨`, 'success', 1800);
-
+      _placeTextInNextChamberOrFile(text, 'clipboard');
     } catch (err) {
       showToast('تعذر الوصول إلى الحافظة، يرجى السماح بصلاحيات المتصفح', 'error', 2000);
     }
@@ -9867,6 +9873,9 @@ function exportDocument(format) {
     setupImageResizers(classicOutput);
     setupArrowResizers(classicOutput);
     setupLinkEmbedFrames(classicOutput);
+    if (window.VienixAudioAI && typeof window.VienixAudioAI.hydrateSavedAudioMarkers === 'function') {
+      window.VienixAudioAI.hydrateSavedAudioMarkers(classicOutput);
+    }
     setChamberContent(activeChamber, rawText);
     updateActiveChamberDotState();
   }
@@ -12414,6 +12423,17 @@ function exportDocument(format) {
       }
     });
 
+    // قاعدة الحفاظ على علامات الصوتيات المحفوظة بالخزنة المعزولة عند التحرير المباشر
+    turndownService.addRule('preserveVienixAudioCards', {
+      filter: function (node) {
+        return node.classList && node.classList.contains('vai-saved-audio-card');
+      },
+      replacement: function (content, node) {
+        const marker = node.getAttribute('data-vienix-audio-marker') || '';
+        return marker ? `\n\n<!-- vienix-audio:${marker} -->\n\n` : '';
+      }
+    });
+
     // قاعدة تفكيك حاويات الصورimage-resizer-wrapper لمنع تسرب أي نصوص من شريط الأدوات إلى الماركداون
     turndownService.addRule('unwrapImageResizerWrapper', {
       filter: function (node) {
@@ -12759,7 +12779,7 @@ function exportDocument(format) {
   function protectNonEditableElements() {
     if (!previewContent) return;
     const nonEditables = previewContent.querySelectorAll(
-      '.mermaid-wrapper, .mermaid, .diagram-zoom-controls, .code-copy-btn, .img-resize-handle, .image-action-overlay, .vienix-embed-wrapper, .vienix-link-embed-btn'
+      '.mermaid-wrapper, .mermaid, .diagram-zoom-controls, .code-copy-btn, .img-resize-handle, .image-action-overlay, .vienix-embed-wrapper, .vienix-link-embed-btn, .vai-saved-audio-card'
     );
     nonEditables.forEach(el => {
       el.setAttribute('contenteditable', 'false');
@@ -14434,7 +14454,7 @@ function exportDocument(format) {
           '.image-resizer-toolbar, .arrow-resizer-toolbar, .table-resizer-toolbar, [data-vienix-table-toolbar], ' +
           '.resizer-handle, .resizer-corner-rotate-handle, .resizer-size-badge, .resizer-btn, .resizer-divider, ' +
           '.diagram-zoom-controls, .code-copy-btn, .img-resize-handle, .image-action-overlay, .vienix-link-embed-btn, .vienix-embed-wrapper, ' +
-          '.word-trans-bubble, .pronunciation-floating-pill, .inline-translation-box'
+          '.word-trans-bubble, .pronunciation-floating-pill, .inline-translation-box, .vai-saved-audio-card'
         );
       };
 
@@ -17540,6 +17560,15 @@ function exportDocument(format) {
     const flag = langFlagMap[prefix] || '🌐';
 
     const isAiActive = (typeof window.isAiEnabled === 'function') && window.isAiEnabled();
+    const coachBtnHtml = (typeof window.VienixAudioAI !== 'undefined')
+      ? `<button type="button" class="wtb-coach-btn" id="wtb-btn-coach" title="🎙️ اختبر وتدرّب على نطقك بالذكاء الاصطناعي" aria-label="اختبار النطق">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path>
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+            <line x1="12" y1="19" x2="12" y2="22"></line>
+          </svg>
+        </button>`
+      : '';
     const aiBtnHtml = isAiActive
       ? `<button type="button" class="wtb-ai-btn" id="wtb-btn-ai" title="دردشة الذكاء الاصطناعي مع سياق هذه الكلمة" aria-label="ذكاء اصطناعي">
           <svg viewBox="0 0 24 24" width="13" height="13" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -17562,6 +17591,7 @@ function exportDocument(format) {
             <span>بطيء</span>
           </button>
           <button type="button" class="wtb-close-btn" id="wtb-btn-close" aria-label="إغلاق"><svg class="ui-icon" style="margin:0;" viewBox="0 0 24 24" width="12" height="12"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
+          ${coachBtnHtml}
           ${aiBtnHtml}
           <button type="button" class="wtb-speak-btn" id="wtb-btn-speak" title="نطق طبيعي (1.0×)" aria-label="نطق طبيعي">
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>
@@ -17632,6 +17662,19 @@ function exportDocument(format) {
       closeBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         closeWordTranslationBubble();
+      });
+    }
+
+    // Pronunciation Coach button (تقييم نطقك بالذكاء الاصطناعي)
+    const coachBtn = bubble.querySelector('#wtb-btn-coach');
+    if (coachBtn) {
+      coachBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        closeWordTranslationBubble();
+        if (window.VienixAudioAI && typeof window.VienixAudioAI.openPronunciationCoach === 'function') {
+          window.VienixAudioAI.openPronunciationCoach(word, langCode);
+        }
       });
     }
 
@@ -18017,6 +18060,11 @@ function exportDocument(format) {
         <span>تشغيل / إعادة نطق</span>
       </button>
 
+      <button type="button" class="pcm-item" id="pcm-pron-coach">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" y1="19" x2="12" y2="22"></line></svg>
+        <span>🎙️ اختبر وتدرّب على نطقك (AI)</span>
+      </button>
+
       <button type="button" class="pcm-item" id="pcm-pause-resume">
         ${isPaused
           ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg><span>استئناف النطق (Resume)</span>'
@@ -18125,6 +18173,17 @@ function exportDocument(format) {
       closePronunciationContextMenu();
       speakPronunciation(text, triggerElement, activeLang);
     });
+
+    const coachMenuBtn = menu.querySelector('#pcm-pron-coach');
+    if (coachMenuBtn) {
+      coachMenuBtn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        closePronunciationContextMenu();
+        if (window.VienixAudioAI && typeof window.VienixAudioAI.openPronunciationCoach === 'function') {
+          window.VienixAudioAI.openPronunciationCoach(text, activeLang);
+        }
+      });
+    }
 
     // 2. Pause / Resume
     menu.querySelector('#pcm-pause-resume').addEventListener('click', (ev) => {
@@ -18357,7 +18416,7 @@ function exportDocument(format) {
         // تجاهل الروابط <a> بالكامل — لا نطق إطلاقاً على أي رابط
         if (tag === 'A' || parent.closest('a')) return NodeFilter.FILTER_REJECT;
         // تجاهل أي نص يقع داخل كتل الأكواد المتعددة <pre> أو المخططات أو عناصر النطق الموجودة مسبقاً
-        if (parent.closest('pre, a, .mermaid, .mermaid-wrapper, script, style, .diagram-zoom-controls, .preview-tools, .image-resizer-wrapper, .vienix-link-embed-btn, .vienix-embed-wrapper, .pronunciation-phrase, .pronunciation-word, .pronunciation-speaker-btn, .inline-translation-box')) {
+        if (parent.closest('pre, a, .mermaid, .mermaid-wrapper, script, style, .diagram-zoom-controls, .preview-tools, .image-resizer-wrapper, .vienix-link-embed-btn, .vienix-embed-wrapper, .pronunciation-phrase, .pronunciation-word, .pronunciation-speaker-btn, .inline-translation-box, .vai-saved-audio-card')) {
           return NodeFilter.FILTER_REJECT;
         }
         return NodeFilter.FILTER_ACCEPT;
@@ -19076,6 +19135,9 @@ function exportDocument(format) {
       <button type="button" class="pfp-btn pfp-slow" id="pfp-btn-slow" title="🐢 نطق بطيء (0.6×)">
         <span>0.6×</span>
       </button>
+      <button type="button" class="pfp-btn pfp-coach" id="pfp-btn-coach" title="🎙️ اختبر نطقك لهذه العبارة بالذكاء الاصطناعي">
+        <span>🎙️ اختبر</span>
+      </button>
       <button type="button" class="pfp-btn pfp-more" id="pfp-btn-more" title="⚙️ خيارات ولهجات">
         <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="1.5"></circle><circle cx="19" cy="12" r="1.5"></circle><circle cx="5" cy="12" r="1.5"></circle></svg>
       </button>
@@ -19127,6 +19189,20 @@ function exportDocument(format) {
         speakText(phrase, lang, { rateOverride: 0.6 });
         slowBtn.classList.add('playing');
         setTimeout(() => slowBtn.classList.remove('playing'), 1200);
+      });
+    }
+
+    // Reverse Pronunciation Coach button
+    const coachPillBtn = floatingPillEl.querySelector('#pfp-btn-coach');
+    if (coachPillBtn) {
+      coachPillBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (!activePillPhraseEl) return;
+        const phrase = activePillPhraseEl.getAttribute('data-phrase');
+        const lang = activePillPhraseEl.getAttribute('data-override-lang') || activePillPhraseEl.getAttribute('data-lang');
+        if (window.VienixAudioAI && typeof window.VienixAudioAI.openPronunciationCoach === 'function') {
+          window.VienixAudioAI.openPronunciationCoach(phrase, lang);
+        }
       });
     }
 
@@ -19201,7 +19277,7 @@ function exportDocument(format) {
       if (vienixSettings.keepSpeakingOnClick) return;
 
       // Ignore clicks on context menu, resize handles, or preview tools
-      if (e.target.closest('.pronunciation-context-menu, .diagram-zoom-controls, .preview-tools, .image-resizer-wrapper, .vienix-link-embed-btn, .vienix-embed-wrapper')) {
+      if (e.target.closest('.pronunciation-context-menu, .diagram-zoom-controls, .preview-tools, .image-resizer-wrapper, .vienix-link-embed-btn, .vienix-embed-wrapper, .vai-saved-audio-card')) {
         return;
       }
 

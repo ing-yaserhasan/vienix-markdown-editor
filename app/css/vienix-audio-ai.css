@@ -1,0 +1,894 @@
+/* ============================================================================
+   Vienix Audio AI Suite - Isolated Stylesheet
+   Zero collision prefix: .vai-*
+   Supports Light/Dark Theme, RTL/LTR, Desktop & Mobile PWA
+   ============================================================================ */
+
+/* ── AI Chat Audio Action Buttons inside .ai-chat-input-bar ── */
+.vai-chat-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.vai-icon-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  border: 1.5px solid var(--border-color, #e2e8f0);
+  background: var(--bg-surface, #ffffff);
+  color: var(--text-secondary, #475569);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.18s ease;
+  position: relative;
+  flex-shrink: 0;
+  padding: 0;
+}
+
+.vai-icon-btn:hover:not(:disabled) {
+  border-color: var(--accent-color, #3b82f6);
+  color: var(--accent-color, #3b82f6);
+  background: var(--accent-light, rgba(59, 130, 246, 0.08));
+  transform: translateY(-1px);
+}
+
+.vai-icon-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.vai-icon-btn.is-recording {
+  border-color: #ef4444;
+  background: rgba(239, 68, 68, 0.12);
+  color: #ef4444;
+  animation: vaiPulseRing 1.4s ease-in-out infinite;
+}
+
+.vai-icon-btn.has-audio {
+  border-color: #8b5cf6;
+  background: rgba(139, 92, 246, 0.1);
+  color: #7c3aed;
+}
+
+@keyframes vaiPulseRing {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.38); }
+  50% { box-shadow: 0 0 0 6px rgba(239, 68, 68, 0); }
+}
+
+/* ── Staging & Live Recording Tray inside AI Chat Modal ── */
+.vai-chat-staging {
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--border-color, #e2e8f0);
+  background: linear-gradient(135deg, rgba(99, 102, 241, 0.04) 0%, rgba(56, 189, 248, 0.05) 100%);
+  direction: rtl;
+}
+
+.vai-chat-staging.is-visible {
+  display: flex;
+}
+
+.vai-record-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: rgba(239, 68, 68, 0.08);
+  border: 1px solid rgba(239, 68, 68, 0.25);
+}
+
+.vai-rec-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #ef4444;
+  flex-shrink: 0;
+  animation: vaiBlink 1s infinite;
+}
+
+.vai-rec-dot.is-paused {
+  background: #f59e0b;
+  animation: none;
+}
+
+@keyframes vaiBlink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.25; }
+}
+
+.vai-rec-timer {
+  font-family: var(--font-mono, monospace);
+  font-size: 13px;
+  font-weight: 700;
+  color: #dc2626;
+  min-width: 46px;
+  direction: ltr;
+  text-align: center;
+}
+
+.vai-waveform {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 26px;
+  overflow: hidden;
+}
+
+.vai-wave-bar {
+  width: 3px;
+  height: 6px;
+  border-radius: 99px;
+  background: linear-gradient(180deg, #6366f1, #ec4899);
+  transition: height 0.08s ease;
+}
+
+.vai-rec-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.vai-mini-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--border-color, #e2e8f0);
+  background: var(--bg-surface, #ffffff);
+  color: var(--text-primary, #1e293b);
+  font-size: 12px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.vai-mini-pill-btn:hover {
+  border-color: var(--accent-color, #3b82f6);
+  color: var(--accent-color, #3b82f6);
+}
+
+.vai-mini-pill-btn.is-danger {
+  border-color: rgba(239, 68, 68, 0.35);
+  background: #ef4444;
+  color: #ffffff;
+}
+
+.vai-mini-pill-btn.is-danger:hover {
+  background: #dc2626;
+  color: #ffffff;
+}
+
+/* ── Staged Audio Preview Card ── */
+.vai-staged-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--bg-surface, #ffffff);
+  border: 1px solid rgba(99, 102, 241, 0.25);
+  box-shadow: var(--shadow-sm);
+}
+
+.vai-staged-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.vai-staged-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.vai-staged-badge {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: linear-gradient(135deg, #6366f1, #06b6d4);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.vai-staged-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.vai-staged-name {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-primary, #1e293b);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 240px;
+}
+
+.vai-staged-sub {
+  font-size: 11px;
+  color: var(--text-muted, #64748b);
+  direction: ltr;
+  text-align: right;
+}
+
+.vai-staged-actions-top {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.vai-engine-select {
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border-color, #e2e8f0);
+  background: var(--bg-toolbar, #f8fafc);
+  color: var(--text-secondary, #334155);
+  font-size: 11.5px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.vai-remove-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  border: none;
+  background: rgba(239, 68, 68, 0.08);
+  color: #ef4444;
+  cursor: pointer;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.15s;
+}
+
+.vai-remove-btn:hover {
+  background: rgba(239, 68, 68, 0.18);
+}
+
+.vai-audio-player {
+  width: 100%;
+  height: 34px;
+  border-radius: 8px;
+  outline: none;
+}
+
+/* ── Preset Chips Row ── */
+.vai-preset-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.vai-preset-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-color, #e2e8f0);
+  background: var(--bg-toolbar, #f8fafc);
+  color: var(--text-secondary, #475569);
+  font-size: 11.5px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.vai-preset-chip:hover {
+  border-color: #8b5cf6;
+  color: #7c3aed;
+  background: rgba(139, 92, 246, 0.07);
+}
+
+.vai-preset-chip.is-active {
+  border-color: #6366f1;
+  background: linear-gradient(135deg, #6366f1, #8b5cf6);
+  color: #ffffff;
+}
+
+.vai-vault-opt-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-top: 4px;
+  border-top: 1px dashed var(--border-color, #e2e8f0);
+  font-size: 11.5px;
+  color: var(--text-muted, #64748b);
+}
+
+.vai-checkbox-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.vai-checkbox-label input {
+  accent-color: #6366f1;
+  cursor: pointer;
+}
+
+.vai-quick-go-btn {
+  padding: 5px 12px;
+  border-radius: 9px;
+  border: none;
+  background: linear-gradient(135deg, #10b981, #059669);
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: transform 0.15s, box-shadow 0.15s;
+}
+
+.vai-quick-go-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 3px 10px rgba(16, 185, 129, 0.3);
+}
+
+/* ── Audio Metadata Card inside Chat User Bubble ── */
+.vai-bubble-audio-pill {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.vai-bubble-audio-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.vai-bubble-audio-pill audio {
+  width: 100%;
+  height: 30px;
+}
+
+/* ── Active Session Context Indicator in Chat ── */
+.vai-session-ctx-bar {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 14px;
+  font-size: 11.5px;
+  background: rgba(16, 185, 129, 0.09);
+  color: #047857;
+  border-top: 1px solid rgba(16, 185, 129, 0.2);
+}
+
+.vai-session-ctx-bar.is-visible {
+  display: flex;
+}
+
+/* ── Quick Voice Capture & Live Dictation Floating Dock ── */
+.vai-quick-dock {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%) translateY(18px);
+  width: min(560px, calc(100vw - 24px));
+  background: var(--bg-surface-elevated, #ffffff);
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-radius: 18px;
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.22);
+  z-index: 99980;
+  display: none;
+  flex-direction: column;
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity 0.22s ease, transform 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+  direction: rtl;
+}
+
+.vai-quick-dock.is-open {
+  display: flex;
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+.vai-qd-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border-color, #e2e8f0);
+  background: linear-gradient(135deg, rgba(99, 102, 241, 0.08), rgba(6, 182, 212, 0.06));
+}
+
+.vai-qd-tabs {
+  display: inline-flex;
+  gap: 4px;
+  background: var(--bg-toolbar, #f1f5f9);
+  padding: 3px;
+  border-radius: 10px;
+}
+
+.vai-qd-tab {
+  border: none;
+  background: transparent;
+  color: var(--text-muted, #64748b);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 5px 11px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.vai-qd-tab.is-active {
+  background: var(--bg-surface, #ffffff);
+  color: #4f46e5;
+  box-shadow: var(--shadow-sm);
+}
+
+.vai-qd-body {
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.vai-qd-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.vai-qd-primary-btn {
+  flex: 1;
+  min-width: 140px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: none;
+  background: linear-gradient(135deg, #6366f1, #8b5cf6);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  transition: all 0.18s ease;
+}
+
+.vai-qd-primary-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(99, 102, 241, 0.3);
+}
+
+.vai-qd-primary-btn.is-live {
+  background: linear-gradient(135deg, #ef4444, #dc2626);
+}
+
+.vai-qd-primary-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.vai-qd-secondary-btn {
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border-color, #e2e8f0);
+  background: var(--bg-toolbar, #f8fafc);
+  color: var(--text-primary, #1e293b);
+  font-size: 12.5px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.vai-qd-secondary-btn:hover {
+  border-color: var(--accent-color, #3b82f6);
+  color: var(--accent-color, #3b82f6);
+}
+
+.vai-qd-status {
+  font-size: 12px;
+  color: var(--text-secondary, #475569);
+  padding: 6px 10px;
+  border-radius: 9px;
+  background: var(--bg-toolbar, #f8fafc);
+  border: 1px solid var(--border-color, #e2e8f0);
+  display: none;
+}
+
+.vai-qd-status.is-visible {
+  display: block;
+}
+
+.vai-dict-interim {
+  font-size: 12.5px;
+  min-height: 36px;
+  max-height: 90px;
+  overflow-y: auto;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--bg-toolbar, #f8fafc);
+  border: 1px dashed var(--border-color, #cbd5e1);
+  color: var(--text-secondary, #334155);
+  line-height: 1.6;
+}
+
+/* ── Reverse Pronunciation Coach Modal ── */
+.vai-coach-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.6);
+  backdrop-filter: blur(5px);
+  z-index: 99992;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  direction: rtl;
+}
+
+.vai-coach-overlay.is-open {
+  display: flex;
+}
+
+.vai-coach-modal {
+  width: min(560px, 100%);
+  max-height: 88vh;
+  background: var(--bg-surface, #ffffff);
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-radius: 18px;
+  box-shadow: 0 24px 64px rgba(15, 23, 42, 0.35);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.vai-coach-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border-color, #e2e8f0);
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.09), rgba(99, 102, 241, 0.08));
+}
+
+.vai-coach-header h3 {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 800;
+  color: var(--text-primary, #0f172a);
+}
+
+.vai-coach-body {
+  padding: 16px 18px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.vai-coach-target-card {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--bg-toolbar, #f8fafc);
+  border: 1px solid var(--border-color, #e2e8f0);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.vai-coach-target-text {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-primary, #0f172a);
+  direction: ltr;
+  text-align: left;
+  line-height: 1.5;
+}
+
+.vai-coach-target-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.vai-coach-mic-zone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 14px;
+  border: 1px dashed rgba(99, 102, 241, 0.35);
+  background: rgba(99, 102, 241, 0.03);
+}
+
+.vai-coach-mic-btn {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  border: none;
+  background: linear-gradient(135deg, #6366f1, #8b5cf6);
+  color: #ffffff;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 8px 24px rgba(99, 102, 241, 0.32);
+  transition: all 0.2s ease;
+}
+
+.vai-coach-mic-btn:hover {
+  transform: scale(1.06);
+}
+
+.vai-coach-mic-btn.is-recording {
+  background: linear-gradient(135deg, #ef4444, #dc2626);
+  animation: vaiPulseRing 1.2s infinite;
+}
+
+.vai-coach-result {
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--bg-toolbar, #f8fafc);
+  border: 1px solid var(--border-color, #e2e8f0);
+  font-size: 13.5px;
+  line-height: 1.75;
+  color: var(--text-primary, #1e293b);
+  display: none;
+}
+
+.vai-coach-result.is-visible {
+  display: block;
+}
+
+.vai-coach-result pre {
+  background: #1e293b;
+  color: #f8fafc;
+  padding: 10px;
+  border-radius: 8px;
+  overflow-x: auto;
+  direction: ltr;
+}
+
+/* ── Saved Audio Card in Live Preview (Optional Vault Feature) ── */
+.vai-saved-audio-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 0;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(99, 102, 241, 0.28);
+  background: linear-gradient(135deg, rgba(99, 102, 241, 0.05), rgba(6, 182, 212, 0.04));
+  direction: rtl;
+  user-select: none;
+}
+
+.vai-saved-audio-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.vai-saved-audio-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary, #1e293b);
+}
+
+.vai-saved-audio-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ── Settings Audio Vault List ── */
+.vai-vault-card {
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border-color, #e2e8f0);
+  background: var(--bg-toolbar, #f8fafc);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.vai-vault-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-secondary, #334155);
+}
+
+.vai-vault-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 190px;
+  overflow-y: auto;
+}
+
+.vai-vault-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: var(--bg-surface, #ffffff);
+  border: 1px solid var(--border-color, #e2e8f0);
+  font-size: 12px;
+}
+
+.vai-vault-item-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.vai-vault-item-title {
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-primary, #0f172a);
+}
+
+.vai-vault-item-sub {
+  font-size: 11px;
+  color: var(--text-muted, #64748b);
+  direction: ltr;
+  text-align: right;
+}
+
+/* ── Toolbar Voice Capture Button Accent ── */
+#btn-toolbar-voice-capture.is-recording {
+  color: #ef4444;
+  background: rgba(239, 68, 68, 0.12);
+  animation: vaiPulseRing 1.4s infinite;
+}
+
+/* ── Pronunciation Floating Pill & Word Bubble Coach Button ── */
+.pfp-btn.pfp-coach {
+  color: #7c3aed;
+}
+
+.wtb-coach-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: 1px solid rgba(16, 185, 129, 0.25);
+  background: rgba(16, 185, 129, 0.09);
+  color: #059669;
+  cursor: pointer;
+  padding: 0;
+  transition: all 0.15s ease;
+}
+
+.wtb-coach-btn:hover {
+  background: rgba(16, 185, 129, 0.18);
+  transform: scale(1.06);
+}
+
+/* ── Dark Mode Adjustments ── */
+[data-theme="dark"] .vai-staged-card,
+[data-theme="dark"] .vai-mini-pill-btn,
+[data-theme="dark"] .vai-icon-btn,
+[data-theme="dark"] .vai-vault-item,
+[data-theme="dark"] .vai-coach-modal,
+[data-theme="dark"] .vai-quick-dock {
+  background: var(--bg-surface, #131b26);
+  border-color: var(--border-color, #1e293b);
+  color: var(--text-primary, #f8fafc);
+}
+
+[data-theme="dark"] .vai-engine-select,
+[data-theme="dark"] .vai-preset-chip,
+[data-theme="dark"] .vai-qd-status,
+[data-theme="dark"] .vai-dict-interim,
+[data-theme="dark"] .vai-coach-target-card,
+[data-theme="dark"] .vai-coach-result,
+[data-theme="dark"] .vai-vault-card,
+[data-theme="dark"] .vai-qd-tabs,
+[data-theme="dark"] .vai-qd-secondary-btn {
+  background: var(--bg-surface-elevated, #1a2434);
+  border-color: #283548;
+  color: var(--text-secondary, #cbd5e1);
+}
+
+[data-theme="dark"] .vai-qd-tab.is-active {
+  background: #0f172a;
+  color: #a5b4fc;
+}
+
+[data-theme="dark"] .vai-session-ctx-bar {
+  background: rgba(16, 185, 129, 0.14);
+  color: #6ee7b7;
+}
+
+[data-theme="dark"] .vai-saved-audio-card {
+  background: linear-gradient(135deg, rgba(99, 102, 241, 0.12), rgba(6, 182, 212, 0.08));
+  border-color: rgba(129, 140, 248, 0.3);
+}
+
+/* ── Mobile Responsive Polishing ── */
+@media (max-width: 640px) {
+  .vai-icon-btn {
+    width: 34px;
+    height: 34px;
+  }
+
+  .vai-staged-name {
+    max-width: 150px;
+  }
+
+  .vai-quick-dock {
+    bottom: 10px;
+    width: calc(100vw - 16px);
+  }
+
+  .vai-preset-chip {
+    font-size: 11px;
+    padding: 4px 8px;
+  }
+}
