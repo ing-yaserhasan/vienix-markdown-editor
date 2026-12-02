@@ -4503,6 +4503,16 @@ body.wysiwyg-active .image-resizer-wrapper.active .resizer-handle {
   gap: 6px;
 }
 
+/* أزرار تجميع الكتاب ومطابقة الفصول تظهر في الوضع التقليدي فقط دون أوضاع البطاقات والشكل بلا حدود */
+.explorer-drawer.is-card-view .explorer-footer-actions {
+  display: none !important;
+}
+
+.explorer-drawer.is-card-view .obsidian-footer {
+  padding: 7px 12px;
+  gap: 0;
+}
+
 .obsidian-action-btn-main,
 .obsidian-action-btn-sub {
   flex: 1;
@@ -13341,6 +13351,17 @@ body:not(.wysiwyg-active) .image-resizer-wrapper.is-emoji-wrapper img,
   color: #047857 !important;
 }
 
+.explorer-view-mode-btn.is-borderless {
+  background: rgba(124, 58, 237, 0.14) !important;
+  color: #7c3aed !important;
+  box-shadow: 0 0 0 1.5px rgba(124, 58, 237, 0.42);
+}
+
+.explorer-view-mode-btn.is-borderless:hover {
+  background: rgba(124, 58, 237, 0.22) !important;
+  color: #6d28d9 !important;
+}
+
 [data-theme="dark"] .explorer-view-mode-btn {
   color: #94a3b8;
   background: transparent;
@@ -13367,6 +13388,12 @@ body:not(.wysiwyg-active) .image-resizer-wrapper.is-emoji-wrapper img,
   background: rgba(52, 211, 153, 0.22) !important;
   color: #34d399 !important;
   box-shadow: 0 0 0 1.5px rgba(52, 211, 153, 0.52);
+}
+
+[data-theme="dark"] .explorer-view-mode-btn.is-borderless {
+  background: rgba(167, 139, 250, 0.22) !important;
+  color: #c4b5fd !important;
+  box-shadow: 0 0 0 1.5px rgba(167, 139, 250, 0.5);
 }
 
 .explorer-drawer.is-card-view {
@@ -13688,6 +13715,98 @@ body:not(.wysiwyg-active) .image-resizer-wrapper.is-emoji-wrapper img,
   display: none;
 }
 
+:root:not([data-theme="dark"]).has-explorer-drawer-bg .explorer-drawer,
+:root:not([data-theme="dark"]).has-explorer-drawer-bg .explorer-drawer.is-card-view {
+  background: var(--explorer-drawer-bg) !important;
+}
+
+/* تحكم ديناميكي بأحجام أيقونات المجلدات والملفات (SVG) */
+.explorer-drawer .obsidian-folder-icon svg {
+  width: var(--explorer-folder-icon-size, 16px) !important;
+  height: var(--explorer-folder-icon-size, 16px) !important;
+  flex-shrink: 0;
+}
+
+.explorer-drawer.is-card-view .obsidian-folder-icon svg {
+  width: var(--explorer-folder-icon-size, 22px) !important;
+  height: var(--explorer-folder-icon-size, 22px) !important;
+}
+
+.explorer-drawer .explorer-card-file-icon svg {
+  width: var(--explorer-file-icon-size, 24px) !important;
+  height: var(--explorer-file-icon-size, 24px) !important;
+  flex-shrink: 0;
+}
+
+/* خيارات إظهار / إخفاء أزرار البطاقات وإشارة + من الإعدادات */
+:root.hide-explorer-card-actions .obsidian-tree .obsidian-item-actions,
+:root.hide-explorer-card-actions .obsidian-tree .explorer-folder-card-btn.is-palette,
+:root.hide-explorer-card-actions .obsidian-tree .explorer-folder-card-btn.is-delete {
+  display: none !important;
+}
+
+:root.hide-explorer-folder-add .obsidian-tree .explorer-folder-card-btn.is-add {
+  display: none !important;
+}
+
+/* الوضعية الخامسة: النمط الهادئ بلا حدود للمجلدات والملفات (مشابه للصورة 2) */
+.obsidian-tree.explorer-card-borderless .obsidian-folder-header,
+.obsidian-tree.explorer-card-borderless .obsidian-folder.sub-folder .obsidian-folder-header {
+  background: transparent;
+  border: none !important;
+  box-shadow: none !important;
+  border-radius: 8px;
+  padding: 6px 6px;
+  min-height: 36px;
+}
+
+:root:not([data-theme="dark"]).has-explorer-folder-bg .obsidian-tree.explorer-card-borderless .obsidian-folder-header,
+:root:not([data-theme="dark"]).has-explorer-folder-bg .obsidian-tree.explorer-card-borderless .obsidian-folder.sub-folder .obsidian-folder-header {
+  border: none !important;
+  box-shadow: none !important;
+}
+
+.obsidian-tree.explorer-card-borderless .obsidian-tree-item {
+  border: none !important;
+  box-shadow: none !important;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.72);
+  min-height: calc(52px * var(--explorer-card-vscale, 1));
+  padding: calc(9px * var(--explorer-card-vscale, 1)) 10px;
+}
+
+[data-theme="dark"] .obsidian-tree.explorer-card-borderless .obsidian-tree-item {
+  background: rgba(255, 255, 255, 0.045);
+  border: none !important;
+  box-shadow: none !important;
+}
+
+.obsidian-tree.explorer-card-borderless .obsidian-tree-item.active,
+.obsidian-tree.explorer-card-borderless .obsidian-tree-item.is-previewing,
+:root:not([data-theme="dark"]).has-explorer-file-bg .obsidian-tree.explorer-card-borderless .obsidian-tree-item.active,
+:root:not([data-theme="dark"]).has-explorer-file-bg .obsidian-tree.explorer-card-borderless .obsidian-tree-item.is-previewing {
+  border: none !important;
+  box-shadow: none !important;
+  background: rgba(37, 99, 235, 0.09);
+}
+
+[data-theme="dark"] .obsidian-tree.explorer-card-borderless .obsidian-tree-item.active,
+[data-theme="dark"] .obsidian-tree.explorer-card-borderless .obsidian-tree-item.is-previewing {
+  background: rgba(59, 130, 246, 0.16);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .obsidian-tree.explorer-card-borderless .obsidian-folder-header:hover {
+    background: rgba(15, 23, 42, 0.035);
+  }
+  [data-theme="dark"] .obsidian-tree.explorer-card-borderless .obsidian-folder-header:hover {
+    background: rgba(255, 255, 255, 0.04);
+  }
+  .obsidian-tree.explorer-card-borderless .obsidian-tree-item:hover {
+    border: none !important;
+  }
+}
+
 .explorer-folder-card-tail {
   display: contents;
 }
@@ -13999,6 +14118,95 @@ body:not(.wysiwyg-active) .image-resizer-wrapper.is-emoji-wrapper img,
   border-radius: 7px;
   border: 1px solid rgba(15, 23, 42, 0.14);
   background: #ffffff;
+}
+
+.settings-explorer-checkbox-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--text-primary, #1e293b);
+  cursor: pointer;
+  padding: 5px 4px;
+  border-radius: 7px;
+  line-height: 1.45;
+}
+
+.settings-explorer-checkbox-row input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  accent-color: #10b981;
+  margin-top: 2px;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+[data-theme="dark"] .settings-explorer-checkbox-row {
+  color: #e2e8f0;
+}
+
+.settings-explorer-viewmode-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  background: var(--bg-surface, #ffffff);
+  border: 1px solid var(--border-color, #cbd5e1);
+  border-radius: 9px;
+  padding: 3px;
+}
+
+[data-theme="dark"] .settings-explorer-viewmode-pills {
+  background: var(--bg-surface-elevated, #1a2434);
+  border-color: #334155;
+}
+
+.settings-explorer-icon-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+  gap: 7px;
+}
+
+.settings-explorer-icon-option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 8px 6px 6px;
+  border-radius: 10px;
+  border: 1.5px solid rgba(148, 163, 184, 0.28);
+  background: var(--bg-surface, #ffffff);
+  color: var(--text-secondary, #475569);
+  font-family: inherit;
+  font-size: 0.7rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease, transform 0.12s ease, box-shadow 0.14s ease;
+}
+
+.settings-explorer-icon-option:hover {
+  border-color: rgba(16, 185, 129, 0.55);
+  background: rgba(16, 185, 129, 0.05);
+}
+
+.settings-explorer-icon-option.is-active {
+  border-color: #10b981;
+  background: rgba(16, 185, 129, 0.12);
+  color: #047857;
+  box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.22);
+}
+
+[data-theme="dark"] .settings-explorer-icon-option {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgba(255, 255, 255, 0.12);
+  color: #cbd5e1;
+}
+
+[data-theme="dark"] .settings-explorer-icon-option.is-active {
+  border-color: #34d399;
+  background: rgba(16, 185, 129, 0.2);
+  color: #6ee7b7;
 }
 
 /* نافذة اختيار لون أيقونة المجلد / الملف (مطابقة للصورة 3) */

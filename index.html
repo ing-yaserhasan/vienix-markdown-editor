@@ -31,7 +31,7 @@
     href="https://fonts.googleapis.com/css2?family=Almarai:wght@400;700&family=Cairo:wght@400;600;700&family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&family=Noto+Sans+Arabic:wght@300;400;500;600;700&family=Tajawal:wght@400;500;700;800&family=JetBrains+Mono:wght@400;500;600&family=Fira+Code:wght@400;500&display=swap">
   <link rel="stylesheet" href="https://fonts.googleapis.com/earlyaccess/droidarabicnaskh.css">
   <link rel="stylesheet" href="assets/fonts/tajawal.css">
-  <link rel="stylesheet" href="app/css/style.css?v=obsidian97">
+  <link rel="stylesheet" href="app/css/style.css?v=obsidian98">
   <link rel="stylesheet" href="app/css/classic.css?v=obsidian4">
   <link rel="stylesheet" href="app/css/vienix-audio-ai.css?v=1.1">
 </head>
@@ -1545,6 +1545,16 @@
       </svg>
       <span>نقل إلى مجلد آخر...</span>
     </button>
+    <button class="chamber-menu-item" id="chamber-context-color-btn" onclick="contextChangeItemColor()">
+      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+        <circle cx="13.5" cy="6.5" r=".5" fill="currentColor" />
+        <circle cx="17.5" cy="10.5" r=".5" fill="currentColor" />
+        <circle cx="8.5" cy="7.5" r=".5" fill="currentColor" />
+        <circle cx="6.5" cy="12.5" r=".5" fill="currentColor" />
+        <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z" />
+      </svg>
+      <span>اختيار لون الأيقونة</span>
+    </button>
     <button class="chamber-menu-item" id="chamber-context-compare-btn" onclick="contextCompareChamber()">
       <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
         <path d="M16 3h5v5" />
@@ -1612,7 +1622,7 @@
         <circle cx="6.5" cy="12.5" r=".5" fill="currentColor" />
         <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z" />
       </svg>
-      <span>تغيير لون المجلد</span>
+      <span>اختيار لون الأيقونة</span>
     </button>
     <button class="chamber-menu-item" onclick="contextCreateSubFolder()">
       <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
@@ -3213,8 +3223,19 @@
                 <button type="button" class="settings-mini-btn" onclick="resetExplorerTypographySettings()">إعادة الافتراضي</button>
               </div>
               <span class="settings-toggle-desc" style="display: block; margin-bottom: 10px;">
-                تخصيص نوع الخط، ألوان خطوط المجلدات وعناوين الملفات والنص التعريفي الأحمر، بالإضافة للحجم والسماكة.
+                تخصيص نوع الخط، ألوان خطوط المجلدات وعناوين الملفات والنص التعريفي الأحمر، بالإضافة للحجم والسماكة والأيقونات.
               </span>
+
+              <div class="settings-explorer-typo-cell" style="margin-bottom: 10px;">
+                <span class="settings-explorer-sublabel">نمط عرض المستكشف:</span>
+                <div class="settings-explorer-viewmode-pills" id="s-explorer-viewmode-pills">
+                  <button type="button" class="settings-explorer-mode-btn" data-view-mode="compact" onclick="setExplorerViewMode('compact')">التقليدي</button>
+                  <button type="button" class="settings-explorer-mode-btn" data-view-mode="card" onclick="setExplorerViewMode('card')">بطاقات 1</button>
+                  <button type="button" class="settings-explorer-mode-btn" data-view-mode="expanded" onclick="setExplorerViewMode('expanded')">موسّع 2</button>
+                  <button type="button" class="settings-explorer-mode-btn" data-view-mode="swapped" onclick="setExplorerViewMode('swapped')">متبدّل 3</button>
+                  <button type="button" class="settings-explorer-mode-btn" data-view-mode="borderless" onclick="setExplorerViewMode('borderless')">بلا حدود 4</button>
+                </div>
+              </div>
 
               <div class="settings-explorer-typo-cell" style="margin-bottom: 10px;">
                 <label class="settings-explorer-sublabel" for="s-explorer-font-family">نوع خط المستكشف</label>
@@ -3422,6 +3443,93 @@
                     </div>
                     <span class="settings-explorer-bg-preview" id="s-explorer-file-bg-preview" title="معاينة خلفية الملف"></span>
                   </div>
+                </div>
+
+                <!-- خلفية منطقة المستكشف العامة (المشار إليها بالسهم البرتقالي) -->
+                <div class="settings-explorer-bg-block" data-bg-target="drawer" style="margin-top: 12px; padding-top: 10px; border-top: 1px dashed rgba(148, 163, 184, 0.35);">
+                  <div class="settings-explorer-bg-top">
+                    <span class="settings-explorer-sublabel">خلفية مساحة المستكشف الكاملة</span>
+                    <div class="settings-explorer-bg-mode-pills" id="s-explorer-drawer-bg-modes">
+                      <button type="button" class="settings-explorer-mode-btn is-active" data-mode="default" onclick="setExplorerBgMode('drawer', 'default')">افتراضي</button>
+                      <button type="button" class="settings-explorer-mode-btn" data-mode="solid" onclick="setExplorerBgMode('drawer', 'solid')">لون فاتح</button>
+                      <button type="button" class="settings-explorer-mode-btn" data-mode="gradient" onclick="setExplorerBgMode('drawer', 'gradient')">تدرج خفيف</button>
+                    </div>
+                  </div>
+                  <div class="settings-explorer-bg-swatches" id="s-explorer-drawer-bg-swatches"></div>
+                  <div class="settings-explorer-bg-pickers">
+                    <div class="settings-color-row">
+                      <input type="color" class="settings-color-picker" id="s-explorer-drawer-bg-c1" value="#f8fafc"
+                        oninput="updateExplorerBgColor('drawer', 1, this.value)">
+                      <span class="settings-explorer-sublabel" style="font-weight:500;">لون 1</span>
+                    </div>
+                    <div class="settings-color-row" id="s-explorer-drawer-bg-c2-wrap">
+                      <input type="color" class="settings-color-picker" id="s-explorer-drawer-bg-c2" value="#eef2ff"
+                        oninput="updateExplorerBgColor('drawer', 2, this.value)">
+                      <span class="settings-explorer-sublabel" style="font-weight:500;">إلى لون 2</span>
+                    </div>
+                    <span class="settings-explorer-bg-preview" id="s-explorer-drawer-bg-preview" title="معاينة خلفية المستكشف"></span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- خيارات إظهار/إخفاء أزرار البطاقات وإشارة + -->
+              <div class="settings-explorer-subbox">
+                <div class="settings-explorer-subbox-head">
+                  <span class="settings-explorer-subbox-title">🎛️ أزرار التحكم داخل بطاقات المستكشف</span>
+                  <span class="settings-explorer-subbox-hint">يمكنك إخفاء الأزرار لتنظيف الواجهة والاعتماد على النقر اليميني أو الضغط المطول</span>
+                </div>
+                <label class="settings-explorer-checkbox-row" for="s-explorer-show-card-actions">
+                  <input type="checkbox" id="s-explorer-show-card-actions" checked
+                    onchange="applySetting('explorerShowCardActions', this.checked)">
+                  <span>إظهار أزرار التحكم على الملفات (4 أزرار) وأزرار اللون والحذف على المجلدات</span>
+                </label>
+                <label class="settings-explorer-checkbox-row" for="s-explorer-show-folder-add">
+                  <input type="checkbox" id="s-explorer-show-folder-add" checked
+                    onchange="applySetting('explorerShowFolderAddBtn', this.checked)">
+                  <span>إظهار إشارة الإضافة (+) على المجلدات</span>
+                </label>
+              </div>
+
+              <!-- أحجام وأشكال أيقونات المجلدات والملفات (SVG) -->
+              <div class="settings-explorer-subbox">
+                <div class="settings-explorer-subbox-head">
+                  <span class="settings-explorer-subbox-title">✨ أحجام وأشكال أيقونات المجلدات والملفات (SVG)</span>
+                  <span class="settings-explorer-subbox-hint">تحكم بحجم الأيقونة واختر شكل المتجه المناسب — مع دعم تغيير لون كل أيقونة</span>
+                </div>
+                <div class="settings-explorer-typo-grid">
+                  <div class="settings-explorer-typo-cell">
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                      <span class="settings-explorer-sublabel">حجم أيقونة المجلد</span>
+                      <span class="settings-slider-value" id="s-explorer-folder-icon-size-val">افتراضي</span>
+                    </div>
+                    <div class="settings-slider-row">
+                      <input type="range" class="settings-slider" id="s-explorer-folder-icon-size" min="14" max="44" value="22" step="1"
+                        oninput="applySetting('explorerFolderIconSize', this.value)">
+                      <button type="button" class="settings-mini-btn" onclick="applySetting('explorerFolderIconSize', '')">افتراضي</button>
+                    </div>
+                  </div>
+
+                  <div class="settings-explorer-typo-cell">
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                      <span class="settings-explorer-sublabel">حجم أيقونة الملف</span>
+                      <span class="settings-slider-value" id="s-explorer-file-icon-size-val">افتراضي</span>
+                    </div>
+                    <div class="settings-slider-row">
+                      <input type="range" class="settings-slider" id="s-explorer-file-icon-size" min="14" max="44" value="24" step="1"
+                        oninput="applySetting('explorerFileIconSize', this.value)">
+                      <button type="button" class="settings-mini-btn" onclick="applySetting('explorerFileIconSize', '')">افتراضي</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div style="margin-top: 10px;">
+                  <span class="settings-explorer-sublabel" style="display:block; margin-bottom:6px;">شكل أيقونة المجلد:</span>
+                  <div class="settings-explorer-icon-grid" id="s-explorer-folder-icon-styles"></div>
+                </div>
+
+                <div style="margin-top: 12px;">
+                  <span class="settings-explorer-sublabel" style="display:block; margin-bottom:6px;">شكل أيقونة الملف:</span>
+                  <div class="settings-explorer-icon-grid" id="s-explorer-file-icon-styles"></div>
                 </div>
               </div>
             </div>
@@ -4455,7 +4563,7 @@
   <script src="app/js/vienix-idb.js?v=2.5"></script>
 
   <!-- Application Main Script -->
-  <script src="app/js/rtlmd.js?v=obsidian137"></script>
+  <script src="app/js/rtlmd.js?v=obsidian138"></script>
 
   <!-- Storage Health Monitor & Full Workspace Backup Module (Phase 0) -->
   <script src="app/js/storage-backup.js?v=2.6"></script>

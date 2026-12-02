@@ -105,7 +105,16 @@
     explorerFolderBgColor2: '#f5f3ff',
     explorerFileBgMode: 'default',
     explorerFileBgColor1: '#fffbeb',
-    explorerFileBgColor2: '#f0f9ff'
+    explorerFileBgColor2: '#f0f9ff',
+    explorerDrawerBgMode: 'default',
+    explorerDrawerBgColor1: '#f8fafc',
+    explorerDrawerBgColor2: '#eef2ff',
+    explorerShowCardActions: true,
+    explorerShowFolderAddBtn: true,
+    explorerFolderIconSize: '',
+    explorerFileIconSize: '',
+    explorerFolderIconStyle: 'default',
+    explorerFileIconStyle: 'default'
   };
 
   var vienixSettings = Object.assign({}, SETTINGS_DEFAULTS);
@@ -320,8 +329,20 @@
       case 'explorerFileBgMode':
       case 'explorerFileBgColor1':
       case 'explorerFileBgColor2':
+      case 'explorerDrawerBgMode':
+      case 'explorerDrawerBgColor1':
+      case 'explorerDrawerBgColor2':
+      case 'explorerShowCardActions':
+      case 'explorerShowFolderAddBtn':
+      case 'explorerFolderIconSize':
+      case 'explorerFileIconSize':
+      case 'explorerFolderIconStyle':
+      case 'explorerFileIconStyle':
         if (typeof applyExplorerTypographySettings === 'function') {
           applyExplorerTypographySettings();
+        }
+        if ((key === 'explorerFolderIconStyle' || key === 'explorerFileIconStyle') && typeof renderChambersExplorerTree === 'function') {
+          renderChambersExplorerTree();
         }
         if (typeof syncExplorerTypoControlsUI === 'function') {
           syncExplorerTypoControlsUI();
@@ -516,7 +537,9 @@
     ['explorerSubtitleFontSize', '--explorer-subtitle-size', v => (v && !isNaN(parseFloat(v))) ? `${parseFloat(v)}px` : ''],
     ['explorerSubtitleFontWeight', '--explorer-subtitle-weight', v => (v && String(v).trim()) ? String(v).trim() : ''],
     ['explorerCardWidthPct', '--explorer-card-width', v => (v !== '' && v !== undefined && !isNaN(parseFloat(v))) ? `${Math.min(100, Math.max(65, parseFloat(v)))}%` : ''],
-    ['explorerCardVerticalScale', '--explorer-card-vscale', v => (v !== '' && v !== undefined && !isNaN(parseFloat(v))) ? String(Math.min(100, Math.max(45, parseFloat(v))) / 100) : '']
+    ['explorerCardVerticalScale', '--explorer-card-vscale', v => (v !== '' && v !== undefined && !isNaN(parseFloat(v))) ? String(Math.min(100, Math.max(45, parseFloat(v))) / 100) : ''],
+    ['explorerFolderIconSize', '--explorer-folder-icon-size', v => (v !== '' && v !== undefined && !isNaN(parseFloat(v))) ? `${Math.min(44, Math.max(14, parseFloat(v)))}px` : ''],
+    ['explorerFileIconSize', '--explorer-file-icon-size', v => (v !== '' && v !== undefined && !isNaN(parseFloat(v))) ? `${Math.min(44, Math.max(14, parseFloat(v)))}px` : '']
   ];
 
   const EXPLORER_BG_TARGETS = {
@@ -539,6 +562,16 @@
       defC1: '#fffbeb',
       defC2: '#f0f9ff',
       prefix: 's-explorer-file-bg'
+    },
+    drawer: {
+      modeKey: 'explorerDrawerBgMode',
+      c1Key: 'explorerDrawerBgColor1',
+      c2Key: 'explorerDrawerBgColor2',
+      cssVar: '--explorer-drawer-bg',
+      rootClass: 'has-explorer-drawer-bg',
+      defC1: '#f8fafc',
+      defC2: '#eef2ff',
+      prefix: 's-explorer-drawer-bg'
     }
   };
 
@@ -648,7 +681,40 @@
         rootEl.classList.remove(cfg.rootClass);
       }
     });
+
+    rootEl.classList.toggle('hide-explorer-card-actions', s.explorerShowCardActions === false);
+    rootEl.classList.toggle('hide-explorer-folder-add', s.explorerShowFolderAddBtn === false);
   };
+
+  function renderExplorerIconStylePickersOnce() {
+    const folderGrid = document.getElementById('s-explorer-folder-icon-styles');
+    if (folderGrid && folderGrid.childElementCount === 0 && typeof EXPLORER_FOLDER_ICON_STYLES !== 'undefined') {
+      EXPLORER_FOLDER_ICON_STYLES.forEach((st) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'settings-explorer-icon-option';
+        btn.setAttribute('data-style-id', st.id);
+        btn.title = st.label;
+        btn.innerHTML = `${st.render(26, '', false)}<span>${st.label}</span>`;
+        btn.addEventListener('click', () => window.applySetting('explorerFolderIconStyle', st.id));
+        folderGrid.appendChild(btn);
+      });
+    }
+
+    const fileGrid = document.getElementById('s-explorer-file-icon-styles');
+    if (fileGrid && fileGrid.childElementCount === 0 && typeof EXPLORER_FILE_ICON_STYLES !== 'undefined') {
+      EXPLORER_FILE_ICON_STYLES.forEach((st) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'settings-explorer-icon-option';
+        btn.setAttribute('data-style-id', st.id);
+        btn.title = st.label;
+        btn.innerHTML = `${st.render(26, '#2563eb')}<span>${st.label}</span>`;
+        btn.addEventListener('click', () => window.applySetting('explorerFileIconStyle', st.id));
+        fileGrid.appendChild(btn);
+      });
+    }
+  }
 
   window.syncExplorerTypoControlsUI = function () {
     const s = vienixSettings || SETTINGS_DEFAULTS;
@@ -679,6 +745,31 @@
     syncSize('s-explorer-subtitle-size', 's-explorer-subtitle-size-val', s.explorerSubtitleFontSize, 13, 'px');
     syncSize('s-explorer-card-width', 's-explorer-card-width-val', s.explorerCardWidthPct, 100, '%');
     syncSize('s-explorer-card-vscale', 's-explorer-card-vscale-val', s.explorerCardVerticalScale, 100, '%');
+    syncSize('s-explorer-folder-icon-size', 's-explorer-folder-icon-size-val', s.explorerFolderIconSize, 22, 'px');
+    syncSize('s-explorer-file-icon-size', 's-explorer-file-icon-size-val', s.explorerFileIconSize, 24, 'px');
+
+    const chkActions = document.getElementById('s-explorer-show-card-actions');
+    if (chkActions) chkActions.checked = s.explorerShowCardActions !== false;
+    const chkFolderAdd = document.getElementById('s-explorer-show-folder-add');
+    if (chkFolderAdd) chkFolderAdd.checked = s.explorerShowFolderAddBtn !== false;
+
+    const viewPills = document.getElementById('s-explorer-viewmode-pills');
+    if (viewPills && typeof getExplorerUiPrefs === 'function') {
+      const activeMode = getExplorerUiPrefs().viewMode || 'compact';
+      viewPills.querySelectorAll('.settings-explorer-mode-btn').forEach((b) => {
+        b.classList.toggle('is-active', b.getAttribute('data-view-mode') === activeMode);
+      });
+    }
+
+    renderExplorerIconStylePickersOnce();
+    const curFolderIconStyle = s.explorerFolderIconStyle || 'default';
+    document.querySelectorAll('#s-explorer-folder-icon-styles .settings-explorer-icon-option').forEach((b) => {
+      b.classList.toggle('is-active', b.getAttribute('data-style-id') === curFolderIconStyle);
+    });
+    const curFileIconStyle = s.explorerFileIconStyle || 'default';
+    document.querySelectorAll('#s-explorer-file-icon-styles .settings-explorer-icon-option').forEach((b) => {
+      b.classList.toggle('is-active', b.getAttribute('data-style-id') === curFileIconStyle);
+    });
 
     const syncWeight = (selId, val, def) => {
       const el = document.getElementById(selId);
@@ -737,9 +828,14 @@
       vienixSettings[cfg.c1Key] = SETTINGS_DEFAULTS[cfg.c1Key];
       vienixSettings[cfg.c2Key] = SETTINGS_DEFAULTS[cfg.c2Key];
     });
+    vienixSettings.explorerShowCardActions = true;
+    vienixSettings.explorerShowFolderAddBtn = true;
+    vienixSettings.explorerFolderIconStyle = 'default';
+    vienixSettings.explorerFileIconStyle = 'default';
     window.vienixSettings = vienixSettings;
     saveSettings();
     applyExplorerTypographySettings();
+    if (typeof renderChambersExplorerTree === 'function') renderChambersExplorerTree();
     syncExplorerTypoControlsUI();
     if (typeof showToast === 'function') {
       showToast('تمت إعادة خطوط وألوان وأبعاد المستكشف للوضع الافتراضي ✓', 'info');
@@ -4938,8 +5034,8 @@ function exportDocument(format) {
 
     menu.style.display = 'block';
 
-    const menuW = 200;
-    const menuH = 260;
+    const menuW = 205;
+    const menuH = 295;
     let x = window.innerWidth / 2;
     let y = window.innerHeight / 2;
 
@@ -5763,6 +5859,18 @@ function exportDocument(format) {
     }
     if (!contextTargetChamber) return;
     window.openMoveFolderModal(contextTargetChamber);
+  };
+
+  window.contextChangeItemColor = function () {
+    const menu = document.getElementById('chamber-context-menu');
+    if (menu) menu.style.display = 'none';
+    if (contextTargetFolderFile && contextTargetFolderFile.fileId) {
+      window.openExplorerColorPicker(null, 'file', 'file_' + contextTargetFolderFile.fileId);
+      return;
+    }
+    if (contextTargetChamber) {
+      window.openExplorerColorPicker(null, 'file', 'ch_' + contextTargetChamber);
+    }
   };
 
   window.contextOpenInExplorer = function () {
@@ -9709,7 +9817,7 @@ function exportDocument(format) {
         const parsed = JSON.parse(raw);
         if (parsed && typeof parsed === 'object') {
           let viewMode = parsed.viewMode;
-          if (viewMode !== 'compact' && viewMode !== 'card' && viewMode !== 'expanded' && viewMode !== 'swapped') {
+          if (viewMode !== 'compact' && viewMode !== 'card' && viewMode !== 'expanded' && viewMode !== 'swapped' && viewMode !== 'borderless') {
             viewMode = parsed.cardView ? 'card' : 'compact';
           }
           return {
@@ -9733,7 +9841,8 @@ function exportDocument(format) {
   function applyExplorerViewModeUI() {
     const prefs = getExplorerUiPrefs();
     const viewMode = prefs.viewMode || (prefs.cardView ? 'card' : 'compact');
-    const isCardLike = viewMode === 'card' || viewMode === 'expanded' || viewMode === 'swapped';
+    const isBorderless = viewMode === 'borderless';
+    const isCardLike = viewMode === 'card' || viewMode === 'expanded' || viewMode === 'swapped' || isBorderless;
     const isExpanded = viewMode === 'expanded';
     const isSwapped = viewMode === 'swapped';
     const drawer = document.getElementById('explorer-drawer');
@@ -9743,39 +9852,53 @@ function exportDocument(format) {
       drawer.classList.toggle('is-card-view', isCardLike);
       drawer.classList.toggle('is-card-expanded', isExpanded);
       drawer.classList.toggle('is-card-swapped', isSwapped);
+      drawer.classList.toggle('is-card-borderless', isBorderless);
     }
     if (tree) {
       tree.classList.toggle('explorer-card-view', isCardLike);
       tree.classList.toggle('explorer-card-expanded', isExpanded);
       tree.classList.toggle('explorer-card-swapped', isSwapped);
+      tree.classList.toggle('explorer-card-borderless', isBorderless);
     }
     if (btn) {
       btn.classList.toggle('is-active', viewMode === 'card');
       btn.classList.toggle('is-expanded', isExpanded);
       btn.classList.toggle('is-swapped', isSwapped);
+      btn.classList.toggle('is-borderless', isBorderless);
       btn.setAttribute('aria-pressed', isCardLike ? 'true' : 'false');
       btn.setAttribute('data-view-mode', viewMode);
       const titles = {
         compact: 'النمط التقليدي — انقر للتبديل إلى عرض البطاقات (1)',
         card: 'عرض البطاقات (1) — انقر للتبديل إلى العرض الموسّع الكامل (2)',
         expanded: 'عرض البطاقات الموسّع (2) — انقر للتبديل إلى العرض المتبدّل بسطرين (3)',
-        swapped: 'عرض البطاقات المتبدّل بسطرين (3) — انقر للإطفاء والعودة للنمط التقليدي'
+        swapped: 'عرض البطاقات المتبدّل بسطرين (3) — انقر للتبديل إلى النمط الهادئ بلا حدود (4)',
+        borderless: 'النمط الهادئ بلا حدود (4) — انقر للعودة للنمط التقليدي'
       };
       btn.title = titles[viewMode] || titles.compact;
     }
   }
 
-  window.toggleExplorerCardView = function () {
+  window.setExplorerViewMode = function (mode) {
+    const allowed = ['compact', 'card', 'expanded', 'swapped', 'borderless'];
+    const target = allowed.includes(mode) ? mode : 'compact';
     const prefs = getExplorerUiPrefs();
-    const current = prefs.viewMode || (prefs.cardView ? 'card' : 'compact');
-    const order = ['compact', 'card', 'expanded', 'swapped'];
-    const idx = order.indexOf(current);
-    const next = order[(idx + 1) % order.length];
-    prefs.viewMode = next;
-    prefs.cardView = next !== 'compact';
+    prefs.viewMode = target;
+    prefs.cardView = target !== 'compact';
     saveExplorerUiPrefs(prefs);
     applyExplorerViewModeUI();
     renderChambersExplorerTree();
+    if (typeof syncExplorerTypoControlsUI === 'function') {
+      syncExplorerTypoControlsUI();
+    }
+  };
+
+  window.toggleExplorerCardView = function () {
+    const prefs = getExplorerUiPrefs();
+    const current = prefs.viewMode || (prefs.cardView ? 'card' : 'compact');
+    const order = ['compact', 'card', 'expanded', 'swapped', 'borderless'];
+    const idx = order.indexOf(current);
+    const next = order[(idx + 1) % order.length];
+    window.setExplorerViewMode(next);
   };
 
   window.openExplorerColorPicker = function (e, targetType, targetId) {
@@ -9848,36 +9971,204 @@ function exportDocument(format) {
     return `rgba(${r}, ${g}, ${b}, ${alpha})`;
   }
 
+  let _svgUidCounter = 0;
+
+  const EXPLORER_FOLDER_ICON_STYLES = [
+    {
+      id: 'default',
+      label: 'الافتراضي',
+      render: (size, customColor, isArchive, cls) => {
+        const back = customColor || (isArchive ? '#64748b' : '#D97706');
+        const sheet = customColor ? '#ffffff' : (isArchive ? '#cbd5e1' : '#FDE68A');
+        const front = customColor || (isArchive ? '#94a3b8' : '#F59E0B');
+        return `
+          <svg class="${cls}" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none">
+            <path d="M2.5 5.5C2.5 4.39543 3.39543 3.5 4.5 3.5H9.2C9.7 3.5 10.2 3.7 10.6 4.1L12.4 5.9C12.8 6.3 13.3 6.5 13.8 6.5H19.5C20.6 6.5 21.5 7.4 21.5 8.5V10H2.5V5.5Z" fill="${back}" fill-opacity="${customColor ? '0.82' : '1'}"/>
+            ${customColor ? '' : `<path d="M3 8.5H21V18C21 19.1 20.1 20 19 20H5C3.9 20 3 19.1 3 18V8.5Z" fill="${sheet}"/>`}
+            <path d="M2 ${customColor ? '8.5' : '9.5'}C2 ${customColor ? '7.67' : '8.67'} 2.67 ${customColor ? '7' : '8'} 3.5 ${customColor ? '7' : '8'}H20.5C21.33 ${customColor ? '7' : '8'} 22 ${customColor ? '7.67' : '8.67'} 22 ${customColor ? '8.5' : '9.5'}V18C22 19.38 20.88 20.5 19.5 20.5H4.5C3.12 20.5 2 19.38 2 18V${customColor ? '8.5' : '9.5'}Z" fill="${front}"/>
+          </svg>
+        `;
+      }
+    },
+    {
+      id: 'classic_glossy',
+      label: 'كلاسيكي لامع',
+      render: (size, customColor, isArchive, cls) => {
+        const uid = 'fg_' + (++_svgUidCounter);
+        const topC = customColor || (isArchive ? '#94a3b8' : '#fbbf24');
+        const botC = customColor || (isArchive ? '#64748b' : '#f59e0b');
+        const frontTop = customColor || (isArchive ? '#cbd5e1' : '#fde047');
+        const frontBot = customColor || (isArchive ? '#94a3b8' : '#f59e0b');
+        return `
+          <svg class="${cls}" viewBox="0 0 64 54" width="${size}" height="${size}" fill="none">
+            <defs>
+              <linearGradient id="${uid}_b" x1="32" y1="6" x2="32" y2="23" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="${topC}"/>
+                <stop offset="100%" stop-color="${botC}"/>
+              </linearGradient>
+              <linearGradient id="${uid}_f" x1="32" y1="15" x2="32" y2="49" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="${frontTop}"/>
+                <stop offset="52%" stop-color="${topC}"/>
+                <stop offset="100%" stop-color="${frontBot}"/>
+              </linearGradient>
+            </defs>
+            <path d="M5 12C5 8.13 8.13 5 12 5H24.2C26.4 5 28.4 6.1 29.5 8L31.4 11H53C56.87 11 60 14.13 60 18V24H5V12Z" fill="url(#${uid}_b)"/>
+            <rect x="8.5" y="12.5" width="47" height="9" rx="3" fill="#fffbeb" fill-opacity="0.92"/>
+            <rect x="4" y="15.5" width="56" height="33.5" rx="6.5" fill="url(#${uid}_f)"/>
+            ${customColor ? `<rect x="4" y="15.5" width="56" height="17" rx="6.5" fill="#ffffff" fill-opacity="0.22"/>` : ''}
+            <path d="M6.5 21C6.5 18.24 8.74 16 11.5 16H52.5C55.26 16 57.5 18.24 57.5 21" stroke="#ffffff" stroke-opacity="0.72" stroke-width="1.6" stroke-linecap="round"/>
+          </svg>
+        `;
+      }
+    },
+    {
+      id: 'minimal_outline',
+      label: 'مفرّغ أنيق',
+      render: (size, customColor, isArchive, cls) => {
+        const stroke = customColor || (isArchive ? '#64748b' : '#d97706');
+        return `
+          <svg class="${cls}" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none">
+            <path d="M3.5 6C3.5 4.9 4.4 4 5.5 4H9.4C10 4 10.6 4.3 11 4.8L12.4 6.5H18.5C19.6 6.5 20.5 7.4 20.5 8.5V17.5C20.5 18.88 19.38 20 18 20H6C4.62 20 3.5 18.88 3.5 17.5V6Z" fill="${stroke}" fill-opacity="0.14" stroke="${stroke}" stroke-width="1.9" stroke-linejoin="round"/>
+            <line x1="3.5" y1="9.8" x2="20.5" y2="9.8" stroke="${stroke}" stroke-width="1.5" stroke-opacity="0.7"/>
+          </svg>
+        `;
+      }
+    },
+    {
+      id: 'modern_tab',
+      label: 'عصري مزدوج',
+      render: (size, customColor, isArchive, cls) => {
+        const c = customColor || (isArchive ? '#64748b' : '#2563eb');
+        return `
+          <svg class="${cls}" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none">
+            <path d="M2.5 5.5C2.5 4.4 3.4 3.5 4.5 3.5H9.5L11.8 6H19.5C20.6 6 21.5 6.9 21.5 8V10.5H2.5V5.5Z" fill="${c}" fill-opacity="0.75"/>
+            <rect x="2" y="8" width="20" height="12.5" rx="3" fill="${c}"/>
+            <rect x="5" y="12.5" width="7" height="2" rx="1" fill="#ffffff" fill-opacity="0.75"/>
+          </svg>
+        `;
+      }
+    },
+    {
+      id: 'soft_pill',
+      label: 'ناعم مستدير',
+      render: (size, customColor, isArchive, cls) => {
+        const c = customColor || (isArchive ? '#64748b' : '#10b981');
+        return `
+          <svg class="${cls}" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none">
+            <rect x="2.5" y="4.5" width="19" height="15.5" rx="4.5" fill="${c}"/>
+            <path d="M5 4.5H10.5C11.4 4.5 12.1 5 12.6 5.8L13.8 7.5H19C20.38 7.5 21.5 8.62 21.5 10V8.5C21.5 6.3 19.7 4.5 17.5 4.5H5Z" fill="#000000" fill-opacity="0.14"/>
+            <circle cx="17.5" cy="14" r="2" fill="#ffffff" fill-opacity="0.82"/>
+          </svg>
+        `;
+      }
+    },
+    {
+      id: 'bookmark_band',
+      label: 'مجلد مفهرس',
+      render: (size, customColor, isArchive, cls) => {
+        const c = customColor || (isArchive ? '#64748b' : '#8b5cf6');
+        return `
+          <svg class="${cls}" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none">
+            <path d="M2.5 6C2.5 4.62 3.62 3.5 5 3.5H9.6L11.8 6H19C20.38 6 21.5 7.12 21.5 8.5V17.5C21.5 19.16 20.16 20.5 18.5 20.5H5.5C3.84 20.5 2.5 19.16 2.5 17.5V6Z" fill="${c}"/>
+            <rect x="2.5" y="10.2" width="19" height="3.2" fill="#ffffff" fill-opacity="0.32"/>
+            <path d="M15.5 6V12.5L17 11.4L18.5 12.5V6H15.5Z" fill="#ffffff" fill-opacity="0.9"/>
+          </svg>
+        `;
+      }
+    }
+  ];
+
+  const EXPLORER_FILE_ICON_STYLES = [
+    {
+      id: 'default',
+      label: 'مستند قياسي',
+      render: (size, fill) => `
+        <svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none">
+          <path d="M6 2.5C4.62 2.5 3.5 3.62 3.5 5V19C3.5 20.38 4.62 21.5 6 21.5H18C19.38 21.5 20.5 20.38 20.5 19V8.5L14.5 2.5H6Z" fill="${fill}"/>
+          <path d="M14.5 2.5V7.5C14.5 8.05 14.95 8.5 15.5 8.5H20.5L14.5 2.5Z" fill="#ffffff" fill-opacity="0.35"/>
+          <line x1="7.5" y1="12.5" x2="16.5" y2="12.5" stroke="#ffffff" stroke-width="1.7" stroke-linecap="round"/>
+          <line x1="7.5" y1="15.8" x2="14" y2="15.8" stroke="#ffffff" stroke-width="1.7" stroke-linecap="round"/>
+        </svg>
+      `
+    },
+    {
+      id: 'notes_pad',
+      label: 'مذكرة مسطّرة',
+      render: (size, fill) => `
+        <svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none">
+          <rect x="4" y="2.8" width="16" height="18.4" rx="3" fill="${fill}" fill-opacity="0.14" stroke="${fill}" stroke-width="1.7"/>
+          <path d="M4 5.8C4 4.14 5.34 2.8 7 2.8H17C18.66 2.8 20 4.14 20 5.8V7.6H4V5.8Z" fill="${fill}"/>
+          <line x1="7.5" y1="11.2" x2="16.5" y2="11.2" stroke="${fill}" stroke-width="1.6" stroke-linecap="round"/>
+          <line x1="7.5" y1="14.4" x2="16.5" y2="14.4" stroke="${fill}" stroke-width="1.6" stroke-linecap="round"/>
+          <line x1="7.5" y1="17.6" x2="13.5" y2="17.6" stroke="${fill}" stroke-width="1.6" stroke-linecap="round"/>
+        </svg>
+      `
+    },
+    {
+      id: 'outline_doc',
+      label: 'مستند مفرّغ',
+      render: (size, fill) => `
+        <svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none">
+          <path d="M6.5 3H14L19.5 8.5V19C19.5 20.1 18.6 21 17.5 21H6.5C5.4 21 4.5 20.1 4.5 19V5C4.5 3.9 5.4 3 6.5 3Z" fill="${fill}" fill-opacity="0.1" stroke="${fill}" stroke-width="1.8" stroke-linejoin="round"/>
+          <polyline points="14 3 14 8.5 19.5 8.5" stroke="${fill}" stroke-width="1.7" stroke-linejoin="round"/>
+          <line x1="8" y1="12.5" x2="16" y2="12.5" stroke="${fill}" stroke-width="1.7" stroke-linecap="round"/>
+          <line x1="8" y1="16" x2="13.5" y2="16" stroke="${fill}" stroke-width="1.7" stroke-linecap="round"/>
+        </svg>
+      `
+    },
+    {
+      id: 'rich_article',
+      label: 'بطاقة مقال',
+      render: (size, fill) => `
+        <svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none">
+          <rect x="3.5" y="2.8" width="17" height="18.4" rx="3.2" fill="${fill}"/>
+          <rect x="6.5" y="6" width="11" height="5" rx="1.4" fill="#ffffff" fill-opacity="0.88"/>
+          <line x1="6.8" y1="14" x2="17.2" y2="14" stroke="#ffffff" stroke-width="1.7" stroke-linecap="round"/>
+          <line x1="6.8" y1="17.2" x2="14" y2="17.2" stroke="#ffffff" stroke-width="1.7" stroke-linecap="round"/>
+        </svg>
+      `
+    },
+    {
+      id: 'open_book',
+      label: 'صفحة كتاب',
+      render: (size, fill) => `
+        <svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none">
+          <rect x="2.5" y="3" width="19" height="18" rx="4.5" fill="${fill}"/>
+          <path d="M12 7.5C10.5 6.8 8.3 6.8 6.5 7.4V16.2C8.3 15.6 10.5 15.6 12 16.4M12 7.5C13.5 6.8 15.7 6.8 17.5 7.4V16.2C15.7 15.6 13.5 15.6 12 16.4M12 7.5V16.4" stroke="#ffffff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      `
+    },
+    {
+      id: 'code_md',
+      label: 'صفحة ماركداون',
+      render: (size, fill) => `
+        <svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none">
+          <path d="M6 2.5C4.62 2.5 3.5 3.62 3.5 5V19C3.5 20.38 4.62 21.5 6 21.5H18C19.38 21.5 20.5 20.38 20.5 19V8.5L14.5 2.5H6Z" fill="${fill}"/>
+          <path d="M14.5 2.5V7.5C14.5 8.05 14.95 8.5 15.5 8.5H20.5L14.5 2.5Z" fill="#ffffff" fill-opacity="0.35"/>
+          <path d="M7.5 16.8V11.2L9.8 14L12.1 11.2V16.8M15.6 11.2V16.5M14 14.8L15.6 16.7L17.2 14.8" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      `
+    }
+  ];
+
   function buildExplorerFolderSvg(folderKey, isCardView, customColor) {
     const size = isCardView ? 22 : 16;
-    if (customColor) {
-      return `
-        <svg class="win-folder-svg ${isCardView ? 'lg' : 'sm'}" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none">
-          <path d="M2.5 5.5C2.5 4.39543 3.39543 3.5 4.5 3.5H9.2C9.7 3.5 10.2 3.7 10.6 4.1L12.4 5.9C12.8 6.3 13.3 6.5 13.8 6.5H19.5C20.6 6.5 21.5 7.4 21.5 8.5V10H2.5V5.5Z" fill="${customColor}" fill-opacity="0.82"/>
-          <path d="M2 8.5C2 7.67 2.67 7 3.5 7H20.5C21.33 7 22 7.67 22 8.5V18C22 19.38 20.88 20.5 19.5 20.5H4.5C3.12 20.5 2 19.38 2 18V8.5Z" fill="${customColor}"/>
-        </svg>
-      `;
-    }
     const isArchive = folderKey === 'archive';
-    return `
-      <svg class="win-folder-svg ${isCardView ? 'lg' : 'sm'}" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none">
-        <path d="M2.5 5.5C2.5 4.39543 3.39543 3.5 4.5 3.5H9.2C9.7 3.5 10.2 3.7 10.6 4.1L12.4 5.9C12.8 6.3 13.3 6.5 13.8 6.5H19.5C20.6 6.5 21.5 7.4 21.5 8.5V10H2.5V5.5Z" fill="${isArchive ? '#64748b' : '#D97706'}"/>
-        <path d="M3 8.5H21V18C21 19.1 20.1 20 19 20H5C3.9 20 3 19.1 3 18V8.5Z" fill="${isArchive ? '#cbd5e1' : '#FDE68A'}"/>
-        <path d="M2 9.5C2 8.67 2.67 8 3.5 8H20.5C21.33 8 22 8.67 22 9.5V18C22 19.38 20.88 20.5 19.5 20.5H4.5C3.12 20.5 2 19.38 2 18V9.5Z" fill="${isArchive ? '#94a3b8' : '#F59E0B'}"/>
-      </svg>
-    `;
+    const cls = `win-folder-svg ${isCardView ? 'lg' : 'sm'}`;
+    const styleId = (typeof vienixSettings !== 'undefined' && vienixSettings.explorerFolderIconStyle)
+      || (window.vienixSettings && window.vienixSettings.explorerFolderIconStyle)
+      || 'default';
+    const styleObj = EXPLORER_FOLDER_ICON_STYLES.find(st => st.id === styleId) || EXPLORER_FOLDER_ICON_STYLES[0];
+    return styleObj.render(size, customColor || '', isArchive, cls);
   }
 
   function buildExplorerFileCardSvg(colorHex) {
     const fill = colorHex || '#2563eb';
-    return `
-      <svg viewBox="0 0 24 24" width="24" height="24" fill="none">
-        <path d="M6 2.5C4.62 2.5 3.5 3.62 3.5 5V19C3.5 20.38 4.62 21.5 6 21.5H18C19.38 21.5 20.5 20.38 20.5 19V8.5L14.5 2.5H6Z" fill="${fill}"/>
-        <path d="M14.5 2.5V7.5C14.5 8.05 14.95 8.5 15.5 8.5H20.5L14.5 2.5Z" fill="#ffffff" fill-opacity="0.35"/>
-        <line x1="7.5" y1="12.5" x2="16.5" y2="12.5" stroke="#ffffff" stroke-width="1.7" stroke-linecap="round"/>
-        <line x1="7.5" y1="15.8" x2="14" y2="15.8" stroke="#ffffff" stroke-width="1.7" stroke-linecap="round"/>
-      </svg>
-    `;
+    const styleId = (typeof vienixSettings !== 'undefined' && vienixSettings.explorerFileIconStyle)
+      || (window.vienixSettings && window.vienixSettings.explorerFileIconStyle)
+      || 'default';
+    const styleObj = EXPLORER_FILE_ICON_STYLES.find(st => st.id === styleId) || EXPLORER_FILE_ICON_STYLES[0];
+    return styleObj.render(24, fill);
   }
 
   function cleanDisplayMarkdownLine(str) {
