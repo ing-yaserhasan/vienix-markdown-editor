@@ -14462,39 +14462,89 @@ body:not(.wysiwyg-active) .image-resizer-wrapper.is-emoji-wrapper img,
   align-items: center;
   gap: 6px;
   min-width: 0;
+  flex: 1;
+}
+
+.explorer-space-back-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 7px;
+  border: 1px solid rgba(146, 64, 14, 0.22);
+  background: rgba(255, 255, 255, 0.88);
+  color: #92400e;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.15s ease, transform 0.12s ease, border-color 0.15s ease;
+}
+
+.explorer-space-back-btn:hover {
+  background: #ffffff;
+  border-color: rgba(146, 64, 14, 0.42);
+}
+
+.explorer-space-back-btn:active {
+  transform: scale(0.92);
+}
+
+[data-theme="dark"] .explorer-space-back-btn {
+  background: rgba(30, 41, 59, 0.85);
+  color: #fde68a;
+  border-color: rgba(251, 191, 36, 0.3);
+}
+
+.explorer-active-space-path-wrap {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .explorer-active-space-dot {
-  font-size: 0.9rem;
+  font-size: 0.92rem;
   line-height: 1;
+  flex-shrink: 0;
 }
 
+.explorer-promote-space-btn,
 .explorer-back-main-space-btn {
-  border: 1px solid rgba(146, 64, 14, 0.24);
-  background: rgba(255, 255, 255, 0.85);
-  color: #78350f;
+  border: 1px solid rgba(37, 99, 235, 0.28);
+  background: rgba(255, 255, 255, 0.94);
+  color: #1d4ed8;
   font-family: inherit;
   font-size: 0.72rem;
   font-weight: 700;
-  border-radius: 6px;
-  padding: 2px 8px;
+  border-radius: 7px;
+  padding: 4px 9px;
   cursor: pointer;
   white-space: nowrap;
   flex-shrink: 0;
-  transition: background 0.15s ease, transform 0.12s ease;
+  transition: background 0.15s ease, transform 0.12s ease, border-color 0.15s ease;
 }
 
+.explorer-promote-space-btn:hover,
 .explorer-back-main-space-btn:hover {
-  background: #ffffff;
+  background: #eff6ff;
+  border-color: rgba(37, 99, 235, 0.48);
 }
 
+.explorer-promote-space-btn:active,
+.explorer-back-main-space-btn:active {
+  transform: scale(0.96);
+}
+
+[data-theme="dark"] .explorer-promote-space-btn,
 [data-theme="dark"] .explorer-back-main-space-btn {
-  background: rgba(30, 41, 59, 0.8);
-  color: #fde68a;
-  border-color: rgba(251, 191, 36, 0.3);
+  background: rgba(30, 41, 59, 0.88);
+  color: #93c5fd;
+  border-color: rgba(96, 165, 250, 0.35);
+}
+
+[data-theme="dark"] .explorer-promote-space-btn:hover {
+  background: rgba(37, 99, 235, 0.24);
 }
 
 .explorer-spaces-panel {
@@ -14593,7 +14643,40 @@ body:not(.wysiwyg-active) .image-resizer-wrapper.is-emoji-wrapper img,
   color: #e2e8f0;
 }
 
+/* File tiles inside White Spaces Browser */
+.explorer-space-file-icon-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 68px;
+  height: 58px;
+  filter: drop-shadow(0 3px 6px rgba(37, 99, 235, 0.16));
+}
+
+.explorer-space-tile.explorer-space-file-tile.is-previewing {
+  background: rgba(239, 246, 255, 0.92);
+  border-color: rgba(37, 99, 235, 0.45);
+}
+
+[data-theme="dark"] .explorer-space-tile.explorer-space-file-tile.is-previewing {
+  background: rgba(37, 99, 235, 0.22);
+  border-color: rgba(96, 165, 250, 0.5);
+}
+
+.explorer-space-tile-meta {
+  font-size: 0.69rem;
+  font-weight: 500;
+  color: var(--text-secondary, #64748b);
+  opacity: 0.85;
+  line-height: 1.2;
+}
+
+[data-theme="dark"] .explorer-space-tile-meta {
+  color: #94a3b8;
+}
+
 .explorer-space-empty {
+  grid-column: 1 / -1;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -14602,6 +14685,48 @@ body:not(.wysiwyg-active) .image-resizer-wrapper.is-emoji-wrapper img,
   padding: 36px 18px;
   gap: 10px;
   color: var(--text-secondary, #64748b);
+}
+
+.explorer-space-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.explorer-space-empty-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(203, 213, 225, 0.9);
+  background: #f8fafc;
+  color: #1e293b;
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+}
+
+.explorer-space-empty-action-btn:hover {
+  background: #eff6ff;
+  border-color: rgba(59, 130, 246, 0.45);
+  color: #1d4ed8;
+}
+
+[data-theme="dark"] .explorer-space-empty-action-btn {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #e2e8f0;
+}
+
+[data-theme="dark"] .explorer-space-empty-action-btn:hover {
+  background: rgba(59, 130, 246, 0.22);
+  border-color: rgba(96, 165, 250, 0.45);
 }
 
 .explorer-space-empty-icon {

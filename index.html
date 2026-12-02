@@ -31,7 +31,7 @@
     href="https://fonts.googleapis.com/css2?family=Almarai:wght@400;700&family=Cairo:wght@400;600;700&family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&family=Noto+Sans+Arabic:wght@300;400;500;600;700&family=Tajawal:wght@400;500;700;800&family=JetBrains+Mono:wght@400;500;600&family=Fira+Code:wght@400;500&display=swap">
   <link rel="stylesheet" href="https://fonts.googleapis.com/earlyaccess/droidarabicnaskh.css">
   <link rel="stylesheet" href="assets/fonts/tajawal.css">
-  <link rel="stylesheet" href="app/css/style.css?v=obsidian94">
+  <link rel="stylesheet" href="app/css/style.css?v=obsidian95">
   <link rel="stylesheet" href="app/css/classic.css?v=obsidian4">
   <link rel="stylesheet" href="app/css/vienix-audio-ai.css?v=1.1">
 </head>
@@ -1801,14 +1801,25 @@
         title="مسح البحث" style="display:none;">&times;</button>
     </div>
 
-    <!-- شريط المساحة النشطة عند التواجد داخل مساحة غير الرئيسي -->
+    <!-- شريط المساحة النشطة أثناء التصفح داخل مساحة غير الرئيسي -->
     <div class="explorer-active-space-banner" id="explorer-active-space-banner" style="display:none;">
       <div class="explorer-active-space-info">
+        <button type="button" class="explorer-space-back-btn" id="explorer-space-back-btn"
+          onclick="stepBackInsideSpacesPanel()" title="العودة للخلف">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4"
+            stroke-linecap="round" stroke-linejoin="round">
+            <line x1="5" y1="12" x2="19" y2="12" />
+            <polyline points="12 5 19 12 12 19" />
+          </svg>
+        </button>
         <span class="explorer-active-space-dot">📁</span>
-        <span>مساحة: <strong id="explorer-active-space-name"></strong></span>
+        <span class="explorer-active-space-path-wrap" dir="auto">
+          <strong id="explorer-active-space-name"></strong>
+        </span>
       </div>
-      <button type="button" class="explorer-back-main-space-btn" onclick="switchExplorerSpace('main')"
-        title="العودة إلى المساحة الرئيسية">الرئيسي ↩</button>
+      <button type="button" class="explorer-promote-space-btn" id="explorer-promote-space-btn"
+        onclick="promoteCurrentSpaceToMain()"
+        title="تبديل هذه المساحة مع الرئيسي وتعيينها مكان الشجرة الرئيسية بحجراتها الـ 7">تعيين كشجرة رئيسية ⇄</button>
     </div>
 
     <!-- المساحة البيضاء لشبكة المجلدات التنظيمية (Spaces Grid Panel) -->
@@ -4419,7 +4430,7 @@
   <script src="app/js/vienix-idb.js?v=2.5"></script>
 
   <!-- Application Main Script -->
-  <script src="app/js/rtlmd.js?v=obsidian133"></script>
+  <script src="app/js/rtlmd.js?v=obsidian134"></script>
 
   <!-- Storage Health Monitor & Full Workspace Backup Module (Phase 0) -->
   <script src="app/js/storage-backup.js?v=2.6"></script>
@@ -5794,7 +5805,7 @@
   <script src="app/js/vienix-audio-ai.js?v=1.1"></script>
 
   <!-- Mobile & SPA Back Navigation History Manager -->
-  <script src="app/js/vienix-nav-history.js?v=1.2"></script>
+  <script src="app/js/vienix-nav-history.js?v=1.3"></script>
 
   <!-- ═══════ PWA Service Worker & Install Prompt ═══════ -->
   <script>

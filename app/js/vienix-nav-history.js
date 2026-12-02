@@ -558,6 +558,20 @@
       return;
     }
 
+    if (popped.kind === 'space-drill') {
+      if (window._activePreviewTarget && typeof window.hideFilePreview === 'function') {
+        window.hideFilePreview();
+      }
+      if (bridge && typeof bridge.restoreSpacePanelLocation === 'function') {
+        if (!bridge.isExplorerOpen() && typeof window.toggleChambersExplorer === 'function') {
+          window.toggleChambersExplorer(true);
+        }
+        bridge.restoreSpacePanelLocation(popped.prevSpaceId || null, popped.prevFolderPath || []);
+        updateLatestExplorerSnapshot(bridge.getExplorerSnapshot());
+      }
+      return;
+    }
+
     if (popped.kind === 'doc-view') {
       if (popped.restoredViewMode && typeof window.setViewMode === 'function') {
         window.setViewMode(popped.restoredViewMode);
@@ -565,10 +579,13 @@
       if (popped.restoredClassicTab && typeof window.setClassicMobileTab === 'function') {
         window.setClassicMobileTab(popped.restoredClassicTab);
       }
-      if (landingFrame && landingFrame.kind === 'explorer' && bridge) {
+      const explorerLanding = (landingFrame && landingFrame.kind === 'explorer')
+        ? landingFrame
+        : findLatestActiveFrame('explorer');
+      if (explorerLanding && bridge) {
         if (!bridge.isExplorerOpen()) {
           // Mobile: user closed Explorer upon opening file -> bring user straight back to exact Explorer spot
-          bridge.restoreExplorerSnapshot(landingFrame.snapshot);
+          bridge.restoreExplorerSnapshot(explorerLanding.snapshot);
           _openedFileInCurrentExplorer = false;
           return;
         }
@@ -678,12 +695,84 @@
           }
         } else {
           // Closed Explorer manually without opening anything
+          while (dismissMatchingFrame((f) => f.kind === 'space-drill')) {}
           dismissMatchingFrame((f) => f.kind === 'overlay' && f.key === 'explorer-spaces-panel');
           dismissMatchingFrame((f) => f.kind === 'quick-preview');
           dismissMatchingFrame((f) => f.kind === 'explorer');
         }
       }
       return result;
+    });
+
+    // 1b. White Spaces Panel drill-down navigation (Root Grid <-> Space <-> Subfolders)
+    function clearSpaceDrillFrames() {
+      while (dismissMatchingFrame((f) => f.kind === 'space-drill')) {}
+    }
+
+    function wrapSpaceDrillFn(fnName) {
+      wrapGlobalFn(fnName, (orig) => function () {
+        const before = (typeof bridge.getSpacePanelLocation === 'function')
+          ? bridge.getSpacePanelLocation()
+          : { isOpen: false, spaceId: null, folderPath: [] };
+        const result = orig.apply(this, arguments);
+        const after = (typeof bridge.getSpacePanelLocation === 'function')
+          ? bridge.getSpacePanelLocation()
+          : { isOpen: false, spaceId: null, folderPath: [] };
+
+        if (!_bootComplete || _isRestoring) return result;
+        syncAllOverlaysNow();
+
+        const beforePath = Array.isArray(before.folderPath) ? before.folderPath.join('>') : '';
+        const afterPath = Array.isArray(after.folderPath) ? after.folderPath.join('>') : '';
+        const changed = (before.spaceId || '') !== (after.spaceId || '') || beforePath !== afterPath;
+        if (before.isOpen && after.isOpen && changed) {
+          ensureTurn();
+          pushFrame({
+            kind: 'space-drill',
+            prevSpaceId: before.spaceId || null,
+            prevFolderPath: Array.isArray(before.folderPath) ? [...before.folderPath] : []
+          });
+        }
+        if (bridge.isExplorerOpen()) {
+          updateLatestExplorerSnapshot(bridge.getExplorerSnapshot());
+        }
+        return result;
+      });
+    }
+
+    wrapSpaceDrillFn('openSpaceInPanel');
+    wrapSpaceDrillFn('openSpaceSubfolder');
+
+    wrapGlobalFn('stepBackInsideSpacesPanel', (orig) => function () {
+      const result = orig.apply(this, arguments);
+      if (_bootComplete && !_isRestoring && result) {
+        ensureTurn();
+        syncAllOverlaysNow();
+        dismissMatchingFrame((f) => f.kind === 'space-drill');
+        if (bridge.isExplorerOpen()) {
+          updateLatestExplorerSnapshot(bridge.getExplorerSnapshot());
+        }
+      }
+      return result;
+    });
+
+    ['toggleExplorerSpacesPanel', 'switchExplorerSpace', 'promoteSpaceToMainWorkspace'].forEach((fnName) => {
+      wrapGlobalFn(fnName, (orig) => function () {
+        const result = orig.apply(this, arguments);
+        if (_bootComplete && !_isRestoring) {
+          const loc = (typeof bridge.getSpacePanelLocation === 'function')
+            ? bridge.getSpacePanelLocation()
+            : { isOpen: false };
+          if (!loc.isOpen) {
+            clearSpaceDrillFrames();
+            syncAllOverlaysNow();
+            if (bridge.isExplorerOpen()) {
+              updateLatestExplorerSnapshot(bridge.getExplorerSnapshot());
+            }
+          }
+        }
+        return result;
+      });
     });
 
     // 2. Quick Preview show / hide
