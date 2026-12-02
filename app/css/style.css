@@ -7795,35 +7795,68 @@ body.ghost-pron-icons .itb-outer-wrapper:not(.is-card-open) {
   .settings-sidebar {
     width: 100%;
     min-width: unset;
-    flex-direction: row;
-    overflow-x: auto;
+    flex: 0 0 auto;
+    flex-shrink: 0;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 5px;
+    overflow: visible;
     border-left: none;
     border-bottom: 1px solid var(--border-color, rgba(0, 0, 0, 0.08));
-    padding: 8px;
-    gap: 2px;
+    padding: 8px 10px;
+    align-items: stretch;
+  }
+
+  [data-theme="dark"] .settings-sidebar {
+    border-bottom-color: rgba(255, 255, 255, 0.08);
   }
 
   .settings-tab-btn {
     flex-direction: column;
-    gap: 2px;
-    padding: 8px 10px;
-    font-size: 0.72rem;
-    min-width: max-content;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    gap: 3px;
+    padding: 7px 4px 6px;
+    font-size: 0.7rem;
+    line-height: 1.22;
+    min-width: 0;
+    width: 100%;
+    min-height: 48px;
+    border-radius: 10px;
+    border: 1px solid rgba(148, 163, 184, 0.16);
+    background: rgba(255, 255, 255, 0.7);
+  }
+
+  [data-theme="dark"] .settings-tab-btn {
+    background: rgba(255, 255, 255, 0.04);
+    border-color: rgba(255, 255, 255, 0.08);
+  }
+
+  .settings-tab-btn.active {
+    border-color: rgba(99, 102, 241, 0.42);
   }
 
   .settings-tab-btn span:not(.settings-tab-badge) {
-    white-space: nowrap;
+    white-space: normal;
+    word-break: keep-all;
+    max-width: 100%;
+    display: block;
   }
 
   .settings-tab-badge {
     position: absolute;
     top: 2px;
-    left: 2px;
-    font-size: 0.5rem;
+    left: 3px;
+    font-size: 0.48rem;
     padding: 0 4px;
+    margin: 0;
+    line-height: 1.35;
   }
 
   .settings-content {
+    flex: 1 1 auto;
+    min-height: 0;
     padding: 16px;
   }
 
