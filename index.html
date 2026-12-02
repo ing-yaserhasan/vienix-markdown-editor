@@ -31,7 +31,7 @@
     href="https://fonts.googleapis.com/css2?family=Almarai:wght@400;700&family=Cairo:wght@400;600;700&family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&family=Noto+Sans+Arabic:wght@300;400;500;600;700&family=Tajawal:wght@400;500;700;800&family=JetBrains+Mono:wght@400;500;600&family=Fira+Code:wght@400;500&display=swap">
   <link rel="stylesheet" href="https://fonts.googleapis.com/earlyaccess/droidarabicnaskh.css">
   <link rel="stylesheet" href="assets/fonts/tajawal.css">
-  <link rel="stylesheet" href="app/css/style.css?v=obsidian98">
+  <link rel="stylesheet" href="app/css/style.css?v=obsidian99">
   <link rel="stylesheet" href="app/css/classic.css?v=obsidian4">
   <link rel="stylesheet" href="app/css/vienix-audio-ai.css?v=1.1">
 </head>
@@ -3488,6 +3488,54 @@
                     onchange="applySetting('explorerShowFolderAddBtn', this.checked)">
                   <span>إظهار إشارة الإضافة (+) على المجلدات</span>
                 </label>
+                <label class="settings-explorer-checkbox-row" for="s-explorer-show-folder-count">
+                  <input type="checkbox" id="s-explorer-show-folder-count" checked
+                    onchange="applySetting('explorerShowFolderCount', this.checked)">
+                  <span>إظهار عدد الملفات بجانب كل مجلد</span>
+                </label>
+              </div>
+
+              <!-- المسافات والإزاحة داخل شجرة المستكشف -->
+              <div class="settings-explorer-subbox">
+                <div class="settings-explorer-subbox-head">
+                  <span class="settings-explorer-subbox-title">📏 المسافات والإزاحة داخل الشجرة</span>
+                  <span class="settings-explorer-subbox-hint">إزاحة التفرّع وملفاته أفقياً لليسار، وضبط الفراغ بين الملفات وبين المجلدات</span>
+                </div>
+                <div class="settings-explorer-typo-cell" style="margin-bottom: 8px;">
+                  <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <span class="settings-explorer-sublabel">إزاحة التفرّع وملفاته لليسار</span>
+                    <span class="settings-slider-value" id="s-explorer-children-indent-val">افتراضي</span>
+                  </div>
+                  <div class="settings-slider-row">
+                    <input type="range" class="settings-slider" id="s-explorer-children-indent" min="0" max="64" value="9" step="1"
+                      oninput="applySetting('explorerChildrenIndentPx', this.value)">
+                    <button type="button" class="settings-mini-btn" onclick="applySetting('explorerChildrenIndentPx', '')">افتراضي</button>
+                  </div>
+                </div>
+                <div class="settings-explorer-typo-grid">
+                  <div class="settings-explorer-typo-cell">
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                      <span class="settings-explorer-sublabel">الفراغ بين الملفات</span>
+                      <span class="settings-slider-value" id="s-explorer-files-gap-val">افتراضي</span>
+                    </div>
+                    <div class="settings-slider-row">
+                      <input type="range" class="settings-slider" id="s-explorer-files-gap" min="0" max="28" value="8" step="1"
+                        oninput="applySetting('explorerFilesGapPx', this.value)">
+                      <button type="button" class="settings-mini-btn" onclick="applySetting('explorerFilesGapPx', '')">افتراضي</button>
+                    </div>
+                  </div>
+                  <div class="settings-explorer-typo-cell">
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                      <span class="settings-explorer-sublabel">الفراغ بين المجلدات</span>
+                      <span class="settings-slider-value" id="s-explorer-folders-gap-val">افتراضي</span>
+                    </div>
+                    <div class="settings-slider-row">
+                      <input type="range" class="settings-slider" id="s-explorer-folders-gap" min="0" max="32" value="12" step="1"
+                        oninput="applySetting('explorerFoldersGapPx', this.value)">
+                      <button type="button" class="settings-mini-btn" onclick="applySetting('explorerFoldersGapPx', '')">افتراضي</button>
+                    </div>
+                  </div>
+                </div>
               </div>
 
               <!-- أحجام وأشكال أيقونات المجلدات والملفات (SVG) -->
@@ -3503,7 +3551,7 @@
                       <span class="settings-slider-value" id="s-explorer-folder-icon-size-val">افتراضي</span>
                     </div>
                     <div class="settings-slider-row">
-                      <input type="range" class="settings-slider" id="s-explorer-folder-icon-size" min="14" max="44" value="22" step="1"
+                      <input type="range" class="settings-slider" id="s-explorer-folder-icon-size" min="14" max="60" value="22" step="1"
                         oninput="applySetting('explorerFolderIconSize', this.value)">
                       <button type="button" class="settings-mini-btn" onclick="applySetting('explorerFolderIconSize', '')">افتراضي</button>
                     </div>
@@ -4563,7 +4611,7 @@
   <script src="app/js/vienix-idb.js?v=2.5"></script>
 
   <!-- Application Main Script -->
-  <script src="app/js/rtlmd.js?v=obsidian138"></script>
+  <script src="app/js/rtlmd.js?v=obsidian139"></script>
 
   <!-- Storage Health Monitor & Full Workspace Backup Module (Phase 0) -->
   <script src="app/js/storage-backup.js?v=2.6"></script>

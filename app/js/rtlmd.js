@@ -111,6 +111,10 @@
     explorerDrawerBgColor2: '#eef2ff',
     explorerShowCardActions: true,
     explorerShowFolderAddBtn: true,
+    explorerShowFolderCount: true,
+    explorerChildrenIndentPx: '',
+    explorerFilesGapPx: '',
+    explorerFoldersGapPx: '',
     explorerFolderIconSize: '',
     explorerFileIconSize: '',
     explorerFolderIconStyle: 'default',
@@ -334,6 +338,10 @@
       case 'explorerDrawerBgColor2':
       case 'explorerShowCardActions':
       case 'explorerShowFolderAddBtn':
+      case 'explorerShowFolderCount':
+      case 'explorerChildrenIndentPx':
+      case 'explorerFilesGapPx':
+      case 'explorerFoldersGapPx':
       case 'explorerFolderIconSize':
       case 'explorerFileIconSize':
       case 'explorerFolderIconStyle':
@@ -538,7 +546,10 @@
     ['explorerSubtitleFontWeight', '--explorer-subtitle-weight', v => (v && String(v).trim()) ? String(v).trim() : ''],
     ['explorerCardWidthPct', '--explorer-card-width', v => (v !== '' && v !== undefined && !isNaN(parseFloat(v))) ? `${Math.min(100, Math.max(65, parseFloat(v)))}%` : ''],
     ['explorerCardVerticalScale', '--explorer-card-vscale', v => (v !== '' && v !== undefined && !isNaN(parseFloat(v))) ? String(Math.min(100, Math.max(45, parseFloat(v))) / 100) : ''],
-    ['explorerFolderIconSize', '--explorer-folder-icon-size', v => (v !== '' && v !== undefined && !isNaN(parseFloat(v))) ? `${Math.min(44, Math.max(14, parseFloat(v)))}px` : ''],
+    ['explorerChildrenIndentPx', '--explorer-children-indent', v => (v !== '' && v !== undefined && !isNaN(parseFloat(v))) ? `${Math.min(64, Math.max(0, parseFloat(v)))}px` : ''],
+    ['explorerFilesGapPx', '--explorer-files-gap', v => (v !== '' && v !== undefined && !isNaN(parseFloat(v))) ? `${Math.min(28, Math.max(0, parseFloat(v)))}px` : ''],
+    ['explorerFoldersGapPx', '--explorer-folders-gap', v => (v !== '' && v !== undefined && !isNaN(parseFloat(v))) ? `${Math.min(32, Math.max(0, parseFloat(v)))}px` : ''],
+    ['explorerFolderIconSize', '--explorer-folder-icon-size', v => (v !== '' && v !== undefined && !isNaN(parseFloat(v))) ? `${Math.min(60, Math.max(14, parseFloat(v)))}px` : ''],
     ['explorerFileIconSize', '--explorer-file-icon-size', v => (v !== '' && v !== undefined && !isNaN(parseFloat(v))) ? `${Math.min(44, Math.max(14, parseFloat(v)))}px` : '']
   ];
 
@@ -684,6 +695,7 @@
 
     rootEl.classList.toggle('hide-explorer-card-actions', s.explorerShowCardActions === false);
     rootEl.classList.toggle('hide-explorer-folder-add', s.explorerShowFolderAddBtn === false);
+    rootEl.classList.toggle('hide-explorer-folder-count', s.explorerShowFolderCount === false);
   };
 
   function renderExplorerIconStylePickersOnce() {
@@ -745,6 +757,9 @@
     syncSize('s-explorer-subtitle-size', 's-explorer-subtitle-size-val', s.explorerSubtitleFontSize, 13, 'px');
     syncSize('s-explorer-card-width', 's-explorer-card-width-val', s.explorerCardWidthPct, 100, '%');
     syncSize('s-explorer-card-vscale', 's-explorer-card-vscale-val', s.explorerCardVerticalScale, 100, '%');
+    syncSize('s-explorer-children-indent', 's-explorer-children-indent-val', s.explorerChildrenIndentPx, 9, 'px');
+    syncSize('s-explorer-files-gap', 's-explorer-files-gap-val', s.explorerFilesGapPx, 8, 'px');
+    syncSize('s-explorer-folders-gap', 's-explorer-folders-gap-val', s.explorerFoldersGapPx, 12, 'px');
     syncSize('s-explorer-folder-icon-size', 's-explorer-folder-icon-size-val', s.explorerFolderIconSize, 22, 'px');
     syncSize('s-explorer-file-icon-size', 's-explorer-file-icon-size-val', s.explorerFileIconSize, 24, 'px');
 
@@ -752,6 +767,8 @@
     if (chkActions) chkActions.checked = s.explorerShowCardActions !== false;
     const chkFolderAdd = document.getElementById('s-explorer-show-folder-add');
     if (chkFolderAdd) chkFolderAdd.checked = s.explorerShowFolderAddBtn !== false;
+    const chkFolderCount = document.getElementById('s-explorer-show-folder-count');
+    if (chkFolderCount) chkFolderCount.checked = s.explorerShowFolderCount !== false;
 
     const viewPills = document.getElementById('s-explorer-viewmode-pills');
     if (viewPills && typeof getExplorerUiPrefs === 'function') {
@@ -830,6 +847,7 @@
     });
     vienixSettings.explorerShowCardActions = true;
     vienixSettings.explorerShowFolderAddBtn = true;
+    vienixSettings.explorerShowFolderCount = true;
     vienixSettings.explorerFolderIconStyle = 'default';
     vienixSettings.explorerFileIconStyle = 'default';
     window.vienixSettings = vienixSettings;

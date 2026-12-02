@@ -3770,12 +3770,12 @@ body.wysiwyg-active .image-resizer-wrapper.active .resizer-handle {
   padding: 4px 8px 12px 8px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--explorer-folders-gap, 4px);
 }
 
 /* Ù…Ø¬Ù„Ø¯ Ø£ÙˆØ¨Ø³ÙŠØ¯ÙŠØ§Ù† Ø¨Ø¯ÙˆÙ† ÙƒØ±ÙˆØª Ù…ÙØ±ØºØ© ÙˆØ¨Ø¯ÙˆÙ† Ø­ÙˆØ§Ù Ø«Ù‚ÙŠÙ„Ø© */
 .obsidian-folder {
-  margin-bottom: 2px;
+  margin-bottom: 0;
 }
 
 .obsidian-folder-header {
@@ -3849,15 +3849,16 @@ body.wysiwyg-active .image-resizer-wrapper.active .resizer-handle {
 
 /* Ø®Ø· Ø§Ù„ØªÙØ±Ø¹ Ø§Ù„Ø´Ø¬Ø±ÙŠ Ø§Ù„Ù„Ø·ÙŠÙ (Indentation Guide Line) */
 .obsidian-folder-children {
-  margin-right: 12px;
+  margin-right: var(--explorer-children-indent, 12px);
   padding-right: 8px;
   border-right: 1px solid rgba(0, 0, 0, 0.07);
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: var(--explorer-files-gap, 1px);
   margin-top: 2px;
   margin-bottom: 4px;
-  transition: all 0.2s ease;
+  min-width: 0;
+  transition: background-color 0.15s ease;
 }
 
 [data-theme="dark"] .obsidian-folder-children {
@@ -3870,8 +3871,8 @@ body.wysiwyg-active .image-resizer-wrapper.active .resizer-handle {
 
 /* Ø§Ù„Ù…Ø¬Ù„Ø¯Ø§Øª Ø§Ù„ÙØ±Ø¹ÙŠØ© Ø§Ù„Ù…ØªÙØ±Ø¹Ø© (Sub-folders inside Tree) */
 .obsidian-folder.sub-folder {
-  margin-top: 2px;
-  margin-bottom: 2px;
+  margin-top: calc(var(--explorer-folders-gap, 4px) * 0.5);
+  margin-bottom: calc(var(--explorer-folders-gap, 4px) * 0.5);
 }
 
 .obsidian-folder.sub-folder .obsidian-folder-header {
@@ -13439,11 +13440,11 @@ body:not(.wysiwyg-active) .image-resizer-wrapper.is-emoji-wrapper img,
   font-family: var(--explorer-font-family, -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, ui-sans-serif, system-ui, sans-serif) !important;
   font-feature-settings: "liga" 0;
   padding: 8px 10px 18px 10px;
-  gap: 8px;
+  gap: var(--explorer-folders-gap, 12px);
 }
 
 .obsidian-tree.explorer-card-view .obsidian-folder {
-  margin-bottom: 4px;
+  margin-bottom: 0;
 }
 
 .obsidian-tree.explorer-card-view .obsidian-folder-header,
@@ -13536,14 +13537,15 @@ body:not(.wysiwyg-active) .image-resizer-wrapper.is-emoji-wrapper img,
 }
 
 .obsidian-tree.explorer-card-view .obsidian-folder-children {
-  margin-right: 9px;
+  margin-right: var(--explorer-children-indent, 9px);
   padding-right: 9px;
   border-right-width: 2px;
   border-right-style: solid;
   border-right-color: var(--folder-guide-color, rgba(148, 163, 184, 0.35));
-  gap: 8px;
+  gap: var(--explorer-files-gap, 8px);
   margin-top: 5px;
   margin-bottom: 6px;
+  min-width: 0;
 }
 
 /* بطاقات الملفات في نمط العرض الواسع (مطابقة للصور 2 و 3) */
@@ -13746,6 +13748,10 @@ body:not(.wysiwyg-active) .image-resizer-wrapper.is-emoji-wrapper img,
 }
 
 :root.hide-explorer-folder-add .obsidian-tree .explorer-folder-card-btn.is-add {
+  display: none !important;
+}
+
+:root.hide-explorer-folder-count .obsidian-tree .obsidian-folder-count {
   display: none !important;
 }
 
