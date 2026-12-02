@@ -7978,10 +7978,15 @@ function exportDocument(format) {
       const clearBtn = document.getElementById('explorer-search-clear');
       if (clearBtn) clearBtn.style.display = 'none';
 
-      collapsedFolders['book'] = false;
+      delete collapsedFolders['book'];
+      delete collapsedFolders['drafts'];
+      delete collapsedFolders['archive'];
       targetFoldersAfterMount.forEach(f => {
-        if (!f.parent) collapsedFolders[f.key] = false;
+        delete collapsedFolders[f.key];
       });
+      if (focusFolderFile && focusFolderFile.folderKey) {
+        collapsedFolders[focusFolderFile.folderKey] = false;
+      }
 
       updateChambersUI();
       renderChambersExplorerTree();
