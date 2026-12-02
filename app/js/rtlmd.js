@@ -5043,15 +5043,20 @@ function exportDocument(format) {
       return;
     }
     const curSpaceId = getCurrentBrowsingSpaceId();
+    const activeMainId = getActiveSpaceId();
     let targetFallback = null;
-    if (curSpaceId !== DEFAULT_EXPLORER_SPACE_ID && typeof getSpaceFolders === 'function') {
+    if (isSpacesPanelOpen && currentPanelSpaceId && currentPanelSpaceId !== activeMainId && typeof getSpaceFolders === 'function') {
       const spaceFolders = getSpaceFolders(curSpaceId);
       const panelCurFolder = currentPanelFolderPath.length > 0
         ? currentPanelFolderPath[currentPanelFolderPath.length - 1]
         : null;
       if (!folderKey && !contextTargetFolderKey) {
         if (panelCurFolder === SPACE_VIRTUAL_CHAMBERS_FOLDER_KEY) {
-          showToast('هذا مجلد الحجرات المحفوظة — أنشئ الملف داخل مجلد عادي أو اعتمد المساحة كشجرة رئيسية', 'info', 2300);
+          showToast('هذا مجلد الحجرات المحفوظة — أنشئ الملف داخل مجلد مخصص أو اعتمد المساحة كشجرة رئيسية', 'info', 2300);
+          return;
+        }
+        if (panelCurFolder && panelCurFolder.startsWith(SPACE_VIRTUAL_ROLE_PREFIX)) {
+          showToast('لإضافة ملف داخل المجلد الافتراضي لهذه المساحة، اعتمدها كشجرة رئيسية أو أنشئ مجلداً مخصصاً هنا', 'info', 2400);
           return;
         }
         if (panelCurFolder && spaceFolders.some(f => f.key === panelCurFolder)) {
@@ -6959,6 +6964,7 @@ function exportDocument(format) {
   const DEFAULT_EXPLORER_SPACE_ID = 'main';
   const SPACE_CHAMBERS_STORAGE_PREFIX = 'vienix_space_chambers_';
   const SPACE_VIRTUAL_CHAMBERS_FOLDER_KEY = '__space_chambers__';
+  const SPACE_VIRTUAL_ROLE_PREFIX = '__space_role__:';
   let isSpacesPanelOpen = false;
   let currentPanelSpaceId = null; // null = شاشة المساحات الرئيسية | string = تصفح داخل مساحة محددة
   let currentPanelFolderPath = []; // مسار المجلدات الفرعية المفتوحة داخل الشبكة البيضاء
@@ -7016,23 +7022,31 @@ function exportDocument(format) {
   }
 
   function getCurrentBrowsingSpaceId() {
-    if (isSpacesPanelOpen && currentPanelSpaceId && currentPanelSpaceId !== DEFAULT_EXPLORER_SPACE_ID) {
+    if (isSpacesPanelOpen && currentPanelSpaceId) {
       return currentPanelSpaceId;
     }
-    return DEFAULT_EXPLORER_SPACE_ID;
+    return getActiveSpaceId();
   }
 
-  function getSpaceFolders(spaceId = DEFAULT_EXPLORER_SPACE_ID) {
+  function getSpaceFolders(spaceId = getActiveSpaceId()) {
     const all = getAppFolders();
-    if (!spaceId || spaceId === DEFAULT_EXPLORER_SPACE_ID) {
-      return all.filter(f => !f.spaceId || f.spaceId === DEFAULT_EXPLORER_SPACE_ID);
+    const targetId = spaceId || DEFAULT_EXPLORER_SPACE_ID;
+    const isCurrentMain = targetId === getActiveSpaceId();
+    if (targetId === DEFAULT_EXPLORER_SPACE_ID) {
+      return all.filter(f => {
+        if (['book', 'drafts', 'archive'].includes(f.key)) return isCurrentMain;
+        return !f.spaceId || f.spaceId === DEFAULT_EXPLORER_SPACE_ID;
+      });
     }
-    return all.filter(f => f.spaceId === spaceId);
+    return all.filter(f => {
+      if (['book', 'drafts', 'archive'].includes(f.key)) return isCurrentMain;
+      return f.spaceId === targetId;
+    });
   }
   window.getSpaceFolders = getSpaceFolders;
 
   function getSpaceChambersSnapshot(spaceId) {
-    if (!spaceId || spaceId === DEFAULT_EXPLORER_SPACE_ID) return null;
+    if (!spaceId) return null;
     try {
       const raw = getStored(SPACE_CHAMBERS_STORAGE_PREFIX + spaceId);
       if (raw) {
@@ -7044,7 +7058,7 @@ function exportDocument(format) {
   }
 
   function saveSpaceChambersSnapshot(spaceId, snapshot) {
-    if (!spaceId || spaceId === DEFAULT_EXPLORER_SPACE_ID) return;
+    if (!spaceId) return;
     try {
       safeSaveToStorage(SPACE_CHAMBERS_STORAGE_PREFIX + spaceId, JSON.stringify(snapshot || {}));
     } catch (e) {}
@@ -7111,14 +7125,45 @@ function exportDocument(format) {
     `;
   }
 
+  function getParkedDefaultFoldersForSpace(spaceId) {
+    if (!spaceId || spaceId === getActiveSpaceId()) return [];
+    const snap = getSpaceChambersSnapshot(spaceId);
+    const spaceFolders = getSpaceFolders(spaceId);
+    const defaultRoleNames = {
+      book: 'المجلد الرئيسي',
+      drafts: 'المسودات والأفكار السريعة',
+      archive: 'الأرشيف والمفرغات'
+    };
+    const deleted = (snap && Array.isArray(snap.deletedDefaultFolders)) ? snap.deletedDefaultFolders : [];
+    const overrides = (snap && snap.defaultOverrides) || {};
+    const defaultFiles = (snap && snap.defaultFiles) || {};
+
+    const result = [];
+    ['book', 'drafts', 'archive'].forEach(role => {
+      if (deleted.includes(role)) return;
+      const files = Array.isArray(defaultFiles[role]) ? defaultFiles[role] : [];
+      const childCustom = spaceFolders.filter(f => f.parent === role);
+      if (files.length > 0 || childCustom.length > 0) {
+        result.push({
+          role,
+          virtualKey: SPACE_VIRTUAL_ROLE_PREFIX + role,
+          name: overrides[role] || defaultRoleNames[role],
+          files,
+          childrenCount: files.length + childCustom.length
+        });
+      }
+    });
+    return result;
+  }
+
   function sanitizeSpacePanelLocation() {
     if (!currentPanelSpaceId) {
       currentPanelFolderPath = [];
       return;
     }
     const spaces = getExplorerSpaces();
-    const spaceExists = spaces.some(s => s.id === currentPanelSpaceId && !s.isDefault);
-    if (!spaceExists) {
+    const spaceExists = spaces.some(s => s.id === currentPanelSpaceId);
+    if (!spaceExists || currentPanelSpaceId === getActiveSpaceId()) {
       currentPanelSpaceId = null;
       currentPanelFolderPath = [];
       return;
@@ -7128,6 +7173,7 @@ function exportDocument(format) {
       return;
     }
     const spaceFolders = getSpaceFolders(currentPanelSpaceId);
+    const parkedDefaults = getParkedDefaultFoldersForSpace(currentPanelSpaceId);
     const validPath = [];
     for (const key of currentPanelFolderPath) {
       if (key === SPACE_VIRTUAL_CHAMBERS_FOLDER_KEY) {
@@ -7135,6 +7181,13 @@ function exportDocument(format) {
           validPath.push(key);
         }
         break;
+      }
+      if (key.startsWith(SPACE_VIRTUAL_ROLE_PREFIX)) {
+        const role = key.slice(SPACE_VIRTUAL_ROLE_PREFIX.length);
+        if (validPath.length === 0 && parkedDefaults.some(d => d.role === role)) {
+          validPath.push(key);
+        }
+        continue;
       }
       const match = spaceFolders.find(f => f.key === key);
       if (!match) break;
@@ -7146,13 +7199,14 @@ function exportDocument(format) {
   function updateExplorerSpaceHeaderUI() {
     sanitizeSpacePanelLocation();
     const spaces = getExplorerSpaces();
-    const isInsideCustomSpace = !!(isSpacesPanelOpen && currentPanelSpaceId && currentPanelSpaceId !== DEFAULT_EXPLORER_SPACE_ID);
-    const panelSpace = isInsideCustomSpace ? spaces.find(s => s.id === currentPanelSpaceId) : null;
+    const curActiveId = getActiveSpaceId();
+    const isInsideBrowsedSpace = !!(isSpacesPanelOpen && currentPanelSpaceId);
+    const panelSpace = isInsideBrowsedSpace ? spaces.find(s => s.id === currentPanelSpaceId) : null;
 
     const spacesBtn = document.getElementById('btn-explorer-spaces');
     if (spacesBtn) {
       spacesBtn.classList.toggle('active', !!isSpacesPanelOpen);
-      spacesBtn.classList.toggle('has-custom-space', spaces.length > 1);
+      spacesBtn.classList.toggle('has-custom-space', curActiveId !== DEFAULT_EXPLORER_SPACE_ID || spaces.length > 1);
       spacesBtn.setAttribute('aria-pressed', isSpacesPanelOpen ? 'true' : 'false');
     }
 
@@ -7160,7 +7214,7 @@ function exportDocument(format) {
     if (newFolderBtn) {
       if (!isSpacesPanelOpen) {
         newFolderBtn.title = 'إنشاء مجلد جديد';
-      } else if (isInsideCustomSpace) {
+      } else if (isInsideBrowsedSpace) {
         newFolderBtn.title = currentPanelFolderPath.length > 0
           ? 'إنشاء مجلد فرعي داخل هذا المجلد'
           : `إنشاء مجلد داخل مساحة "${panelSpace ? panelSpace.name : ''}"`;
@@ -7172,7 +7226,7 @@ function exportDocument(format) {
 
     const searchInput = document.getElementById('explorer-search-input');
     if (searchInput) {
-      if (isInsideCustomSpace && panelSpace) {
+      if (isInsideBrowsedSpace && panelSpace) {
         searchInput.placeholder = `بحث داخل مساحة "${panelSpace.name}"...`;
       } else if (isSpacesPanelOpen) {
         searchInput.placeholder = 'بحث في المساحات التنظيمية...';
@@ -7185,11 +7239,22 @@ function exportDocument(format) {
     const nameEl = document.getElementById('explorer-active-space-name');
     const promoteBtn = document.getElementById('explorer-promote-space-btn');
     if (banner && nameEl) {
-      if (isInsideCustomSpace && panelSpace) {
+      if (isInsideBrowsedSpace && panelSpace) {
+        const parkedDefaultNames = {
+          book: 'المجلد الرئيسي',
+          drafts: 'المسودات والأفكار السريعة',
+          archive: 'الأرشيف والمفرغات'
+        };
+        const snap = getSpaceChambersSnapshot(panelSpace.id);
+        const snapOverrides = (snap && snap.defaultOverrides) || {};
         if (currentPanelFolderPath.length > 0) {
           const spaceFolders = getSpaceFolders(panelSpace.id);
           const names = currentPanelFolderPath.map(fk => {
             if (fk === SPACE_VIRTUAL_CHAMBERS_FOLDER_KEY) return 'الحجرات المحفوظة (1–7)';
+            if (fk.startsWith(SPACE_VIRTUAL_ROLE_PREFIX)) {
+              const role = fk.slice(SPACE_VIRTUAL_ROLE_PREFIX.length);
+              return snapOverrides[role] || parkedDefaultNames[role] || role;
+            }
             const found = spaceFolders.find(f => f.key === fk);
             return found ? found.name : fk;
           });
@@ -7198,7 +7263,7 @@ function exportDocument(format) {
           nameEl.textContent = `مساحة: ${panelSpace.name}`;
         }
         if (promoteBtn) {
-          promoteBtn.title = `تبديل مساحة "${panelSpace.name}" لتصبح الشجرة الرئيسية بحجراتها الـ 7`;
+          promoteBtn.title = `إظهار مساحة "${panelSpace.name}" كشجرة رئيسية مع حجراتها الـ 7 دون تغيير الأسماء`;
         }
         banner.style.display = 'flex';
       } else {
@@ -7227,14 +7292,16 @@ function exportDocument(format) {
 
     sanitizeSpacePanelLocation();
     const spaces = getExplorerSpaces();
+    const curActiveSpaceId = getActiveSpaceId();
     const q = (explorerSearchFilter || '').trim().toLowerCase();
     const uiPrefs = typeof getExplorerUiPrefs === 'function' ? getExplorerUiPrefs() : { fileColors: {} };
     const fileColors = (uiPrefs && uiPrefs.fileColors) || {};
 
-    // الحالة 1: التصفح داخل مساحة مخصصة (غير الرئيسي) - عرض المجلدات والملفات داخل الشبكة البيضاء
-    if (currentPanelSpaceId && currentPanelSpaceId !== DEFAULT_EXPLORER_SPACE_ID) {
+    // الحالة 1: التصفح داخل مساحة غير معروضة حالياً كشجرة رئيسية - عرض المجلدات والملفات داخل الشبكة البيضاء
+    if (currentPanelSpaceId && currentPanelSpaceId !== curActiveSpaceId) {
       const spaceObj = spaces.find(s => s.id === currentPanelSpaceId);
       const spaceFolders = getSpaceFolders(currentPanelSpaceId);
+      const parkedDefaults = getParkedDefaultFoldersForSpace(currentPanelSpaceId);
       const currentFolderKey = currentPanelFolderPath.length > 0
         ? currentPanelFolderPath[currentPanelFolderPath.length - 1]
         : null;
@@ -7275,22 +7342,37 @@ function exportDocument(format) {
         return;
       }
 
-      // ب) التصفح داخل جذر المساحة أو داخل مجلد / مجلد فرعي منها
+      // ب) التصفح داخل مجلد نظامي مركون (__space_role__:book/drafts/archive) أو مجلد مخصص أو جذر المساحة
+      const isVirtualRole = !!(currentFolderKey && currentFolderKey.startsWith(SPACE_VIRTUAL_ROLE_PREFIX));
+      const virtualRoleName = isVirtualRole ? currentFolderKey.slice(SPACE_VIRTUAL_ROLE_PREFIX.length) : null;
+      const effectiveParentKey = isVirtualRole ? virtualRoleName : currentFolderKey;
+
       const levelFolders = spaceFolders.filter(f => {
         if (q) {
           return (f.name || '').toLowerCase().includes(q);
         }
-        return (f.parent || null) === currentFolderKey;
+        return (f.parent || null) === effectiveParentKey;
       });
 
-      const levelFiles = currentFolderKey
-        ? getFolderFiles(currentFolderKey).filter(f => {
-            if (!q) return true;
-            return (f.title || '').toLowerCase().includes(q) || (f.content || '').toLowerCase().includes(q) || String(f.num) === q;
-          }).sort((a, b) => (a.num || 0) - (b.num || 0))
-        : [];
+      let levelFiles = [];
+      let isParkedDefaultFiles = false;
+      if (isVirtualRole) {
+        const parkedObj = parkedDefaults.find(d => d.role === virtualRoleName);
+        const rawFiles = parkedObj ? parkedObj.files : [];
+        isParkedDefaultFiles = true;
+        levelFiles = rawFiles.filter(f => {
+          if (!q) return true;
+          return (f.title || '').toLowerCase().includes(q) || (f.content || '').toLowerCase().includes(q) || String(f.num) === q;
+        }).sort((a, b) => (a.num || 0) - (b.num || 0));
+      } else if (currentFolderKey) {
+        levelFiles = getFolderFiles(currentFolderKey).filter(f => {
+          if (!q) return true;
+          return (f.title || '').toLowerCase().includes(q) || (f.content || '').toLowerCase().includes(q) || String(f.num) === q;
+        }).sort((a, b) => (a.num || 0) - (b.num || 0));
+      }
 
       const snapChambers = (!currentFolderKey && !q) ? getSpaceNonEmptySnapshotChambers(currentPanelSpaceId) : [];
+      const rootParkedDefaults = (!currentFolderKey && !q) ? parkedDefaults : [];
       const tiles = [];
 
       if (snapChambers.length > 0) {
@@ -7305,6 +7387,20 @@ function exportDocument(format) {
           </button>
         `);
       }
+
+      rootParkedDefaults.forEach(pd => {
+        tiles.push(`
+          <button type="button"
+                  class="explorer-space-tile explorer-space-snap-default-tile"
+                  data-virtual-role="${escapeHtml(pd.role)}"
+                  onclick="openSpaceSubfolder('${escapeHtml(pd.virtualKey)}')"
+                  title="${escapeHtml(pd.name)} — انقر للتصفح">
+            <span class="explorer-space-icon-wrap">${buildClassicSpaceFolderSvg()}</span>
+            <span class="explorer-space-label" dir="auto">${escapeHtml(pd.name)}</span>
+            <span class="explorer-space-tile-meta">${pd.childrenCount} عنصر</span>
+          </button>
+        `);
+      });
 
       levelFolders.forEach(f => {
         const subItemsCount = countSpaceGridFolderItems(f.key, spaceFolders);
@@ -7327,37 +7423,52 @@ function exportDocument(format) {
         const formattedNum = String(file.num || 1).padStart(2, '0');
         const colorTargetId = `file_${file.id}`;
         const fileColor = fileColors[colorTargetId] || '#2563eb';
-        const isViewingInChamber = (activeExplorerFile && activeExplorerFile.folderKey === currentFolderKey && activeExplorerFile.fileId === file.id && activeChamber >= 8);
-        const isPreviewingFile = !!(window._activePreviewTarget && window._activePreviewTarget.type === 'folder_file' && window._activePreviewTarget.fileId === file.id);
         const isFilled = !!(file.content && file.content.trim().length > 0);
-        tiles.push(`
-          <button type="button"
-                  class="explorer-space-tile explorer-space-file-tile ${isViewingInChamber ? 'is-active' : ''} ${isPreviewingFile ? 'is-previewing' : ''}"
-                  id="space-file-${escapeHtml(file.id)}"
-                  data-folder-key="${escapeHtml(currentFolderKey)}"
-                  data-file-id="${escapeHtml(file.id)}"
-                  onclick="handleSpaceFileTileClick(event, '${escapeHtml(currentFolderKey)}', '${escapeHtml(file.id)}')"
-                  oncontextmenu="handleFolderFileContextMenu(event, '${escapeHtml(currentFolderKey)}', '${escapeHtml(file.id)}')"
-                  title="${escapeHtml(file.title)} — نقرة للمعاينة، نقرتان للعرض، مطولاً للخيارات">
-            <span class="explorer-space-file-icon-wrap">${buildSpaceDocumentTileSvg(fileColor)}</span>
-            <span class="explorer-space-label" dir="auto">${escapeHtml(file.title)}</span>
-            <span class="explorer-space-tile-meta">${formattedNum} • ${isFilled ? 'مكتوب' : 'فارغ'}</span>
-          </button>
-        `);
+        if (isParkedDefaultFiles) {
+          const isPreviewingSnap = !!(window._activePreviewTarget && window._activePreviewTarget.type === 'space_snapshot_default_file' && window._activePreviewTarget.fileId === file.id);
+          tiles.push(`
+            <button type="button"
+                    class="explorer-space-tile explorer-space-file-tile explorer-space-snap-file-tile ${isPreviewingSnap ? 'is-previewing' : ''}"
+                    id="space-snap-file-${escapeHtml(file.id)}"
+                    onclick="handleSpaceSnapshotDefaultFileClick(event, '${escapeHtml(currentPanelSpaceId)}', '${escapeHtml(virtualRoleName)}', '${escapeHtml(file.id)}')"
+                    title="${escapeHtml(file.title)} — انقر للمعاينة السريعة">
+              <span class="explorer-space-file-icon-wrap">${buildSpaceDocumentTileSvg(fileColor)}</span>
+              <span class="explorer-space-label" dir="auto">${escapeHtml(file.title)}</span>
+              <span class="explorer-space-tile-meta">${formattedNum} • ${isFilled ? 'مكتوب' : 'فارغ'}</span>
+            </button>
+          `);
+        } else {
+          const isViewingInChamber = (activeExplorerFile && activeExplorerFile.folderKey === currentFolderKey && activeExplorerFile.fileId === file.id && activeChamber >= 8);
+          const isPreviewingFile = !!(window._activePreviewTarget && window._activePreviewTarget.type === 'folder_file' && window._activePreviewTarget.fileId === file.id);
+          tiles.push(`
+            <button type="button"
+                    class="explorer-space-tile explorer-space-file-tile ${isViewingInChamber ? 'is-active' : ''} ${isPreviewingFile ? 'is-previewing' : ''}"
+                    id="space-file-${escapeHtml(file.id)}"
+                    data-folder-key="${escapeHtml(currentFolderKey)}"
+                    data-file-id="${escapeHtml(file.id)}"
+                    onclick="handleSpaceFileTileClick(event, '${escapeHtml(currentFolderKey)}', '${escapeHtml(file.id)}')"
+                    oncontextmenu="handleFolderFileContextMenu(event, '${escapeHtml(currentFolderKey)}', '${escapeHtml(file.id)}')"
+                    title="${escapeHtml(file.title)} — نقرة للمعاينة، نقرتان للعرض، مطولاً للخيارات">
+              <span class="explorer-space-file-icon-wrap">${buildSpaceDocumentTileSvg(fileColor)}</span>
+              <span class="explorer-space-label" dir="auto">${escapeHtml(file.title)}</span>
+              <span class="explorer-space-tile-meta">${formattedNum} • ${isFilled ? 'مكتوب' : 'فارغ'}</span>
+            </button>
+          `);
+        }
       });
 
       if (tiles.length === 0) {
         if (q) {
           grid.innerHTML = `<div class="explorer-spaces-empty-msg">لا توجد مجلدات أو ملفات مطابقة لـ "${escapeHtml(q)}"</div>`;
-        } else if (currentFolderKey) {
+        } else if (effectiveParentKey) {
           grid.innerHTML = `
             <div class="explorer-space-empty">
               <div class="explorer-space-empty-icon">📂</div>
               <div class="explorer-space-empty-title">هذا المجلد فارغ حالياً</div>
               <div class="explorer-space-empty-sub">يمكنك إنشاء ملف أو مجلد فرعي مباشرة داخل هذا المجلد وستظل جميعها داخل هذه المساحة.</div>
               <div class="explorer-space-empty-actions">
-                <button type="button" class="explorer-space-empty-action-btn" onclick="openNewFileModal('${escapeHtml(currentFolderKey)}')">+ ملف جديد</button>
-                <button type="button" class="explorer-space-empty-action-btn" onclick="openNewFolderModal('${escapeHtml(currentFolderKey)}')">+ مجلد فرعي</button>
+                ${!isParkedDefaultFiles ? `<button type="button" class="explorer-space-empty-action-btn" onclick="openNewFileModal('${escapeHtml(effectiveParentKey)}')">+ ملف جديد</button>` : ''}
+                <button type="button" class="explorer-space-empty-action-btn" onclick="openNewFolderModal('${escapeHtml(effectiveParentKey)}')">+ مجلد فرعي</button>
               </div>
             </div>
           `;
@@ -7366,7 +7477,7 @@ function exportDocument(format) {
             <div class="explorer-space-empty">
               <div class="explorer-space-empty-icon">📁</div>
               <div class="explorer-space-empty-title">لا توجد مجلدات داخل "${escapeHtml(spaceObj ? spaceObj.name : '')}" بعد</div>
-              <div class="explorer-space-empty-sub">أنشئ مجلداً جديداً أو اجلب مجلدات إلى هذه المساحة، ثم اعتمدها كشجرة رئيسية متى شئت.</div>
+              <div class="explorer-space-empty-sub">أنشئ مجلداً جديداً أو اجلب مجلدات إلى هذه المساحة، ثم عيّنها كشجرة رئيسية متى شئت.</div>
               <div class="explorer-space-empty-actions">
                 <button type="button" class="explorer-space-empty-action-btn" onclick="openNewFolderModal()">+ مجلد جديد</button>
                 <button type="button" class="explorer-space-empty-action-btn" onclick="openPullFoldersIntoSpaceModal('${escapeHtml(currentPanelSpaceId)}')">📥 جلب مجلدات</button>
@@ -7381,32 +7492,34 @@ function exportDocument(format) {
       if (isSpacesPanelOpen) {
         let totalSpaceFiles = 0;
         spaceFolders.forEach(f => { totalSpaceFiles += getFolderFiles(f.key).length; });
+        parkedDefaults.forEach(pd => { totalSpaceFiles += pd.files.length; });
         const foldersCountEl = document.getElementById('explorer-folders-count');
         const filesCountEl = document.getElementById('explorer-files-count');
-        if (foldersCountEl) foldersCountEl.textContent = `${spaceObj ? spaceObj.name : ''} • ${spaceFolders.length} مجلدات`;
+        if (foldersCountEl) foldersCountEl.textContent = `${spaceObj ? spaceObj.name : ''} • ${spaceFolders.length + parkedDefaults.length} مجلدات`;
         if (filesCountEl) filesCountEl.textContent = `${totalSpaceFiles} ملف`;
       }
       return;
     }
 
-    // الحالة 2: شاشة المساحات الرئيسية (الجذر: الرئيسي + المساحات المخصصة)
+    // الحالة 2: شاشة المساحات الرئيسية (الجذر: جميع المساحات مع بقاء كل مساحة باسمها ومحتواها)
     const filtered = q ? spaces.filter(s => s.name.toLowerCase().includes(q)) : spaces;
 
     if (filtered.length === 0) {
       grid.innerHTML = `<div class="explorer-spaces-empty-msg">لا توجد مساحات مطابقة لـ "${escapeHtml(q)}"</div>`;
     } else {
       grid.innerHTML = filtered.map(space => {
-        const isMain = space.id === DEFAULT_EXPLORER_SPACE_ID;
+        const isActiveMain = space.id === curActiveSpaceId;
         const folderSvg = buildClassicSpaceFolderSvg();
         return `
           <button type="button"
-                  class="explorer-space-tile ${isMain ? 'is-active' : ''}"
+                  class="explorer-space-tile ${isActiveMain ? 'is-active' : ''}"
                   data-space-id="${escapeHtml(space.id)}"
                   onclick="handleSpaceTileClick(event, '${escapeHtml(space.id)}')"
                   oncontextmenu="handleSpaceTileContextMenu(event, '${escapeHtml(space.id)}')"
-                  title="${escapeHtml(space.name)}${space.isDefault ? ' (الشجرة الرئيسية النشطة حالياً)' : ' — انقر للتصفح هنا أو اضغط مطولاً للخيارات'}">
+                  title="${escapeHtml(space.name)}${isActiveMain ? ' (الشجرة الرئيسية الحالية — انقر للعرض)' : ' — انقر للتصفح هنا أو اضغط مطولاً للخيارات'}">
             <span class="explorer-space-icon-wrap">${folderSvg}</span>
             <span class="explorer-space-label" dir="auto">${escapeHtml(space.name)}</span>
+            ${isActiveMain ? '<span class="explorer-space-active-badge">الرئيسية الآن</span>' : ''}
           </button>
         `;
       }).join('');
@@ -7414,24 +7527,24 @@ function exportDocument(format) {
 
     // تحديث عداد التذييل ليعرض الإجمالي عبر المساحات عندما تكون اللوحة البيضاء مفتوحة
     if (isSpacesPanelOpen) {
-      const allFolders = getAppFolders();
+      const allCustom = getCustomFoldersList();
       let totalFilesCount = 0;
-      allFolders.forEach(f => {
-        totalFilesCount += getFolderFiles(f.key).length;
-      });
+      allCustom.forEach(f => { totalFilesCount += getFolderFiles(f.key).length; });
+      ['book', 'drafts', 'archive'].forEach(r => { totalFilesCount += getFolderFiles(r).length; });
       for (let i = 1; i <= TOTAL_CHAMBERS; i++) {
         if ((getChamberContent(i) || '').trim().length > 0 || i <= 7) totalFilesCount += 1;
       }
       const foldersCountEl = document.getElementById('explorer-folders-count');
       const filesCountEl = document.getElementById('explorer-files-count');
-      if (foldersCountEl) foldersCountEl.textContent = `${spaces.length} مساحات • ${allFolders.length} مجلدات`;
+      if (foldersCountEl) foldersCountEl.textContent = `${spaces.length} مساحات • ${allCustom.length + 3} مجلدات`;
       if (filesCountEl) filesCountEl.textContent = `${totalFilesCount} ملف`;
     }
   }
 
   window.openSpaceInPanel = function (spaceId) {
-    if (!spaceId || spaceId === DEFAULT_EXPLORER_SPACE_ID) {
-      window.switchExplorerSpace(DEFAULT_EXPLORER_SPACE_ID);
+    if (!spaceId) return;
+    if (spaceId === getActiveSpaceId()) {
+      window.toggleExplorerSpacesPanel(false);
       return;
     }
     const spaces = getExplorerSpaces();
@@ -7457,6 +7570,11 @@ function exportDocument(format) {
     if (!currentPanelSpaceId || !folderKey) return;
     if (folderKey === SPACE_VIRTUAL_CHAMBERS_FOLDER_KEY) {
       currentPanelFolderPath = [SPACE_VIRTUAL_CHAMBERS_FOLDER_KEY];
+    } else if (folderKey.startsWith(SPACE_VIRTUAL_ROLE_PREFIX)) {
+      const role = folderKey.slice(SPACE_VIRTUAL_ROLE_PREFIX.length);
+      const parked = getParkedDefaultFoldersForSpace(currentPanelSpaceId);
+      if (!parked.some(d => d.role === role)) return;
+      currentPanelFolderPath = [folderKey];
     } else {
       const spaceFolders = getSpaceFolders(currentPanelSpaceId);
       const exists = spaceFolders.find(f => f.key === folderKey);
@@ -7552,6 +7670,32 @@ function exportDocument(format) {
     }
   };
 
+  window.handleSpaceSnapshotDefaultFileClick = function (e, spaceId, role, fileId) {
+    if (Date.now() - lastLongPressTriggerTime < 500) return;
+    if (e && e.stopPropagation) e.stopPropagation();
+    const parked = getParkedDefaultFoldersForSpace(spaceId);
+    const roleObj = parked.find(d => d.role === role);
+    const file = roleObj && roleObj.files ? roleObj.files.find(f => f.id === fileId) : null;
+    if (!file) return;
+    const formattedNum = file.num ? String(file.num).padStart(2, '0') : '';
+    const previewKey = `snapdf_${spaceId}_${role}_${fileId}`;
+    const activePrev = window._activePreviewTarget;
+    if (activePrev && activePrev.type === 'space_snapshot_default_file' && activePrev.id === previewKey) {
+      if (typeof window.hideFilePreview === 'function') window.hideFilePreview();
+      return;
+    }
+    if (typeof window.showFilePreview === 'function') {
+      window.showFilePreview({
+        type: 'space_snapshot_default_file',
+        id: previewKey,
+        fileId: file.id,
+        title: formattedNum ? `${formattedNum} • ${file.title}` : file.title,
+        content: file.content || '',
+        onOpen: () => window.promoteSpaceToMainWorkspace(spaceId, null, { folderKey: role, fileId: file.id })
+      });
+    }
+  };
+
   window.toggleExplorerSpacesPanel = function (forceState) {
     const nextState = typeof forceState === 'boolean' ? forceState : !isSpacesPanelOpen;
     if (isSpacesPanelOpen === nextState) return;
@@ -7581,21 +7725,20 @@ function exportDocument(format) {
   window.handleSpaceTileClick = function (e, spaceId) {
     if (Date.now() - lastLongPressTriggerTime < 500) return;
     if (e && e.stopPropagation) e.stopPropagation();
-    if (!spaceId || spaceId === DEFAULT_EXPLORER_SPACE_ID) {
-      window.switchExplorerSpace(DEFAULT_EXPLORER_SPACE_ID);
+    if (!spaceId || spaceId === getActiveSpaceId()) {
+      window.toggleExplorerSpacesPanel(false);
     } else {
       window.openSpaceInPanel(spaceId);
     }
   };
 
   window.switchExplorerSpace = function (spaceId) {
-    // في التصميم الجديد: الدخول إلى مساحة مخصصة يتم داخل الشبكة البيضاء حتى تعيينها كشجرة رئيسية
-    if (spaceId && spaceId !== DEFAULT_EXPLORER_SPACE_ID) {
-      window.openSpaceInPanel(spaceId);
+    const resolvedId = spaceId || DEFAULT_EXPLORER_SPACE_ID;
+    if (resolvedId !== getActiveSpaceId()) {
+      window.openSpaceInPanel(resolvedId);
       return;
     }
 
-    setActiveSpaceId(DEFAULT_EXPLORER_SPACE_ID);
     isSpacesPanelOpen = false;
     currentPanelSpaceId = null;
     currentPanelFolderPath = [];
@@ -7613,14 +7756,21 @@ function exportDocument(format) {
   };
 
   window.promoteCurrentSpaceToMain = function () {
-    if (!currentPanelSpaceId || currentPanelSpaceId === DEFAULT_EXPLORER_SPACE_ID) return;
+    if (!currentPanelSpaceId) return;
     window.promoteSpaceToMainWorkspace(currentPanelSpaceId);
   };
 
-  window.promoteSpaceToMainWorkspace = function (targetSpaceId, focusChamberNum) {
+  // تعيين المساحة المحددة كشجرة رئيسية نشطة مع الحجرات الـ 7 دون تغيير أسماء المساحات أو نقل مجلداتها من مكانها
+  window.promoteSpaceToMainWorkspace = function (targetSpaceId, focusChamberNum, focusFolderFile) {
     const spaces = getExplorerSpaces();
-    const targetSpace = spaces.find(s => s.id === targetSpaceId && !s.isDefault);
+    const targetSpace = spaces.find(s => s.id === targetSpaceId);
     if (!targetSpace) return;
+
+    const prevActiveSpaceId = getActiveSpaceId();
+    if (targetSpaceId === prevActiveSpaceId && !focusChamberNum && !focusFolderFile) {
+      window.toggleExplorerSpacesPanel(false);
+      return;
+    }
 
     try {
       if (window._activePreviewTarget && typeof window.hideFilePreview === 'function') {
@@ -7634,7 +7784,7 @@ function exportDocument(format) {
       persistDocHistory(getActiveDocumentKey());
       saveCurrentDocScroll();
 
-      // 1. تفريغ ما في المحرر الحالي داخل الحجرة أو الملف النشط قبل التبديل
+      // 1. حفظ ما في المحرر الحالي داخل المساحة النشطة قبل استبدال العرض بالشجرة الرئيسية
       const currentVal = isClassicMode ? (classicEditor?.value || editor?.value || '') : (editor?.value || '');
       if (activeChamber <= 7) {
         setChamberContent(activeChamber, currentVal);
@@ -7643,12 +7793,18 @@ function exportDocument(format) {
         safeSaveToStorage('vienix_chamber_8', currentVal);
       }
 
-      // 2. أخذ لقطة آمنة كاملة للمساحة الرئيسية الحالية (الحجرات 1-7 + المجلدات الافتراضية)
+      // 2. أخذ لقطة مستقلة للمساحة السابقة (الحجرات 1-7 + الملفات الافتراضية book/drafts/archive) دون المساس بمجلدات أي مساحة
       const curOverrides = getFolderOverrides();
       const outgoingDefaultOverrides = {};
       ['book', 'drafts', 'archive'].forEach(role => {
         if (curOverrides[role]) outgoingDefaultOverrides[role] = curOverrides[role];
       });
+
+      const outgoingDefaultFiles = {
+        book: getFolderFiles('book'),
+        drafts: getFolderFiles('drafts'),
+        archive: getFolderFiles('archive')
+      };
 
       const outgoingChambers = {};
       const outgoingMetas = {};
@@ -7657,166 +7813,59 @@ function exportDocument(format) {
         outgoingMetas[i] = Object.assign({}, getChamberMeta(i), { folder: 'book' });
       }
 
+      // التأكد أن الملف النشط المحفوظ في اللقطة يتبع فعلاً للمساحة المغادرة
+      const prevSpaceFolders = getSpaceFolders(prevActiveSpaceId);
+      let outgoingActiveFile = null;
+      let outgoingActiveCh = (activeChamber >= 1 && activeChamber <= 8) ? activeChamber : 1;
+      if (outgoingActiveCh === 8 && activeExplorerFile && activeExplorerFile.folderKey) {
+        const belongsToPrev = prevSpaceFolders.some(f => f.key === activeExplorerFile.folderKey);
+        if (belongsToPrev) {
+          outgoingActiveFile = Object.assign({}, activeExplorerFile);
+        } else {
+          outgoingActiveCh = 1;
+        }
+      }
+
       const outgoingSnapshot = {
         chambers: outgoingChambers,
         chamberMetas: outgoingMetas,
         chambersOrder: getChambersOrder(),
-        activeChamber: (activeChamber >= 1 && activeChamber <= 8) ? activeChamber : 1,
-        activeExplorerFile: activeExplorerFile ? Object.assign({}, activeExplorerFile) : null,
+        activeChamber: outgoingActiveCh,
+        activeExplorerFile: outgoingActiveFile,
+        defaultFiles: outgoingDefaultFiles,
         defaultOverrides: outgoingDefaultOverrides,
         deletedDefaultFolders: getDeletedDefaultFolders()
       };
 
+      saveSpaceChambersSnapshot(prevActiveSpaceId, outgoingSnapshot);
+
+      // 3. قراءة لقطة المساحة الهدف المراد عرضها على الشجرة الرئيسية الآن (تبقى باسمها ومجلداتها كما هي)
       const incomingSnapshot = getSpaceChambersSnapshot(targetSpaceId) || {
         chambers: {},
         chamberMetas: {},
         chambersOrder: [1, 2, 3, 4, 5, 6, 7, 8],
         activeChamber: 1,
         activeExplorerFile: null,
+        defaultFiles: { book: [], drafts: [], archive: [] },
         defaultOverrides: {},
         deletedDefaultFolders: []
       };
 
-      // 3. حفظ ونسخ ملفات المجلدات الافتراضية للمساحة الرئيسية الحالية بأمان داخل مجلدات حاملة في المساحة الهدف
-      const customFolders = getCustomFoldersList();
-      const defaultRoleNames = {
-        book: 'المجلد الرئيسي',
-        drafts: 'المسودات والأفكار السريعة',
-        archive: 'الأرشيف والمفرغات'
-      };
-      const defaultRoleDescs = {
-        book: 'المجلد الرئيسي المحفوظ من الشجرة السابقة',
-        drafts: 'المسودات المحفوظة من الشجرة السابقة',
-        archive: 'الأرشيف المحفوظ من الشجرة السابقة'
-      };
-
-      const outgoingDefaultFiles = {};
       ['book', 'drafts', 'archive'].forEach(role => {
-        outgoingDefaultFiles[role] = getFolderFiles(role);
-      });
-
-      // استخراج المجلدات الحاملة القديمة داخل المساحة الهدف لإرجاع ملفاتها وأبنائها للشجرة الرئيسية
-      const incomingCarrierByRole = {};
-      const incomingCarrierKeyToRole = {};
-      const incomingDefaultFiles = { book: [], drafts: [], archive: [] };
-
-      customFolders.forEach(f => {
-        if (f.spaceId === targetSpaceId && f._originDefaultRole && ['book', 'drafts', 'archive'].includes(f._originDefaultRole)) {
-          incomingCarrierByRole[f._originDefaultRole] = f;
-          incomingCarrierKeyToRole[f.key] = f._originDefaultRole;
+        const roleFiles = (incomingSnapshot.defaultFiles && Array.isArray(incomingSnapshot.defaultFiles[role]))
+          ? incomingSnapshot.defaultFiles[role]
+          : [];
+        saveFolderFiles(role, roleFiles);
+        delete curOverrides[role];
+        if (incomingSnapshot.defaultOverrides && incomingSnapshot.defaultOverrides[role]) {
+          curOverrides[role] = incomingSnapshot.defaultOverrides[role];
         }
       });
-
-      Object.keys(incomingCarrierByRole).forEach(role => {
-        const carrier = incomingCarrierByRole[role];
-        incomingDefaultFiles[role] = getFolderFiles(carrier.key);
-        if (curOverrides[carrier.key]) {
-          if (!incomingSnapshot.defaultOverrides) incomingSnapshot.defaultOverrides = {};
-          incomingSnapshot.defaultOverrides[role] = curOverrides[carrier.key];
-          delete curOverrides[carrier.key];
-        } else if (!incomingSnapshot.defaultOverrides?.[role] && carrier.name && carrier.name !== defaultRoleNames[role]) {
-          if (!incomingSnapshot.defaultOverrides) incomingSnapshot.defaultOverrides = {};
-          incomingSnapshot.defaultOverrides[role] = carrier.name;
-        }
-        try {
-          localStorage.removeItem('vienix_folder_files_' + carrier.key);
-          if (window.VienixIDB && typeof window.VienixIDB.remove === 'function') {
-            window.VienixIDB.remove('vienix_folder_files_' + carrier.key);
-          }
-        } catch (e) {}
-      });
-
-      const nextCustomFolders = [];
-      const outgoingMainCustomKeys = new Set();
-
-      customFolders.forEach(f => {
-        // إزالة المجلدات الحاملة القديمة الخاصة بالمساحة الهدف لأنها ستعود الآن كمجلدات أساسية book/drafts/archive
-        if (f.spaceId === targetSpaceId && incomingCarrierKeyToRole[f.key]) {
-          return;
-        }
-        if (f.spaceId === targetSpaceId) {
-          // مجلدات المساحة الهدف تصبح في الرئيسي الآن
-          const cloned = Object.assign({}, f);
-          delete cloned.spaceId;
-          delete cloned._originDefaultRole;
-          if (cloned.parent && incomingCarrierKeyToRole[cloned.parent]) {
-            cloned.parent = incomingCarrierKeyToRole[cloned.parent];
-          }
-          nextCustomFolders.push(cloned);
-        } else if (!f.spaceId || f.spaceId === DEFAULT_EXPLORER_SPACE_ID) {
-          // مجلدات الرئيسي السابق تنتقل بأمان إلى داخل المساحة الهدف
-          const cloned = Object.assign({}, f, { spaceId: targetSpaceId });
-          outgoingMainCustomKeys.add(cloned.key);
-          nextCustomFolders.push(cloned);
-        } else {
-          nextCustomFolders.push(f);
-        }
-      });
-
-      // إنشاء مجلدات حاملة في المساحة الهدف للمجلدات الأساسية القديمة إذا كانت تحتوي ملفات أو مجلدات فرعية
-      const outgoingRoleToCarrierKey = {};
-      ['book', 'drafts', 'archive'].forEach(role => {
-        const roleFiles = outgoingDefaultFiles[role] || [];
-        const hasChildren = nextCustomFolders.some(mf => mf.spaceId === targetSpaceId && mf.parent === role);
-        const isRenamed = !!outgoingDefaultOverrides[role] && outgoingDefaultOverrides[role] !== defaultRoleNames[role];
-        if (roleFiles.length > 0 || hasChildren || isRenamed) {
-          const safeSpacePart = targetSpaceId.replace(/[^a-zA-Z0-9_]/g, '');
-          const cKey = `custom_sp_${safeSpacePart}_${role}`;
-          outgoingRoleToCarrierKey[role] = cKey;
-          nextCustomFolders.forEach(mf => {
-            if (mf.spaceId === targetSpaceId && mf.parent === role) {
-              mf.parent = cKey;
-            }
-          });
-          if (roleFiles.length > 0) {
-            saveFolderFiles(cKey, roleFiles);
-          } else {
-            try {
-              localStorage.removeItem('vienix_folder_files_' + cKey);
-              if (window.VienixIDB && typeof window.VienixIDB.remove === 'function') {
-                window.VienixIDB.remove('vienix_folder_files_' + cKey);
-              }
-            } catch (e) {}
-          }
-          nextCustomFolders.push({
-            key: cKey,
-            name: outgoingDefaultOverrides[role] || defaultRoleNames[role],
-            desc: defaultRoleDescs[role],
-            isCustom: true,
-            parent: null,
-            spaceId: targetSpaceId,
-            _originDefaultRole: role
-          });
-        }
-        // استعادة ملفات المجلدات الأساسية الخاصة بالمساحة القادمة إلى book / drafts / archive
-        saveFolderFiles(role, incomingDefaultFiles[role] || []);
-      });
-
-      if (outgoingSnapshot.activeExplorerFile && outgoingRoleToCarrierKey[outgoingSnapshot.activeExplorerFile.folderKey]) {
-        outgoingSnapshot.activeExplorerFile.folderKey = outgoingRoleToCarrierKey[outgoingSnapshot.activeExplorerFile.folderKey];
-      } else if (outgoingSnapshot.activeExplorerFile && !outgoingMainCustomKeys.has(outgoingSnapshot.activeExplorerFile.folderKey)) {
-        outgoingSnapshot.activeExplorerFile = null;
-        if (outgoingSnapshot.activeChamber >= 8) outgoingSnapshot.activeChamber = 1;
-      }
-      if (incomingSnapshot.activeExplorerFile && incomingCarrierKeyToRole[incomingSnapshot.activeExplorerFile.folderKey]) {
-        incomingSnapshot.activeExplorerFile.folderKey = incomingCarrierKeyToRole[incomingSnapshot.activeExplorerFile.folderKey];
-      }
-
-      // تحديث أسماء وتجاوزات المجلدات الأساسية والمجلدات المحذوفة
-      ['book', 'drafts', 'archive'].forEach(role => { delete curOverrides[role]; });
-      if (incomingSnapshot.defaultOverrides && typeof incomingSnapshot.defaultOverrides === 'object') {
-        ['book', 'drafts', 'archive'].forEach(role => {
-          if (incomingSnapshot.defaultOverrides[role]) {
-            curOverrides[role] = incomingSnapshot.defaultOverrides[role];
-          }
-        });
-      }
       saveFolderOverrides(curOverrides);
       saveDeletedDefaultFolders(Array.isArray(incomingSnapshot.deletedDefaultFolders) ? incomingSnapshot.deletedDefaultFolders : []);
-      saveCustomFoldersList(nextCustomFolders, false);
 
-      // 4. حفظ لقطة الرئيسي السابق داخل targetSpaceId وكتابة حجرات المساحة الجديدة في 1-7
-      saveSpaceChambersSnapshot(targetSpaceId, outgoingSnapshot);
+      // 4. تفعيل المساحة الهدف على الشجرة الرئيسية مع تحميل حجراتها الـ 7 المستقلة
+      setActiveSpaceId(targetSpaceId);
 
       const now = Date.now();
       for (let i = 1; i <= 7; i++) {
@@ -7848,23 +7897,34 @@ function exportDocument(format) {
         : defaultOrder;
       saveChambersOrder(nextOrder);
 
-      // مسح سجلات التراجع المؤقتة في الذاكرة للحجرات 1-8 لمنع تداخل Ctrl+Z بين المساحات
       try {
         for (let i = 1; i <= 8; i++) {
           delete documentHistories['chamber_' + i];
         }
       } catch (e) {}
 
-      // 5. استعادة الحجرة أو الملف النشط للمساحة القادمة وتحديث المحرر والشريط العلوي
+      // 5. استعادة الحجرة أو الملف النشط للمساحة المعينة
       let nextActiveExplorerFile = null;
       let nextChamber = 1;
+      const targetFoldersAfterMount = getSpaceFolders(targetSpaceId);
 
       if (typeof focusChamberNum === 'number' && focusChamberNum >= 1 && focusChamberNum <= 7) {
         nextChamber = focusChamberNum;
+      } else if (focusFolderFile && focusFolderFile.folderKey && focusFolderFile.fileId) {
+        const candFiles = getFolderFiles(focusFolderFile.folderKey);
+        const matched = candFiles.find(f => f.id === focusFolderFile.fileId);
+        if (matched) {
+          nextActiveExplorerFile = {
+            folderKey: focusFolderFile.folderKey,
+            fileId: matched.id,
+            title: matched.title,
+            num: matched.num
+          };
+          nextChamber = 8;
+        }
       } else if (incomingSnapshot.activeChamber === 8 && incomingSnapshot.activeExplorerFile && incomingSnapshot.activeExplorerFile.folderKey && incomingSnapshot.activeExplorerFile.fileId) {
-        const mainSpaceFoldersAfterSwap = getSpaceFolders(DEFAULT_EXPLORER_SPACE_ID);
-        const belongsToMainAfterSwap = mainSpaceFoldersAfterSwap.some(f => f.key === incomingSnapshot.activeExplorerFile.folderKey);
-        const candFiles = belongsToMainAfterSwap ? getFolderFiles(incomingSnapshot.activeExplorerFile.folderKey) : [];
+        const belongsToTarget = targetFoldersAfterMount.some(f => f.key === incomingSnapshot.activeExplorerFile.folderKey);
+        const candFiles = belongsToTarget ? getFolderFiles(incomingSnapshot.activeExplorerFile.folderKey) : [];
         const matched = candFiles.find(f => f.id === incomingSnapshot.activeExplorerFile.fileId);
         if (matched) {
           nextActiveExplorerFile = Object.assign({}, incomingSnapshot.activeExplorerFile);
@@ -7908,8 +7968,7 @@ function exportDocument(format) {
       if (typeof updateStats === 'function') updateStats();
       if (typeof restoreDocScroll === 'function') restoreDocScroll();
 
-      // 6. إغلاق الشبكة البيضاء وعرض الشجرة الرئيسية الجديدة مباشرة
-      setActiveSpaceId(DEFAULT_EXPLORER_SPACE_ID);
+      // 6. إغلاق الشبكة البيضاء وإظهار الشجرة الرئيسية للمساحة المعينة مع بقاء اسمها ومجلداتها محفوظة
       isSpacesPanelOpen = false;
       currentPanelSpaceId = null;
       currentPanelFolderPath = [];
@@ -7919,10 +7978,9 @@ function exportDocument(format) {
       const clearBtn = document.getElementById('explorer-search-clear');
       if (clearBtn) clearBtn.style.display = 'none';
 
-      // فتح مجلدات الجذر القادمة تلقائياً لسهولة رؤيتها بعد التبديل
       collapsedFolders['book'] = false;
-      nextCustomFolders.forEach(f => {
-        if (!f.spaceId && !f.parent) collapsedFolders[f.key] = false;
+      targetFoldersAfterMount.forEach(f => {
+        if (!f.parent) collapsedFolders[f.key] = false;
       });
 
       updateChambersUI();
@@ -7934,10 +7992,10 @@ function exportDocument(format) {
       if (window.VienixDrive && typeof window.VienixDrive.triggerAutoSync === 'function') {
         window.VienixDrive.triggerAutoSync();
       }
-      showToast(`تم تبديل وتعيين "${targetSpace.name}" كشجرة رئيسية مع الحجرات الـ 7 وحفظ الرئيسي السابق بأمان ⇄✅`, 'success', 2600);
+      showToast(`تم تعيين مساحة "${targetSpace.name}" لتظهر على الشجرة الرئيسية مع حجراتها الـ 7 ✅`, 'success', 2600);
     } catch (err) {
       console.error('[Vienix Spaces] promoteSpaceToMainWorkspace error:', err);
-      showToast('حدث خطأ أثناء تبديل المساحة، لم يتم تغيير البيانات ⚠️', 'warning', 2200);
+      showToast('حدث خطأ أثناء تبديل العرض، لم يتم تغيير البيانات ⚠️', 'warning', 2200);
     }
   };
 
@@ -7954,7 +8012,10 @@ function exportDocument(format) {
         showToast('هذا مجلد الحجرات المحفوظة — عد لجذر المساحة لإنشاء مجلد جديد.', 'info', 2000);
         return;
       }
-      window.openNewFolderModal(curFolder || undefined);
+      const parentKey = (curFolder && curFolder.startsWith(SPACE_VIRTUAL_ROLE_PREFIX))
+        ? curFolder.slice(SPACE_VIRTUAL_ROLE_PREFIX.length)
+        : curFolder;
+      window.openNewFolderModal(parentKey || undefined);
       return;
     }
     window.openNewFolderModal();
@@ -8108,6 +8169,9 @@ function exportDocument(format) {
       `هل تريد حذف مساحة <strong>"${escapeHtml(spaceName)}"</strong>؟${warnLine}`,
       'حذف المساحة',
       () => {
+        if (getActiveSpaceId() === targetId) {
+          window.promoteSpaceToMainWorkspace(DEFAULT_EXPLORER_SPACE_ID);
+        }
         if (insideFolders.length > 0) {
           const customFolders = getCustomFoldersList();
           customFolders.forEach(f => {
@@ -8126,9 +8190,6 @@ function exportDocument(format) {
         } catch (e) {}
         const remainingSpaces = getExplorerSpaces().filter(s => !s.isDefault && s.id !== targetId);
         saveExplorerSpaces(remainingSpaces);
-        if (getActiveSpaceId() === targetId) {
-          setActiveSpaceId(DEFAULT_EXPLORER_SPACE_ID);
-        }
         if (currentPanelSpaceId === targetId) {
           currentPanelSpaceId = null;
           currentPanelFolderPath = [];
@@ -8335,10 +8396,11 @@ function exportDocument(format) {
   function getAppFolders() {
     const overrides = getFolderOverrides();
     const deletedDefaults = getDeletedDefaultFolders();
+    const activeTreeSpaceId = getActiveSpaceId();
     const defaultFolders = [
-      { key: 'book', name: overrides['book'] || 'المجلد الرئيسي', desc: 'المجلد الرئيسي المخصص للتجميع والعمل', parent: null, spaceId: DEFAULT_EXPLORER_SPACE_ID },
-      { key: 'drafts', name: overrides['drafts'] || 'المسودات والأفكار السريعة', desc: 'مسودات وملاحظات حرة', parent: null, spaceId: DEFAULT_EXPLORER_SPACE_ID },
-      { key: 'archive', name: overrides['archive'] || 'الأرشيف والمفرغات', desc: 'المحفوظات الاحتياطية', parent: null, spaceId: DEFAULT_EXPLORER_SPACE_ID }
+      { key: 'book', name: overrides['book'] || 'المجلد الرئيسي', desc: 'المجلد الرئيسي المخصص للتجميع والعمل', parent: null, spaceId: activeTreeSpaceId },
+      { key: 'drafts', name: overrides['drafts'] || 'المسودات والأفكار السريعة', desc: 'مسودات وملاحظات حرة', parent: null, spaceId: activeTreeSpaceId },
+      { key: 'archive', name: overrides['archive'] || 'الأرشيف والمفرغات', desc: 'المحفوظات الاحتياطية', parent: null, spaceId: activeTreeSpaceId }
     ].filter(df => !deletedDefaults.includes(df.key));
 
     let customFolders = getCustomFoldersList();
@@ -8371,7 +8433,10 @@ function exportDocument(format) {
 
     const curSpaceId = getCurrentBrowsingSpaceId();
     const spaceFolders = getSpaceFolders(curSpaceId);
-    const targetParent = parentKey ? spaceFolders.find(f => f.key === parentKey) : null;
+    const defaultRoleNames = { book: 'المجلد الرئيسي', drafts: 'المسودات والأفكار السريعة', archive: 'الأرشيف والمفرغات' };
+    const targetParent = parentKey
+      ? (spaceFolders.find(f => f.key === parentKey) || (defaultRoleNames[parentKey] ? { key: parentKey, name: defaultRoleNames[parentKey] } : null))
+      : null;
 
     if (heading) {
       heading.textContent = targetParent ? `إنشاء مجلد فرعي داخل: "${targetParent.name}"` : 'إنشاء مجلد جديد';
@@ -8379,6 +8444,9 @@ function exportDocument(format) {
 
     if (parentSelect) {
       let opts = `<option value="">📁 (مجلد رئيسي مستقل - المستوى الأعلى)</option>`;
+      if (parentKey && !spaceFolders.some(f => f.key === parentKey) && defaultRoleNames[parentKey]) {
+        opts += `<option value="${parentKey}">📁 ${escapeHtml(defaultRoleNames[parentKey])}</option>`;
+      }
       spaceFolders.forEach(f => {
         const indent = f.parent ? '&nbsp;&nbsp;&nbsp;&nbsp;└── ' : '';
         opts += `<option value="${f.key}">${indent}📁 ${escapeHtml(f.name)}</option>`;
@@ -9462,7 +9530,8 @@ function exportDocument(format) {
     if (!treeEl) return;
 
     const allFoldersForReseq = getAppFolders();
-    const foldersDef = typeof getSpaceFolders === 'function' ? getSpaceFolders(DEFAULT_EXPLORER_SPACE_ID) : allFoldersForReseq;
+    const curActiveSpaceId = typeof getActiveSpaceId === 'function' ? getActiveSpaceId() : DEFAULT_EXPLORER_SPACE_ID;
+    const foldersDef = typeof getSpaceFolders === 'function' ? getSpaceFolders(curActiveSpaceId) : allFoldersForReseq;
     const chambersOrder = getChambersOrder();
 
     // تنظيف العناوين وإعادة تسلسل أرقام الملفات بمرونة لمنع أي تكرار
@@ -9560,8 +9629,15 @@ function exportDocument(format) {
     const foldersCountEl = document.getElementById('explorer-folders-count') || document.getElementById('explorer-total-words');
     const filesCountEl = document.getElementById('explorer-files-count') || document.getElementById('explorer-filled-count');
     const activeNumEl = document.getElementById('explorer-active-num');
+    const activeSpaceObj = (typeof getExplorerSpaces === 'function' && curActiveSpaceId !== DEFAULT_EXPLORER_SPACE_ID)
+      ? getExplorerSpaces().find(s => s.id === curActiveSpaceId)
+      : null;
     // استخدام الأرقام اللاتينية بشكل صارم (Western Latin Numerals 1, 2, 3...)
-    if (foldersCountEl) foldersCountEl.textContent = `${totalFoldersCount} مجلدات`;
+    if (foldersCountEl) {
+      foldersCountEl.textContent = activeSpaceObj
+        ? `${activeSpaceObj.name} • ${totalFoldersCount} مجلدات`
+        : `${totalFoldersCount} مجلدات`;
+    }
     if (filesCountEl) filesCountEl.textContent = `${totalFilesCount} ملف`;
     if (activeNumEl) activeNumEl.textContent = activeChamber >= 8 ? (activeExplorerFile ? `المستعرض: 🟢 ملف ${activeExplorerFile.num}` : 'المستعرض: 🟢 ملف 8') : `النشطة: #${activeChamber}`;
 
@@ -21849,6 +21925,8 @@ function exportDocument(format) {
       previewTargetEl = document.getElementById('tree-item-' + targetInfo.id);
     } else if (targetInfo.type === 'folder_file') {
       previewTargetEl = document.getElementById('space-file-' + targetInfo.fileId) || document.getElementById('tree-file-' + targetInfo.fileId);
+    } else if (targetInfo.type === 'space_snapshot_default_file') {
+      previewTargetEl = document.getElementById('space-snap-file-' + targetInfo.fileId);
     }
     if (previewTargetEl) {
       previewTargetEl.classList.add('is-previewing');

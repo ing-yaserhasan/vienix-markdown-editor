@@ -14675,6 +14675,22 @@ body:not(.wysiwyg-active) .image-resizer-wrapper.is-emoji-wrapper img,
   color: #94a3b8;
 }
 
+.explorer-space-active-badge {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(37, 99, 235, 0.12);
+  color: #1d4ed8;
+  font-size: 0.67rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+[data-theme="dark"] .explorer-space-active-badge {
+  background: rgba(59, 130, 246, 0.25);
+  color: #93c5fd;
+}
+
 .explorer-space-empty {
   grid-column: 1 / -1;
   display: flex;
