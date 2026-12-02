@@ -255,6 +255,34 @@
       close: (el) => { if (el) el.style.display = 'none'; }
     },
     {
+      key: 'space-context-menu',
+      elId: 'space-context-menu',
+      attrs: ['style'],
+      isOpen: isDisplayedFlexOrBlock,
+      close: (el) => { if (el) el.style.display = 'none'; }
+    },
+    {
+      key: 'space-input-modal',
+      elId: 'space-input-modal',
+      attrs: ['style'],
+      isOpen: isDisplayedFlexOrBlock,
+      close: () => { if (typeof window.closeSpaceInputModal === 'function') window.closeSpaceInputModal(); }
+    },
+    {
+      key: 'move-space-modal',
+      elId: 'move-space-modal',
+      attrs: ['style'],
+      isOpen: isDisplayedFlexOrBlock,
+      close: () => { if (typeof window.closeMoveFolderToSpaceModal === 'function') window.closeMoveFolderToSpaceModal(); }
+    },
+    {
+      key: 'explorer-spaces-panel',
+      elId: 'explorer-spaces-panel',
+      attrs: ['style'],
+      isOpen: isDisplayedFlexOrBlock,
+      close: () => { if (typeof window.toggleExplorerSpacesPanel === 'function') window.toggleExplorerSpacesPanel(false); }
+    },
+    {
       key: 'vai-quick-dock',
       elId: 'vai-quick-dock',
       attrs: ['class'],
@@ -650,6 +678,7 @@
           }
         } else {
           // Closed Explorer manually without opening anything
+          dismissMatchingFrame((f) => f.kind === 'overlay' && f.key === 'explorer-spaces-panel');
           dismissMatchingFrame((f) => f.kind === 'quick-preview');
           dismissMatchingFrame((f) => f.kind === 'explorer');
         }

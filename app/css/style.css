@@ -14381,3 +14381,254 @@ body:not(.wysiwyg-active) .image-resizer-wrapper.is-emoji-wrapper img,
     display: none !important;
   }
 }
+
+/* ============================================================
+   المساحات التنظيمية في المستكشف (Explorer Spaces / Organizers)
+   ============================================================ */
+.obsidian-tool-btn.explorer-spaces-btn {
+  position: relative;
+}
+
+.obsidian-tool-btn.explorer-spaces-btn.active {
+  background: rgba(37, 99, 235, 0.12);
+  color: #2563eb;
+  border: 1px solid rgba(37, 99, 235, 0.28);
+}
+
+[data-theme="dark"] .obsidian-tool-btn.explorer-spaces-btn.active {
+  background: rgba(59, 130, 246, 0.22);
+  color: #93c5fd;
+  border-color: rgba(96, 165, 250, 0.35);
+}
+
+.obsidian-tool-btn.explorer-spaces-btn.has-custom-space::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 5.5px;
+  height: 5.5px;
+  border-radius: 50%;
+  background: #f59e0b;
+  box-shadow: 0 0 0 1.5px #fbfbfc;
+}
+
+[data-theme="dark"] .obsidian-tool-btn.explorer-spaces-btn.has-custom-space::after {
+  box-shadow: 0 0 0 1.5px #18191e;
+}
+
+.obsidian-tool-btn.explorer-spaces-btn.is-space-create-hint {
+  background: rgba(37, 99, 235, 0.1);
+  color: #2563eb;
+  border: 1px dashed rgba(37, 99, 235, 0.35);
+}
+
+[data-theme="dark"] .obsidian-tool-btn.explorer-spaces-btn.is-space-create-hint,
+[data-theme="dark"] .obsidian-tool-btn.is-space-create-hint {
+  background: rgba(59, 130, 246, 0.16);
+  color: #93c5fd;
+  border: 1px dashed rgba(96, 165, 250, 0.4);
+}
+
+.obsidian-tool-btn.is-space-create-hint {
+  background: rgba(37, 99, 235, 0.1);
+  color: #2563eb;
+  border-radius: 6px;
+}
+
+.explorer-active-space-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 10px 6px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: rgba(245, 158, 11, 0.1);
+  border: 1px solid rgba(245, 158, 11, 0.25);
+  font-size: 0.78rem;
+  color: #92400e;
+  flex-shrink: 0;
+}
+
+[data-theme="dark"] .explorer-active-space-banner {
+  background: rgba(245, 158, 11, 0.12);
+  border-color: rgba(245, 158, 11, 0.28);
+  color: #fcd34d;
+}
+
+.explorer-active-space-info {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.explorer-active-space-dot {
+  font-size: 0.9rem;
+  line-height: 1;
+}
+
+.explorer-back-main-space-btn {
+  border: 1px solid rgba(146, 64, 14, 0.24);
+  background: rgba(255, 255, 255, 0.85);
+  color: #78350f;
+  font-family: inherit;
+  font-size: 0.72rem;
+  font-weight: 700;
+  border-radius: 6px;
+  padding: 2px 8px;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background 0.15s ease, transform 0.12s ease;
+}
+
+.explorer-back-main-space-btn:hover {
+  background: #ffffff;
+}
+
+[data-theme="dark"] .explorer-back-main-space-btn {
+  background: rgba(30, 41, 59, 0.8);
+  color: #fde68a;
+  border-color: rgba(251, 191, 36, 0.3);
+}
+
+.explorer-spaces-panel {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 8px 10px 6px;
+  padding: 20px 14px;
+  background: #ffffff;
+  border-radius: 14px;
+  border: 1px solid rgba(226, 232, 240, 0.95);
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+  display: flex;
+  flex-direction: column;
+}
+
+[data-theme="dark"] .explorer-spaces-panel {
+  background: #1e222d;
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+}
+
+.explorer-spaces-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px 12px;
+  align-content: start;
+  width: 100%;
+}
+
+.explorer-space-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 10px 6px 8px;
+  border-radius: 12px;
+  border: 1.5px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.12s ease;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  text-align: center;
+}
+
+.explorer-space-tile:hover {
+  background: rgba(248, 250, 252, 0.95);
+  border-color: rgba(203, 213, 225, 0.7);
+}
+
+.explorer-space-tile:active {
+  transform: scale(0.96);
+}
+
+.explorer-space-tile.is-active {
+  background: rgba(239, 246, 255, 0.75);
+  border-color: rgba(59, 130, 246, 0.35);
+}
+
+[data-theme="dark"] .explorer-space-tile:hover {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
+[data-theme="dark"] .explorer-space-tile.is-active {
+  background: rgba(37, 99, 235, 0.16);
+  border-color: rgba(96, 165, 250, 0.4);
+}
+
+.explorer-space-icon-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 68px;
+  height: 58px;
+  filter: drop-shadow(0 3px 6px rgba(217, 119, 6, 0.18));
+}
+
+.explorer-space-label {
+  font-family: inherit;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #0f172a;
+  line-height: 1.3;
+  max-width: 100%;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  word-break: break-word;
+}
+
+[data-theme="dark"] .explorer-space-label {
+  color: #e2e8f0;
+}
+
+.explorer-space-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 36px 18px;
+  gap: 10px;
+  color: var(--text-secondary, #64748b);
+}
+
+.explorer-space-empty-icon {
+  font-size: 2.2rem;
+  opacity: 0.85;
+}
+
+.explorer-space-empty-title {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--text-primary, #0f172a);
+}
+
+[data-theme="dark"] .explorer-space-empty-title {
+  color: #f1f5f9;
+}
+
+.explorer-space-empty-sub {
+  font-size: 0.78rem;
+  line-height: 1.55;
+  max-width: 240px;
+}
+
+.explorer-spaces-empty-msg {
+  grid-column: 1 / -1;
+  text-align: center;
+  padding: 28px 12px;
+  font-size: 0.84rem;
+  color: var(--text-secondary, #64748b);
+}
