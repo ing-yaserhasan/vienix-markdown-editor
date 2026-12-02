@@ -829,51 +829,168 @@
       const overrides = parseJson(this._readAuthoritativeKey('vienix_folder_name_overrides'), {}) || {};
       const deletedDefaults = parseJson(this._readAuthoritativeKey('vienix_deleted_default_folders'), []) || [];
       const customFolders = parseJson(this._readAuthoritativeKey('vienix_custom_folders'), []) || [];
+      const savedSpaces = parseJson(this._readAuthoritativeKey('vienix_explorer_spaces'), []) || [];
+      let activeSpaceId = String(this._readAuthoritativeKey('vienix_active_space') || 'main').trim() || 'main';
 
-      const defaults = [
-        { key: 'book', name: overrides.book || 'المجلد الرئيسي', parent: null, isDefault: true },
-        { key: 'drafts', name: overrides.drafts || 'المسودات والأفكار السريعة', parent: null, isDefault: true },
-        { key: 'archive', name: overrides.archive || 'الأرشيف والمفرغات', parent: null, isDefault: true }
-      ].filter(df => !Array.isArray(deletedDefaults) || !deletedDefaults.includes(df.key));
-
-      const allRaw = [...defaults];
-      if (Array.isArray(customFolders)) {
-        customFolders.forEach(cf => {
-          if (cf && cf.key) {
-            allRaw.push({
-              key: cf.key,
-              name: overrides[cf.key] || cf.name || cf.key,
-              parent: cf.parent || null,
-              isDefault: false
-            });
+      const spacesList = [{ id: 'main', name: 'الرئيسي', isDefault: true }];
+      if (Array.isArray(savedSpaces)) {
+        savedSpaces.forEach(s => {
+          if (s && s.id && s.id !== 'main' && s.name) {
+            spacesList.push({ id: String(s.id), name: String(s.name), isDefault: false });
           }
         });
       }
+      const knownSpaceIds = new Set(spacesList.map(s => s.id));
+      if (!knownSpaceIds.has(activeSpaceId)) activeSpaceId = 'main';
 
-      const byKey = new Map(allRaw.map(f => [f.key, f]));
-      const ordered = [];
-      const visited = new Set();
+      // Ensure sibling Space names in Drive root never collide even if two spaces share a name
+      const usedSpaceNames = new Set();
+      spacesList.forEach(sp => {
+        let baseName = this._sanitizeDriveName(sp.name, sp.id);
+        if (usedSpaceNames.has(baseName)) {
+          baseName = `${baseName} (${sp.id.slice(-4)})`;
+        }
+        usedSpaceNames.add(baseName);
+        sp.driveName = baseName;
+      });
 
-      const visit = (folder, stack = new Set()) => {
-        if (!folder || visited.has(folder.key)) return;
-        if (stack.has(folder.key)) {
-          folder.parent = null;
-          return;
-        }
-        if (folder.parent && byKey.has(folder.parent)) {
-          stack.add(folder.key);
-          visit(byKey.get(folder.parent), stack);
-          stack.delete(folder.key);
-        } else if (folder.parent && !byKey.has(folder.parent)) {
-          folder.parent = null;
-        }
-        if (!visited.has(folder.key)) {
-          visited.add(folder.key);
-          ordered.push(folder);
-        }
+      const ROLE_TITLES = {
+        book: 'المجلد الرئيسي',
+        drafts: 'المسودات والأفكار السريعة',
+        archive: 'الأرشيف والمفرغات'
       };
+      const ALL_ROLES = ['book', 'drafts', 'archive'];
 
-      allRaw.forEach(f => visit(f));
+      const ordered = [];
+      const safeCustomList = Array.isArray(customFolders) ? customFolders.filter(cf => cf && cf.key) : [];
+
+      spacesList.forEach(sp => {
+        const spaceRootKey = 'space_root::' + sp.id;
+        ordered.push({
+          key: spaceRootKey,
+          legacyKey: null,
+          name: sp.driveName,
+          parent: null,
+          driveParentKey: null,
+          folderType: 'space',
+          spaceId: sp.id,
+          role: '',
+          isDefault: true
+        });
+
+        const isActiveSpace = sp.id === activeSpaceId;
+        const spaceCustom = safeCustomList.filter(cf => {
+          const cfSpace = (cf.spaceId && knownSpaceIds.has(String(cf.spaceId))) ? String(cf.spaceId) : 'main';
+          return cfSpace === sp.id;
+        });
+
+        let spaceOverrides = overrides;
+        let spaceDeleted = Array.isArray(deletedDefaults) ? deletedDefaults : [];
+        let snap = null;
+        if (!isActiveSpace) {
+          snap = parseJson(this._readAuthoritativeKey('vienix_space_chambers_' + sp.id), null);
+          spaceOverrides = (snap && snap.defaultOverrides && typeof snap.defaultOverrides === 'object') ? snap.defaultOverrides : {};
+          spaceDeleted = (snap && Array.isArray(snap.deletedDefaultFolders)) ? snap.deletedDefaultFolders : [];
+        }
+
+        // Determine which default role folders should appear under this Space in Drive
+        const neededRoles = new Set();
+        if (isActiveSpace) {
+          ALL_ROLES.forEach(r => {
+            if (!spaceDeleted.includes(r)) neededRoles.add(r);
+          });
+        } else {
+          if (snap && snap.chambers) {
+            for (let ch = 1; ch <= 7; ch++) {
+              if (typeof snap.chambers[ch] === 'string' && snap.chambers[ch].trim().length > 0) {
+                neededRoles.add('book');
+                break;
+              }
+            }
+          }
+          if (snap && snap.defaultFiles) {
+            ALL_ROLES.forEach(r => {
+              const arr = snap.defaultFiles[r];
+              if (Array.isArray(arr) && arr.some(f => f && f.content && f.content.trim().length > 0)) {
+                neededRoles.add(r);
+              }
+            });
+          }
+          spaceCustom.forEach(cf => {
+            if (ALL_ROLES.includes(cf.parent)) neededRoles.add(cf.parent);
+          });
+        }
+
+        ALL_ROLES.forEach(role => {
+          if (neededRoles.has(role) && !spaceDeleted.includes(role)) {
+            ordered.push({
+              key: `space_role::${sp.id}::${role}`,
+              legacyKey: isActiveSpace ? role : null,
+              name: spaceOverrides[role] || ROLE_TITLES[role],
+              parent: spaceRootKey,
+              driveParentKey: spaceRootKey,
+              folderType: 'default',
+              spaceId: sp.id,
+              role,
+              isDefault: true
+            });
+          }
+        });
+
+        // Topological sort custom folders strictly within this Space (cycle-safe, preserves arbitrary nesting)
+        const byKey = new Map();
+        spaceCustom.forEach(cf => {
+          byKey.set(cf.key, {
+            key: cf.key,
+            legacyKey: null,
+            name: overrides[cf.key] || cf.name || cf.key,
+            rawParent: cf.parent || null,
+            spaceId: sp.id,
+            folderType: 'custom',
+            role: '',
+            isDefault: false
+          });
+        });
+
+        const visited = new Set();
+        const visit = (folder, stack = new Set()) => {
+          if (!folder || visited.has(folder.key)) return;
+          let resolvedParentKey = spaceRootKey;
+          if (folder.rawParent) {
+            if (ALL_ROLES.includes(folder.rawParent)) {
+              resolvedParentKey = neededRoles.has(folder.rawParent) && !spaceDeleted.includes(folder.rawParent)
+                ? `space_role::${sp.id}::${folder.rawParent}`
+                : spaceRootKey;
+            } else if (byKey.has(folder.rawParent)) {
+              if (stack.has(folder.key)) {
+                resolvedParentKey = spaceRootKey;
+              } else {
+                stack.add(folder.key);
+                visit(byKey.get(folder.rawParent), stack);
+                stack.delete(folder.key);
+                resolvedParentKey = folder.rawParent;
+              }
+            }
+          }
+          if (!visited.has(folder.key)) {
+            visited.add(folder.key);
+            ordered.push({
+              key: folder.key,
+              legacyKey: null,
+              name: folder.name,
+              parent: resolvedParentKey,
+              driveParentKey: resolvedParentKey,
+              folderType: 'custom',
+              spaceId: sp.id,
+              role: '',
+              isDefault: false
+            });
+          }
+        };
+
+        byKey.forEach(f => visit(f));
+      });
+
       return ordered;
     },
 
@@ -936,20 +1053,23 @@
       files.forEach(f => {
         if (f.mimeType === FOLDER_MIME) {
           const props = f.appProperties || {};
+          const parentDriveId = (Array.isArray(f.parents) && f.parents[0]) ? f.parents[0] : folderId;
           let inferredKey = props.vienixFolderKey || '';
-          if (!inferredKey) {
+          if (!inferredKey && parentDriveId === folderId) {
             if (f.name === 'المجلد الرئيسي') inferredKey = 'book';
             else if (f.name === 'المسودات والأفكار السريعة') inferredKey = 'drafts';
             else if (f.name === 'الأرشيف والمفرغات') inferredKey = 'archive';
-            else inferredKey = 'drive_' + f.id;
           }
-          const parentDriveId = (Array.isArray(f.parents) && f.parents[0]) ? f.parents[0] : folderId;
+          if (!inferredKey) inferredKey = 'drive_' + f.id;
           const sfObj = {
             id: f.id,
             name: f.name,
             parentDriveId,
             folderKey: inferredKey,
             parentKey: props.vienixParentKey || '',
+            folderType: props.vienixFolderType || '',
+            spaceId: props.vienixSpaceId || '',
+            role: props.vienixRole || '',
             modifiedTime: f.modifiedTime || '',
             appProperties: props,
             parents: f.parents || [folderId]
@@ -1005,6 +1125,8 @@
           parentDriveId,
           folderKey,
           fileId: props.vienixFileId || '',
+          scope: props.vienixScope || '',
+          spaceId: props.vienixSpaceId || (parentFolderObj ? parentFolderObj.spaceId : ''),
           chNum,
           chamberNum: props.vienixChamber ? parseInt(props.vienixChamber, 10) : (isLegacyFlat && chNum <= 7 ? chNum : (folderKey === 'book' && chNum && chNum <= 7 && !props.vienixFileId ? chNum : null)),
           isLegacyFlat
@@ -1042,7 +1164,10 @@
       const cleanName = this._sanitizeDriveName(folderDef.name, folderDef.key);
       const targetParent = parentDriveId || inventory.folderId;
 
-      let existing = inventory.subfolders.find(sf => sf.folderKey === folderDef.key);
+      let existing = inventory.subfolders.find(sf => !sf._claimed && sf.folderKey === folderDef.key);
+      if (!existing && folderDef.legacyKey) {
+        existing = inventory.subfolders.find(sf => !sf._claimed && sf.folderKey === folderDef.legacyKey);
+      }
       if (!existing) {
         existing = inventory.subfolders.find(sf =>
           !sf._claimed &&
@@ -1053,7 +1178,10 @@
 
       const desiredProps = {
         vienixFolderKey: String(folderDef.key),
-        vienixParentKey: String(folderDef.parent || '')
+        vienixParentKey: String(folderDef.driveParentKey || folderDef.parent || ''),
+        vienixFolderType: String(folderDef.folderType || ''),
+        vienixSpaceId: String(folderDef.spaceId || ''),
+        vienixRole: String(folderDef.role || '')
       };
 
       if (existing) {
@@ -1062,8 +1190,7 @@
         const curParent = existing.parentDriveId || inventory.folderId;
         const needsMove = curParent !== targetParent;
         const needsProps = !existing.appProperties ||
-          existing.appProperties.vienixFolderKey !== desiredProps.vienixFolderKey ||
-          existing.appProperties.vienixParentKey !== desiredProps.vienixParentKey;
+          Object.keys(desiredProps).some(k => String(existing.appProperties[k] || '') !== String(desiredProps[k] || ''));
 
         if (needsRename || needsMove || needsProps) {
           let query = '';
@@ -1078,6 +1205,9 @@
           existing.name = cleanName;
           existing.parentDriveId = targetParent;
           existing.folderKey = folderDef.key;
+          existing.folderType = desiredProps.vienixFolderType;
+          existing.spaceId = desiredProps.vienixSpaceId;
+          existing.role = desiredProps.vienixRole;
           existing.appProperties = desiredProps;
         }
         return existing.id;
@@ -1099,7 +1229,10 @@
         name: cleanName,
         parentDriveId: targetParent,
         folderKey: folderDef.key,
-        parentKey: folderDef.parent || '',
+        parentKey: desiredProps.vienixParentKey,
+        folderType: desiredProps.vienixFolderType,
+        spaceId: desiredProps.vienixSpaceId,
+        role: desiredProps.vienixRole,
         appProperties: desiredProps,
         parents: [targetParent],
         _claimed: true
@@ -1219,15 +1352,20 @@
         let syncedChambers = 0;
         let skippedUnchanged = 0;
 
-        // 1. Ensure Google Drive subfolders mirror local Explorer folder hierarchy (topological order)
+        // 1. Ensure Google Drive Spaces & hierarchical folders mirror local Explorer hierarchy (topological order)
         const targetFolders = this._getDriveTargetFolders();
         const driveFolderIdMap = {};
+        const folderSpaceByKey = new Map();
+        const activeSpaceId = String(this._readAuthoritativeKey('vienix_active_space') || 'main').trim() || 'main';
+
         for (const folderDef of targetFolders) {
-          const parentDriveId = folderDef.parent && driveFolderIdMap[folderDef.parent]
-            ? driveFolderIdMap[folderDef.parent]
+          const parentKey = folderDef.driveParentKey || folderDef.parent;
+          const parentDriveId = parentKey && driveFolderIdMap[parentKey]
+            ? driveFolderIdMap[parentKey]
             : inventory.folderId;
           try {
             driveFolderIdMap[folderDef.key] = await this._ensureDriveSubfolder(folderDef, parentDriveId, inventory, fetchOpts);
+            if (folderDef.spaceId) folderSpaceByKey.set(folderDef.key, folderDef.spaceId);
           } catch (folderErr) {
             if (folderErr && (folderErr.isNetworkError || folderErr.isBackgroundSuspend)) throw folderErr;
             console.warn('[VienixDrive] Subfolder creation failed for', folderDef.name, folderErr);
@@ -1235,7 +1373,16 @@
           }
         }
 
-        // 2. Plan uploads & moves for every non-empty chamber & folder file
+        // Map active Space's default role keys ('book', 'drafts', 'archive') onto its Space-scoped Drive folder IDs
+        ['book', 'drafts', 'archive'].forEach(role => {
+          const scopedId = driveFolderIdMap[`space_role::${activeSpaceId}::${role}`];
+          if (scopedId) {
+            driveFolderIdMap[role] = scopedId;
+            folderSpaceByKey.set(role, activeSpaceId);
+          }
+        });
+
+        // 2. Plan uploads & moves for every non-empty chamber, folder file, and parked Space snapshot
         const localSnapshot = this._getLocalChamberSnapshot();
         const uploadTasks = [];
         const deleteTasks = [];
@@ -1254,71 +1401,18 @@
           return candidate;
         };
 
-        const items = Array.from(localSnapshot.values()).sort((a, b) => {
-          if ((a.sortGroup || 0) !== (b.sortGroup || 0)) return (a.sortGroup || 0) - (b.sortGroup || 0);
-          return (a.sortOrder || 0) - (b.sortOrder || 0);
-        });
-
-        for (const item of items) {
-          const content = item.content || '';
-          if (content.trim().length === 0) continue;
-
-          const folderKey = item.folderKey || 'book';
-          let targetParentId = driveFolderIdMap[folderKey];
-          if (!targetParentId) {
-            const defName = folderKey === 'book' ? 'المجلد الرئيسي' : (folderKey === 'drafts' ? 'المسودات والأفكار السريعة' : (folderKey === 'archive' ? 'الأرشيف والمفرغات' : folderKey));
-            targetParentId = await this._ensureDriveSubfolder({ key: folderKey, name: defName, parent: null }, inventory.folderId, inventory, fetchOpts);
-            driveFolderIdMap[folderKey] = targetParentId;
-          }
-
-          let orderInFolder;
-          if (item.isChamber && item.chNum >= 1 && item.chNum <= 7) {
-            orderInFolder = item.chNum;
-          } else {
-            const prevIdx = folderCounters.get(folderKey) || (folderKey === 'book' ? 7 : 0);
-            orderInFolder = prevIdx + 1;
-            folderCounters.set(folderKey, orderInFolder);
-          }
-
-          const numPrefix = String(orderInFolder).padStart(2, '0');
-          const cleanTitle = this._sanitizeDriveName(item.title, item.isChamber ? `حجرة ${item.chNum}` : `ملف ${orderInFolder}`);
-          const targetFilename = claimFilename(targetParentId, `${numPrefix}_${cleanTitle}`, item.fileId ? String(item.fileId).slice(-5) : item.num);
-
-          // Match existing Drive file (by vienixFileId -> fixed chamber -> legacy flat Chamber_N -> same folder/name)
-          let primaryRemoteFile = null;
-          if (item.fileId) {
-            primaryRemoteFile = inventory.allNoteFiles.find(rf => !claimedRemoteIds.has(rf.id) && rf.fileId === item.fileId);
-          }
-          if (!primaryRemoteFile && item.isChamber) {
-            primaryRemoteFile = inventory.allNoteFiles.find(rf =>
-              !claimedRemoteIds.has(rf.id) &&
-              (rf.chamberNum === item.chNum || (rf.isLegacyFlat && rf.chNum === item.chNum))
-            );
-          }
-          if (!primaryRemoteFile && typeof item.num === 'number' && item.num >= 8) {
-            primaryRemoteFile = inventory.allNoteFiles.find(rf =>
-              !claimedRemoteIds.has(rf.id) &&
-              !rf.fileId &&
-              rf.chNum === item.num
-            );
-          }
-          if (!primaryRemoteFile) {
-            primaryRemoteFile = inventory.allNoteFiles.find(rf =>
-              !claimedRemoteIds.has(rf.id) &&
-              rf.parentDriveId === targetParentId &&
-              rf.name === targetFilename
-            );
-          }
+        const queueFilePlan = (opts) => {
+          const {
+            targetParentId,
+            targetFilename,
+            content,
+            appProperties,
+            matchFn
+          } = opts;
+          let primaryRemoteFile = matchFn();
           if (primaryRemoteFile) claimedRemoteIds.add(primaryRemoteFile.id);
 
           const localMd5 = md5Utf8(content);
-          const appProperties = {
-            vienixFolderKey: String(folderKey),
-            vienixNum: String(item.isChamber ? item.chNum : (item.num || orderInFolder)),
-            vienixFileId: String(item.fileId || ''),
-            vienixChamber: item.isChamber ? String(item.chNum) : ''
-          };
-
           const remoteParents = primaryRemoteFile && Array.isArray(primaryRemoteFile.parents) ? primaryRemoteFile.parents : null;
           const sameParent = !!(primaryRemoteFile && (primaryRemoteFile.parentDriveId === targetParentId || (remoteParents && remoteParents.length === 1 && remoteParents[0] === targetParentId)));
           const sameProps = !!(
@@ -1346,6 +1440,186 @@
               }
             });
           }
+        };
+
+        const items = Array.from(localSnapshot.values()).sort((a, b) => {
+          if ((a.sortGroup || 0) !== (b.sortGroup || 0)) return (a.sortGroup || 0) - (b.sortGroup || 0);
+          return (a.sortOrder || 0) - (b.sortOrder || 0);
+        });
+
+        for (const item of items) {
+          const content = item.content || '';
+          if (content.trim().length === 0) continue;
+
+          const folderKey = item.folderKey || 'book';
+          let targetParentId = driveFolderIdMap[folderKey];
+          if (!targetParentId) {
+            if (folderKey === 'book' || folderKey === 'drafts' || folderKey === 'archive') {
+              const defName = folderKey === 'book' ? 'المجلد الرئيسي' : (folderKey === 'drafts' ? 'المسودات والأفكار السريعة' : 'الأرشيف والمفرغات');
+              const spaceRootId = driveFolderIdMap[`space_root::${activeSpaceId}`] || inventory.folderId;
+              const scopedKey = `space_role::${activeSpaceId}::${folderKey}`;
+              targetParentId = await this._ensureDriveSubfolder({
+                key: scopedKey,
+                legacyKey: folderKey,
+                name: defName,
+                parent: `space_root::${activeSpaceId}`,
+                driveParentKey: `space_root::${activeSpaceId}`,
+                folderType: 'default',
+                spaceId: activeSpaceId,
+                role: folderKey
+              }, spaceRootId, inventory, fetchOpts);
+              driveFolderIdMap[scopedKey] = targetParentId;
+              driveFolderIdMap[folderKey] = targetParentId;
+              folderSpaceByKey.set(folderKey, activeSpaceId);
+            } else {
+              // Orphan leftover key not in customFolders: place safely into active Space main folder instead of creating ugly custom_* Drive folders
+              targetParentId = driveFolderIdMap['book'] || driveFolderIdMap[`space_root::${activeSpaceId}`] || inventory.folderId;
+            }
+          }
+
+          let orderInFolder;
+          if (item.isChamber && item.chNum >= 1 && item.chNum <= 7) {
+            orderInFolder = item.chNum;
+          } else {
+            const prevIdx = folderCounters.get(folderKey) || (folderKey === 'book' ? 7 : 0);
+            orderInFolder = prevIdx + 1;
+            folderCounters.set(folderKey, orderInFolder);
+          }
+
+          const numPrefix = String(orderInFolder).padStart(2, '0');
+          const cleanTitle = this._sanitizeDriveName(item.title, item.isChamber ? `حجرة ${item.chNum}` : `ملف ${orderInFolder}`);
+          const targetFilename = claimFilename(targetParentId, `${numPrefix}_${cleanTitle}`, item.fileId ? String(item.fileId).slice(-5) : item.num);
+          const resolvedSpaceId = folderSpaceByKey.get(folderKey) || activeSpaceId;
+
+          const appProperties = {
+            vienixFolderKey: String(folderKey),
+            vienixNum: String(item.isChamber ? item.chNum : (item.num || orderInFolder)),
+            vienixFileId: String(item.fileId || ''),
+            vienixChamber: item.isChamber ? String(item.chNum) : '',
+            vienixSpaceId: String(resolvedSpaceId),
+            vienixScope: 'active'
+          };
+
+          queueFilePlan({
+            targetParentId,
+            targetFilename,
+            content,
+            appProperties,
+            matchFn: () => {
+              let hit = null;
+              if (item.fileId) {
+                hit = inventory.allNoteFiles.find(rf => !claimedRemoteIds.has(rf.id) && rf.fileId === item.fileId);
+              }
+              if (!hit && item.isChamber) {
+                hit = inventory.allNoteFiles.find(rf =>
+                  !claimedRemoteIds.has(rf.id) &&
+                  rf.scope !== 'parked_space' &&
+                  (rf.chamberNum === item.chNum || (rf.isLegacyFlat && rf.chNum === item.chNum))
+                );
+              }
+              if (!hit && typeof item.num === 'number' && item.num >= 8) {
+                hit = inventory.allNoteFiles.find(rf =>
+                  !claimedRemoteIds.has(rf.id) &&
+                  !rf.fileId &&
+                  rf.scope !== 'parked_space' &&
+                  rf.chNum === item.num
+                );
+              }
+              if (!hit) {
+                hit = inventory.allNoteFiles.find(rf =>
+                  !claimedRemoteIds.has(rf.id) &&
+                  rf.scope !== 'parked_space' &&
+                  rf.parentDriveId === targetParentId &&
+                  rf.name === targetFilename
+                );
+              }
+              return hit;
+            }
+          });
+        }
+
+        // Also mirror non-empty parked Spaces' chambers (1..7) & default role files inside their own Space folders
+        try {
+          const spaceRootEntries = targetFolders.filter(fd => fd.folderType === 'space' && fd.spaceId && fd.spaceId !== activeSpaceId);
+          for (const spDef of spaceRootEntries) {
+            const rawSnap = this._readAuthoritativeKey('vienix_space_chambers_' + spDef.spaceId);
+            if (!rawSnap) continue;
+            let snap = null;
+            try { snap = typeof rawSnap === 'string' ? JSON.parse(rawSnap) : rawSnap; } catch (_) {}
+            if (!snap || typeof snap !== 'object') continue;
+
+            // Parked Chambers 1..7 -> inside <Space>/المجلد الرئيسي
+            const parkedBookId = driveFolderIdMap[`space_role::${spDef.spaceId}::book`] || driveFolderIdMap[spDef.key] || inventory.folderId;
+            if (snap.chambers) {
+              for (let ch = 1; ch <= 7; ch++) {
+                const cText = typeof snap.chambers[ch] === 'string' ? snap.chambers[ch] : '';
+                if (cText.trim().length === 0) continue;
+                const cMeta = (snap.chamberMetas && snap.chamberMetas[ch]) || {};
+                let cTitle = (cMeta.customTitle || '').trim();
+                if (!cTitle) {
+                  const firstLine = cText.trim().split('\n')[0] || '';
+                  cTitle = firstLine.replace(/^[#\-*>\s]+/, '').replace(/[*_~`]/g, '').trim().slice(0, 40) || `حجرة ${ch}`;
+                }
+                const parkedFileId = `parked_${spDef.spaceId}_ch_${ch}`;
+                const targetFilename = claimFilename(parkedBookId, `${String(ch).padStart(2, '0')}_${this._sanitizeDriveName(cTitle, `حجرة ${ch}`)}`, `ch${ch}`);
+                const appProperties = {
+                  vienixFolderKey: `space_role::${spDef.spaceId}::book`,
+                  vienixNum: String(ch),
+                  vienixFileId: parkedFileId,
+                  vienixChamber: '',
+                  vienixSpaceId: String(spDef.spaceId),
+                  vienixScope: 'parked_space'
+                };
+                queueFilePlan({
+                  targetParentId: parkedBookId,
+                  targetFilename,
+                  content: cText,
+                  appProperties,
+                  matchFn: () => inventory.allNoteFiles.find(rf =>
+                    !claimedRemoteIds.has(rf.id) &&
+                    (rf.fileId === parkedFileId || (rf.scope === 'parked_space' && rf.parentDriveId === parkedBookId && rf.name === targetFilename))
+                  )
+                });
+              }
+            }
+
+            // Parked defaultFiles ('book', 'drafts', 'archive')
+            if (snap.defaultFiles && typeof snap.defaultFiles === 'object') {
+              ['book', 'drafts', 'archive'].forEach(role => {
+                const arr = snap.defaultFiles[role];
+                if (!Array.isArray(arr) || arr.length === 0) return;
+                const roleParentId = driveFolderIdMap[`space_role::${spDef.spaceId}::${role}`] || driveFolderIdMap[spDef.key] || inventory.folderId;
+                arr.forEach((pf, idx) => {
+                  const pfContent = (pf && pf.content) ? String(pf.content) : '';
+                  if (pfContent.trim().length === 0) return;
+                  const ord = (typeof pf.num === 'number' && pf.num >= 1) ? pf.num : (idx + 1);
+                  const pfTitle = this._sanitizeDriveName(pf.title || `ملف ${ord}`, `ملف ${ord}`);
+                  const parkedFileId = `parked_${spDef.spaceId}_${role}_${pf.id || ord}`;
+                  const targetFilename = claimFilename(roleParentId, `${String(ord).padStart(2, '0')}_${pfTitle}`, String(ord));
+                  const appProperties = {
+                    vienixFolderKey: `space_role::${spDef.spaceId}::${role}`,
+                    vienixNum: String(ord),
+                    vienixFileId: parkedFileId,
+                    vienixChamber: '',
+                    vienixSpaceId: String(spDef.spaceId),
+                    vienixScope: 'parked_space'
+                  };
+                  queueFilePlan({
+                    targetParentId: roleParentId,
+                    targetFilename,
+                    content: pfContent,
+                    appProperties,
+                    matchFn: () => inventory.allNoteFiles.find(rf =>
+                      !claimedRemoteIds.has(rf.id) &&
+                      (rf.fileId === parkedFileId || (rf.scope === 'parked_space' && rf.parentDriveId === roleParentId && rf.name === targetFilename))
+                    )
+                  });
+                });
+              });
+            }
+          }
+        } catch (parkedErr) {
+          console.warn('[VienixDrive] Parked spaces sync warning:', parkedErr);
         }
 
         // Clean up unclaimed/orphan remote files & duplicate manifests AFTER uploads succeed
@@ -2353,15 +2627,35 @@
           const cfByKey = new Map(customFoldersArr.filter(f => f && f.key).map(f => [f.key, f]));
           inventory.subfolders.forEach(sf => {
             if (!sf || !sf.folderKey) return;
-            if (sf.folderKey === 'book' || sf.folderKey === 'drafts' || sf.folderKey === 'archive') return;
+            if (
+              sf.folderKey === 'book' ||
+              sf.folderKey === 'drafts' ||
+              sf.folderKey === 'archive' ||
+              sf.folderType === 'space' ||
+              sf.folderType === 'default' ||
+              sf.folderKey.startsWith('space_root::') ||
+              sf.folderKey.startsWith('space_role::')
+            ) {
+              return;
+            }
             if (!cfByKey.has(sf.folderKey)) {
+              let normalizedParent = sf.parentKey || null;
+              if (normalizedParent && normalizedParent.startsWith('space_root::')) {
+                normalizedParent = null;
+              } else if (normalizedParent && normalizedParent.startsWith('space_role::')) {
+                const roleMatch = normalizedParent.match(/^space_role::[^:]+::(book|drafts|archive)$/);
+                normalizedParent = roleMatch ? roleMatch[1] : null;
+              }
               const newFolder = {
                 key: sf.folderKey,
                 name: sf.name,
                 desc: 'مجلد مستعاد من Google Drive',
                 isCustom: true,
-                parent: sf.parentKey || null
+                parent: normalizedParent
               };
+              if (sf.spaceId && sf.spaceId !== 'main') {
+                newFolder.spaceId = sf.spaceId;
+              }
               customFoldersArr.push(newFolder);
               cfByKey.set(sf.folderKey, newFolder);
             }
@@ -2396,6 +2690,10 @@
 
         await runWithConcurrency(inventory.allNoteFiles, 4, async (file) => {
           try {
+            if (file.scope === 'parked_space' || (file.fileId && String(file.fileId).startsWith('parked_'))) {
+              hasChambers = true;
+              return;
+            }
             const res = await this.driveFetch('https://www.googleapis.com/drive/v3/files/' + file.id + '?alt=media', { _allowBackgroundResume: true });
             const text = await res.text();
             const cleanText = (text !== null && text !== undefined) ? text : '';

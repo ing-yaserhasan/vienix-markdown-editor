@@ -615,6 +615,9 @@
           k === 'vienix_custom_folders' ||
           k === 'vienix_folder_name_overrides' ||
           k === 'vienix_deleted_default_folders' ||
+          k === 'vienix_explorer_spaces' ||
+          k === 'vienix_active_space' ||
+          k.startsWith('vienix_space_chambers_') ||
           k === 'vienix_chambers_order' ||
           k === 'vienix_settings' ||
           k === 'vienix_total_chambers' ||

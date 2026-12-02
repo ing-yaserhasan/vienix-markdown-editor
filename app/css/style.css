@@ -6458,7 +6458,7 @@ body.hide-pron-phrase-icons .pronunciation-trans-btn {
   background: rgba(0, 0, 0, 0.55);
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
-  z-index: 10000;
+  z-index: 10055;
   display: none;
   align-items: center;
   justify-content: center;
@@ -14445,6 +14445,86 @@ body:not(.wysiwyg-active) .image-resizer-wrapper.is-emoji-wrapper img,
 .vienix-embed-revert-btn:hover {
   background: rgba(244, 63, 94, 0.25);
   color: #ffffff;
+}
+
+.vienix-embed-pin-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  color: #f87171;
+  border-color: rgba(248, 113, 113, 0.35);
+  background: rgba(248, 113, 113, 0.12);
+  padding: 3px 6px;
+}
+
+.vienix-embed-pin-btn:hover {
+  background: rgba(248, 113, 113, 0.25);
+  color: #fecaca;
+}
+
+.vienix-embed-pin-btn.active {
+  background: linear-gradient(135deg, #ef4444, #6366f1);
+  border-color: #a5b4fc;
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(99, 102, 241, 0.45);
+}
+
+.vienix-embed-wrapper.is-pinned {
+  position: fixed !important;
+  z-index: 110 !important;
+  margin: 0 !important;
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.38) !important;
+  border-color: rgba(99, 102, 241, 0.48) !important;
+}
+
+.vienix-embed-wrapper.is-pinned .vienix-embed-stage {
+  max-height: none !important;
+}
+
+.vienix-embed-wrapper.is-pinned.is-pinned-hidden,
+.workspace-container.mode-editor-only .vienix-embed-wrapper.is-pinned {
+  display: none !important;
+}
+
+.vienix-embed-pin-placeholder {
+  width: min(100%, 420px);
+  margin: 10px auto;
+  padding: 7px 12px;
+  border-radius: 10px;
+  border: 1px dashed rgba(99, 102, 241, 0.45);
+  background: rgba(99, 102, 241, 0.08);
+  color: #4f46e5;
+  font-size: 0.78rem;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  direction: rtl;
+  user-select: none;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.vienix-embed-pin-placeholder:hover {
+  background: rgba(99, 102, 241, 0.15);
+  border-color: #6366f1;
+}
+
+[data-theme="dark"] .vienix-embed-pin-placeholder {
+  background: rgba(99, 102, 241, 0.14);
+  color: #c7d2fe;
+  border-color: rgba(129, 140, 248, 0.45);
+}
+
+.preview-container.has-pinned-embed {
+  padding-top: calc(var(--pinned-embed-space, 320px) + 12px) !important;
+}
+
+body:not(.zen-reading-mode) .preview-container.has-pinned-embed .zen-mode-floating-btn {
+  opacity: 0 !important;
+  pointer-events: none !important;
 }
 
 .vienix-embed-stage {

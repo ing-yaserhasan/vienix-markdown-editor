@@ -4632,18 +4632,68 @@ function exportDocument(format) {
     const cMenu = document.getElementById('chamber-context-menu');
     const fMenu = document.getElementById('folder-context-menu');
     const sMenu = document.getElementById('space-context-menu');
+    let contextDismissConsumeClickUntil = 0;
+
+    const isInsideAnyContextMenu = (target) =>
+      !!(target && target.closest && target.closest('#chamber-context-menu, #folder-context-menu, #space-context-menu'));
+
+    const hasOpenContextMenu = () =>
+      !!((cMenu && cMenu.style.display !== 'none') ||
+         (fMenu && fMenu.style.display !== 'none') ||
+         (sMenu && sMenu.style.display !== 'none'));
+
+    const dismissOpenContextMenus = () => {
+      let closed = false;
+      [cMenu, fMenu, sMenu].forEach((m) => {
+        if (m && m.style.display !== 'none') {
+          m.style.display = 'none';
+          closed = true;
+        }
+      });
+      return closed;
+    };
+
+    const handleOutsidePressStart = (e) => {
+      if (!hasOpenContextMenu()) return;
+      // حماية سريعة لمنع الإغلاق من نفس حدث الفتح
+      if (Date.now() - lastContextMenuOpenTime < 140) return;
+      if (isInsideAnyContextMenu(e.target)) return;
+
+      if (dismissOpenContextMenus()) {
+        // إذا نقر المستخدم على عنصر في الشجرة أو المساحات لإغلاق القائمة فقط، نمنع فتح الملف/المجلد بالخطأ
+        if (e.target && e.target.closest && e.target.closest('.explorer-space-tile, .obsidian-tree-item, .obsidian-folder-header')) {
+          contextDismissConsumeClickUntil = Date.now() + 450;
+        }
+      }
+    };
+
+    if (window.PointerEvent) {
+      document.addEventListener('pointerdown', handleOutsidePressStart, true);
+    } else {
+      document.addEventListener('touchstart', handleOutsidePressStart, true);
+      document.addEventListener('mousedown', handleOutsidePressStart, true);
+    }
+
     document.addEventListener('click', (e) => {
-      // منع إغلاق القائمة فوراً عند رفع الإصبع على الموبايل
+      if (Date.now() < contextDismissConsumeClickUntil && !isInsideAnyContextMenu(e.target)) {
+        contextDismissConsumeClickUntil = 0;
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        return;
+      }
+      if (!hasOpenContextMenu()) return;
+      // منع إغلاق القائمة فوراً عند رفع الإصبع على الموبايل بعد النقر المطول
       if (Date.now() - lastContextMenuOpenTime < 450) return;
       if (Date.now() - lastLongPressTriggerTime < 500) return;
-      if (cMenu && !e.target.closest('#chamber-context-menu')) {
-        cMenu.style.display = 'none';
+      if (!isInsideAnyContextMenu(e.target)) {
+        dismissOpenContextMenus();
       }
-      if (fMenu && !e.target.closest('#folder-context-menu')) {
-        fMenu.style.display = 'none';
-      }
-      if (sMenu && !e.target.closest('#space-context-menu')) {
-        sMenu.style.display = 'none';
+    }, true);
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && hasOpenContextMenu()) {
+        dismissOpenContextMenus();
       }
     });
 
@@ -4674,7 +4724,7 @@ function exportDocument(format) {
       if (!target || !target.closest) return;
 
       // تجاهل اللمس إذا كان على أزرار فرعية أو حقول إدخال أو داخل القوائم والنوافذ المنبثقة
-      if (target.closest('button, input, textarea, select, .obsidian-item-actions, .obsidian-inline-edit-box, .obsidian-action-btn, #chamber-context-menu, #folder-context-menu, .chamber-modal-overlay')) {
+      if (target.closest('button, input, textarea, select, .obsidian-item-actions, .obsidian-inline-edit-box, .obsidian-action-btn, #chamber-context-menu, #folder-context-menu, #space-context-menu, .chamber-modal-overlay')) {
         return;
       }
 
@@ -5053,7 +5103,7 @@ function exportDocument(format) {
     menu.style.display = 'block';
 
     const menuW = 205;
-    const menuH = 295;
+    const menuH = 335;
     let x = window.innerWidth / 2;
     let y = window.innerHeight / 2;
 
@@ -5891,6 +5941,19 @@ function exportDocument(format) {
     }
   };
 
+  window.contextOpenAppearanceSettings = function () {
+    ['chamber-context-menu', 'folder-context-menu', 'space-context-menu'].forEach((id) => {
+      const m = document.getElementById(id);
+      if (m) m.style.display = 'none';
+    });
+    if (typeof window.openSettingsModal === 'function') {
+      window.openSettingsModal();
+    }
+    if (typeof window.switchSettingsTab === 'function') {
+      window.switchSettingsTab('appearance');
+    }
+  };
+
   window.contextOpenInExplorer = function () {
     const menu = document.getElementById('chamber-context-menu');
     if (menu) menu.style.display = 'none';
@@ -6012,6 +6075,7 @@ function exportDocument(format) {
         e.target.closest('#folder-context-menu') ||
         e.target.closest('#space-context-menu') ||
         e.target.closest('#explorer-color-picker-modal') ||
+        e.target.closest('#settings-modal-overlay') ||
         e.target.closest('.explorer-color-modal-dialog') ||
         e.target.closest('.explorer-color-modal-overlay') ||
         e.target.closest('.chamber-modal-dialog') ||
@@ -7215,25 +7279,32 @@ function exportDocument(format) {
     return list;
   }
 
-  function buildClassicSpaceFolderSvg() {
+  function buildClassicSpaceFolderSvg(customColor) {
     const uid = 'sf_' + Math.random().toString(36).slice(2, 7);
+    const hasCustom = !!(customColor && String(customColor).trim());
+    const topC = hasCustom ? customColor : '#fbbf24';
+    const botC = hasCustom ? customColor : '#f59e0b';
+    const frontTop = hasCustom ? customColor : '#fde68a';
+    const frontMid = hasCustom ? customColor : '#facc15';
+    const frontBot = hasCustom ? customColor : '#f59e0b';
+    const strokeC = hasCustom ? customColor : '#eab308';
     return `
       <svg viewBox="0 0 68 58" width="66" height="56" fill="none" xmlns="http://www.w3.org/2000/svg">
         <defs>
           <linearGradient id="${uid}_back" x1="34" y1="5" x2="34" y2="24" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stop-color="#fbbf24"/>
-            <stop offset="100%" stop-color="#f59e0b"/>
+            <stop offset="0%" stop-color="${topC}" stop-opacity="${hasCustom ? '0.82' : '1'}"/>
+            <stop offset="100%" stop-color="${botC}"/>
           </linearGradient>
           <linearGradient id="${uid}_front" x1="34" y1="15" x2="34" y2="54" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stop-color="#fde68a"/>
-            <stop offset="45%" stop-color="#facc15"/>
-            <stop offset="100%" stop-color="#f59e0b"/>
+            <stop offset="0%" stop-color="${frontTop}" stop-opacity="${hasCustom ? '0.86' : '1'}"/>
+            <stop offset="45%" stop-color="${frontMid}"/>
+            <stop offset="100%" stop-color="${frontBot}"/>
           </linearGradient>
         </defs>
         <path d="M5 10.5C5 7.46 7.46 5 10.5 5H23.6C25.35 5 26.98 5.86 27.97 7.3L30.2 10.5H57.5C60.54 10.5 63 12.96 63 16V24H5V10.5Z" fill="url(#${uid}_back)"/>
         <rect x="8.5" y="12.5" width="51" height="10" rx="3" fill="#fffbeb" fill-opacity="0.92"/>
-        <path d="M4 19C4 16.24 6.24 14 9 14H59C61.76 14 64 16.24 64 19V47.5C64 51.09 61.09 54 57.5 54H10.5C6.91 54 4 51.09 4 47.5V19Z" fill="url(#${uid}_front)" stroke="#eab308" stroke-opacity="0.4" stroke-width="1"/>
-        <path d="M5 18.5C5 16.57 6.57 15 8.5 15H59.5C61.43 15 63 16.57 63 18.5" stroke="#fef9c3" stroke-width="1.3" stroke-linecap="round"/>
+        <path d="M4 19C4 16.24 6.24 14 9 14H59C61.76 14 64 16.24 64 19V47.5C64 51.09 61.09 54 57.5 54H10.5C6.91 54 4 51.09 4 47.5V19Z" fill="url(#${uid}_front)" stroke="${strokeC}" stroke-opacity="0.4" stroke-width="1"/>
+        <path d="M5 18.5C5 16.57 6.57 15 8.5 15H59.5C61.43 15 63 16.57 63 18.5" stroke="#ffffff" stroke-opacity="0.65" stroke-width="1.3" stroke-linecap="round"/>
       </svg>
     `;
   }
@@ -7420,8 +7491,9 @@ function exportDocument(format) {
     const spaces = getExplorerSpaces();
     const curActiveSpaceId = getActiveSpaceId();
     const q = (explorerSearchFilter || '').trim().toLowerCase();
-    const uiPrefs = typeof getExplorerUiPrefs === 'function' ? getExplorerUiPrefs() : { fileColors: {} };
+    const uiPrefs = typeof getExplorerUiPrefs === 'function' ? getExplorerUiPrefs() : { fileColors: {}, folderColors: {} };
     const fileColors = (uiPrefs && uiPrefs.fileColors) || {};
+    const folderColors = (uiPrefs && uiPrefs.folderColors) || {};
 
     // الحالة 1: التصفح داخل مساحة غير معروضة حالياً كشجرة رئيسية - عرض المجلدات والملفات داخل الشبكة البيضاء
     if (currentPanelSpaceId && currentPanelSpaceId !== curActiveSpaceId) {
@@ -7530,6 +7602,7 @@ function exportDocument(format) {
 
       levelFolders.forEach(f => {
         const subItemsCount = countSpaceGridFolderItems(f.key, spaceFolders);
+        const fColor = folderColors[f.key] || '';
         tiles.push(`
           <button type="button"
                   class="explorer-space-tile explorer-space-folder-tile"
@@ -7538,7 +7611,7 @@ function exportDocument(format) {
                   onclick="handleSpaceSubfolderTileClick(event, '${escapeHtml(f.key)}')"
                   oncontextmenu="handleFolderContextMenu(event, '${escapeHtml(f.key)}')"
                   title="${escapeHtml(f.name)} — انقر للفتح أو اضغط مطولاً للخيارات">
-            <span class="explorer-space-icon-wrap">${buildClassicSpaceFolderSvg()}</span>
+            <span class="explorer-space-icon-wrap">${buildClassicSpaceFolderSvg(fColor)}</span>
             <span class="explorer-space-label" dir="auto">${escapeHtml(f.name)}</span>
             ${subItemsCount > 0 ? `<span class="explorer-space-tile-meta">${subItemsCount} عنصر</span>` : ''}
           </button>
@@ -8250,7 +8323,7 @@ function exportDocument(format) {
 
     menu.style.display = 'block';
     const menuW = 225;
-    const menuH = 265;
+    const menuH = 300;
     let x = window.innerWidth / 2;
     let y = window.innerHeight / 2;
     if (e && typeof e.clientX === 'number') {
@@ -9967,6 +10040,9 @@ function exportDocument(format) {
     saveExplorerUiPrefs(prefs);
     window.closeExplorerColorPicker();
     renderChambersExplorerTree();
+    if (isSpacesPanelOpen && typeof renderExplorerSpacesGrid === 'function') {
+      renderExplorerSpacesGrid();
+    }
   };
 
   window.closeExplorerColorPicker = function (e) {
@@ -13723,6 +13799,144 @@ function exportDocument(format) {
     stage.appendChild(iframe);
   }
 
+  let activePinnedEmbed = null; // { wrapper, stage, container, placeholder, prevMeta }
+  let pinnedResizeObserver = null;
+
+  function unpinActiveEmbed(restoreAspect = true) {
+    if (!activePinnedEmbed) return;
+    const { wrapper, stage, container, placeholder, prevMeta } = activePinnedEmbed;
+    activePinnedEmbed = null;
+
+    if (pinnedResizeObserver) {
+      try { pinnedResizeObserver.disconnect(); } catch (_) {}
+      pinnedResizeObserver = null;
+    }
+
+    if (container) {
+      container.classList.remove('has-pinned-embed');
+      container.style.removeProperty('--pinned-embed-space');
+    }
+    if (placeholder && placeholder.parentNode) {
+      placeholder.parentNode.removeChild(placeholder);
+    }
+    if (wrapper) {
+      wrapper.classList.remove('is-pinned', 'is-pinned-hidden');
+      wrapper.style.removeProperty('top');
+      wrapper.style.removeProperty('left');
+      wrapper.style.removeProperty('width');
+      wrapper.style.removeProperty('max-width');
+      const pinBtn = wrapper.querySelector('.vienix-embed-pin-btn');
+      if (pinBtn) {
+        pinBtn.classList.remove('active');
+        pinBtn.setAttribute('aria-pressed', 'false');
+        pinBtn.title = 'تثبيت الفيديو 1:1 أعلى الشاشة لمتابعته أثناء التمرير';
+      }
+      if (restoreAspect && prevMeta && stage && document.body.contains(wrapper)) {
+        applyEmbedAspectAndSize(wrapper, stage, prevMeta);
+      }
+    }
+  }
+
+  function syncPinnedEmbedLayout() {
+    if (!activePinnedEmbed) return;
+    const { wrapper, container } = activePinnedEmbed;
+    if (!wrapper || !container || !document.body.contains(wrapper) || !document.body.contains(container)) {
+      unpinActiveEmbed(false);
+      return;
+    }
+
+    const rect = container.getBoundingClientRect();
+    const isHidden = rect.width < 40 || rect.height < 40 || getComputedStyle(container).display === 'none';
+    wrapper.classList.toggle('is-pinned-hidden', isHidden);
+    if (isHidden) return;
+
+    const sizeKey = wrapper.getAttribute('data-embed-size') || 'md';
+    const availableW = Math.max(180, Math.round(rect.width - 14));
+    const maxSquareH = Math.max(170, Math.min(Math.round(rect.height * 0.53), Math.round(window.innerHeight * 0.46)));
+    let targetW;
+    if (sizeKey === 'sm') {
+      targetW = Math.min(availableW, 240);
+    } else if (sizeKey === 'lg') {
+      targetW = Math.min(availableW, Math.round(window.innerHeight * 0.56));
+    } else {
+      targetW = Math.min(availableW, maxSquareH);
+    }
+    targetW = Math.max(170, targetW);
+
+    wrapper.style.setProperty('--embed-max-w', `${targetW}px`);
+    wrapper.style.width = `${targetW}px`;
+    wrapper.style.maxWidth = `${targetW}px`;
+    wrapper.style.left = `${Math.round(rect.left + (rect.width - targetW) / 2)}px`;
+    wrapper.style.top = `${Math.round(rect.top + 4)}px`;
+
+    const measuredH = Math.round(wrapper.getBoundingClientRect().height || (targetW + 32));
+    container.classList.add('has-pinned-embed');
+    container.style.setProperty('--pinned-embed-space', `${measuredH + 6}px`);
+  }
+
+  function togglePinEmbedWrapper(wrapper, stage, info) {
+    if (!wrapper || !stage) return;
+    if (wrapper.classList.contains('is-pinned')) {
+      unpinActiveEmbed(true);
+      return;
+    }
+
+    const container = wrapper.closest('.preview-container');
+    if (!container) return;
+
+    unpinActiveEmbed(true);
+
+    const prevMeta = {
+      aspect: wrapper.getAttribute('data-embed-aspect') || info.defaultAspect || '16:9',
+      size: wrapper.getAttribute('data-embed-size') || 'md'
+    };
+
+    // تحويل الإطار فوراً إلى 1:1 دون إعادة تحميل الفيديو المشغّل
+    applyEmbedAspectAndSize(wrapper, stage, { aspect: '1:1', size: 'md' });
+
+    const placeholder = document.createElement('div');
+    placeholder.className = 'vienix-embed-pin-placeholder';
+    placeholder.setAttribute('contenteditable', 'false');
+    placeholder.innerHTML = '<span>📌 الفيديو مثبّت (1:1) أعلى الشاشة لمتابعة الشرح أثناء التمرير — اضغط هنا لإعادته لمكانه</span>';
+    placeholder.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      unpinActiveEmbed(true);
+    });
+    if (wrapper.parentNode) {
+      wrapper.parentNode.insertBefore(placeholder, wrapper);
+    }
+
+    wrapper.classList.add('is-pinned');
+    const pinBtn = wrapper.querySelector('.vienix-embed-pin-btn');
+    if (pinBtn) {
+      pinBtn.classList.add('active');
+      pinBtn.setAttribute('aria-pressed', 'true');
+      pinBtn.title = 'إلغاء تثبيت الفيديو وإعادته لمكانه';
+    }
+
+    activePinnedEmbed = { wrapper, stage, container, placeholder, prevMeta };
+    syncPinnedEmbedLayout();
+
+    if (typeof ResizeObserver !== 'undefined') {
+      pinnedResizeObserver = new ResizeObserver(() => syncPinnedEmbedLayout());
+      pinnedResizeObserver.observe(container);
+    }
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => syncPinnedEmbedLayout());
+    }
+  }
+
+  if (typeof window !== 'undefined' && !window._vienixPinnedEmbedResizeBound) {
+    window._vienixPinnedEmbedResizeBound = true;
+    window.addEventListener('resize', syncPinnedEmbedLayout, { passive: true });
+    document.addEventListener('transitionend', (ev) => {
+      if (activePinnedEmbed && ev.target && (ev.target.classList?.contains('panel-preview') || ev.target.classList?.contains('workspace-container'))) {
+        syncPinnedEmbedLayout();
+      }
+    }, true);
+  }
+
   function buildEmbedWrapperEl(info, meta, labelText, occurrenceIdx) {
     const wrapper = document.createElement('div');
     wrapper.className = 'vienix-embed-wrapper';
@@ -13737,6 +13951,11 @@ function exportDocument(format) {
     bar.innerHTML = `
       <span class="vienix-embed-platform" title="${escapeHtml(info.href)}">${escapeHtml(info.platform)}</span>
       <div class="vienix-embed-controls">
+        <button type="button" class="vienix-embed-ctrl vienix-embed-pin-btn" title="تثبيت الفيديو 1:1 أعلى الشاشة لمتابعته أثناء التمرير" aria-pressed="false" aria-label="تثبيت الفيديو">
+          <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true">
+            <path d="M16 3l5 5-1.4 1.4-1.5-.8-3.5 3.5.7 3.6-1.4 1.4-3.7-3.7-4.7 4.7-1.4-1.4 4.7-4.7-3.7-3.7 1.4-1.4 3.6.7 3.5-3.5-.8-1.5L16 3z"/>
+          </svg>
+        </button>
         <button type="button" class="vienix-embed-ctrl vienix-embed-aspect-btn" data-aspect="16:9" title="عرضي 16:9">16:9</button>
         <button type="button" class="vienix-embed-ctrl vienix-embed-aspect-btn" data-aspect="9:16" title="طولي 9:16">9:16</button>
         <button type="button" class="vienix-embed-ctrl vienix-embed-aspect-btn" data-aspect="1:1" title="مربع 1:1">1:1</button>
@@ -13789,6 +14008,15 @@ function exportDocument(format) {
     wrapper.appendChild(stage);
     applyEmbedAspectAndSize(wrapper, stage, meta);
 
+    const pinBtn = bar.querySelector('.vienix-embed-pin-btn');
+    if (pinBtn) {
+      pinBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        togglePinEmbedWrapper(wrapper, stage, info);
+      });
+    }
+
     bar.querySelectorAll('.vienix-embed-aspect-btn').forEach(btn => {
       btn.addEventListener('click', (e) => {
         e.preventDefault();
@@ -13796,7 +14024,11 @@ function exportDocument(format) {
         const nextAspect = btn.getAttribute('data-aspect') || '16:9';
         meta = { aspect: nextAspect, size: wrapper.getAttribute('data-embed-size') || 'md' };
         applyEmbedAspectAndSize(wrapper, stage, meta);
-        updateMarkdownEmbedForLink(info.href, occurrenceIdx, meta);
+        if (wrapper.classList.contains('is-pinned')) {
+          syncPinnedEmbedLayout();
+        } else {
+          updateMarkdownEmbedForLink(info.href, occurrenceIdx, meta);
+        }
       });
     });
 
@@ -13809,7 +14041,11 @@ function exportDocument(format) {
         const nextSize = curSize === 'sm' ? 'md' : (curSize === 'md' ? 'lg' : 'sm');
         meta = { aspect: wrapper.getAttribute('data-embed-aspect') || info.defaultAspect, size: nextSize };
         applyEmbedAspectAndSize(wrapper, stage, meta);
-        updateMarkdownEmbedForLink(info.href, occurrenceIdx, meta);
+        if (wrapper.classList.contains('is-pinned')) {
+          syncPinnedEmbedLayout();
+        } else {
+          updateMarkdownEmbedForLink(info.href, occurrenceIdx, meta);
+        }
       });
     }
 
@@ -13818,6 +14054,7 @@ function exportDocument(format) {
       revertBtn.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
+        if (wrapper.classList.contains('is-pinned')) unpinActiveEmbed(false);
         updateMarkdownEmbedForLink(info.href, occurrenceIdx, null);
       });
     }
@@ -13827,6 +14064,12 @@ function exportDocument(format) {
 
   function setupLinkEmbedFrames(container) {
     if (!container) return;
+    if (activePinnedEmbed && (!document.body.contains(activePinnedEmbed.wrapper) || container.contains(activePinnedEmbed.wrapper) === false)) {
+      const targetPreview = container.closest('.preview-container');
+      if (activePinnedEmbed.container === targetPreview || !document.body.contains(activePinnedEmbed.wrapper)) {
+        unpinActiveEmbed(false);
+      }
+    }
     const seenCounts = new Map();
     const links = Array.from(container.querySelectorAll('a[href]'));
 
