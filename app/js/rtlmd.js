@@ -532,9 +532,21 @@
     }
   };
 
+  /** Normalizes legacy explorer font selections such as retired Droid Arabic Naskh. */
+  function normalizeExplorerFontFamily(val) {
+    if (!val || val === 'system') return 'system';
+    if (String(val).indexOf('Droid Arabic Naskh') !== -1) {
+      return "'Noto Naskh Arabic', serif";
+    }
+    return String(val);
+  }
+
   /** Maps explorer typography/color/dimension settings keys to root CSS custom properties. */
   const EXPLORER_TYPO_VARS = [
-    ['explorerFontFamily', '--explorer-font-family', v => (v && v !== 'system') ? v : ''],
+    ['explorerFontFamily', '--explorer-font-family', v => {
+      const normalized = normalizeExplorerFontFamily(v);
+      return (normalized && normalized !== 'system') ? normalized : '';
+    }],
     ['explorerFolderTextColor', '--explorer-folder-color', v => (v && String(v).trim()) ? String(v).trim() : ''],
     ['explorerFileTitleColor', '--explorer-title-color', v => (v && String(v).trim()) ? String(v).trim() : ''],
     ['explorerSubtitleColor', '--explorer-subtitle-color', v => (v && String(v).trim()) ? String(v).trim() : ''],
@@ -693,6 +705,8 @@
       }
     });
 
+    const normalizedFont = normalizeExplorerFontFamily(s.explorerFontFamily);
+    rootEl.classList.toggle('has-explorer-font', !!(normalizedFont && normalizedFont !== 'system'));
     rootEl.classList.toggle('hide-explorer-card-actions', s.explorerShowCardActions === false);
     rootEl.classList.toggle('hide-explorer-folder-add', s.explorerShowFolderAddBtn === false);
     rootEl.classList.toggle('hide-explorer-folder-count', s.explorerShowFolderCount === false);
@@ -731,7 +745,7 @@
   window.syncExplorerTypoControlsUI = function () {
     const s = vienixSettings || SETTINGS_DEFAULTS;
     const fontSel = document.getElementById('s-explorer-font-family');
-    if (fontSel) fontSel.value = s.explorerFontFamily || 'system';
+    if (fontSel) fontSel.value = normalizeExplorerFontFamily(s.explorerFontFamily);
 
     const syncColor = (pickerId, labelId, val, fallbackHex) => {
       const picker = document.getElementById(pickerId);

@@ -4,8 +4,8 @@
  * Provides offline capabilities, instant caching, and PWA support.
  */
 
-const CACHE_NAME = 'vienix-md-editor-v1.3.32';
-const RUNTIME_CACHE = 'vienix-runtime-v1.3.32';
+const CACHE_NAME = 'vienix-md-editor-v1.3.33';
+const RUNTIME_CACHE = 'vienix-runtime-v1.3.33';
 
 // Core assets required for 100% offline functionality
 const PRECACHE_ASSETS = [
@@ -108,9 +108,9 @@ self.addEventListener('fetch', (event) => {
   }
 
   // 3. COMPLETE ISOLATION: Never touch or cache Google Drive, Google APIs, OAuth, or Gemini AI
-  // This guarantees 100% zero interference with cloud uploads, downloads, syncing, or file operations
+  // (Exclude Google Fonts CSS hostname so Step 4 caches Google Fonts for offline use cleanly)
   if (
-    url.hostname.endsWith('googleapis.com') ||
+    (url.hostname.endsWith('googleapis.com') && url.hostname !== 'fonts.googleapis.com') ||
     url.hostname.endsWith('google.com') ||
     url.hostname.endsWith('googleusercontent.com')
   ) {

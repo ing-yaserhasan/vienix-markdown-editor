@@ -13424,6 +13424,18 @@ body:not(.wysiwyg-active) .image-resizer-wrapper.is-emoji-wrapper img,
   font-family: var(--explorer-font-family, inherit);
 }
 
+:root.has-explorer-font #explorer-drawer .obsidian-tree,
+:root.has-explorer-font #explorer-drawer .obsidian-tree *:not(svg):not(svg *),
+:root.has-explorer-font #explorer-drawer #explorer-spaces-panel,
+:root.has-explorer-font #explorer-drawer #explorer-spaces-panel *:not(svg):not(svg *),
+:root.has-explorer-font #explorer-drawer .explorer-active-space-banner,
+:root.has-explorer-font #explorer-drawer .explorer-active-space-banner *:not(svg):not(svg *),
+:root.has-explorer-font #explorer-drawer .obsidian-footer,
+:root.has-explorer-font #explorer-drawer .obsidian-footer *:not(svg):not(svg *),
+:root.has-explorer-font #explorer-drawer .obsidian-search input {
+  font-family: var(--explorer-font-family) !important;
+}
+
 .obsidian-tree .obsidian-folder-name {
   color: var(--explorer-folder-color, inherit);
 }
