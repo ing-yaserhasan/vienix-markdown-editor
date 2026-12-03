@@ -716,8 +716,8 @@
             <span>محرر الماركداون</span>
             <button type="button" class="panel-dir-btn" id="btn-toggle-direction" onclick="cycleTextDirection()"
               title="تبديل اتجاه الكتابة: تلقائي ذكي ⇄ عربي (RTL) ⇄ أجنبي (LTR)">
-              <span id="dir-btn-icon">🌐</span>
-              <span id="dir-btn-text">تلقائي</span>
+              <span id="dir-btn-icon">→</span>
+              <span id="dir-btn-text">RTL عربي</span>
             </button>
             <!-- اختصار مستكشف المجلدات لشاشات الموبايل والتابلت (مجلد رمادي) -->
             <button type="button" class="editor-explorer-btn" id="btn-editor-header-explorer"
@@ -3099,7 +3099,7 @@
                   </span>
                 </div>
                 <label class="settings-toggle" style="flex-shrink: 0;">
-                  <input type="checkbox" id="s-edgeever-preview-mode"
+                  <input type="checkbox" id="s-edgeever-preview-mode" checked
                     onchange="applySetting('edgeeverPreviewMode', this.checked)">
                   <span class="settings-toggle-slider"></span>
                 </label>
@@ -3137,9 +3137,9 @@
                   <span>المسافة بين الأسطر (المحرر والعرض معاً)</span>
                 </label>
                 <div style="display: flex; align-items: center; gap: 6px;">
-                  <span class="settings-slider-value" id="s-workspace-line-height-val">1.85</span>
+                  <span class="settings-slider-value" id="s-workspace-line-height-val">1.55</span>
                   <button type="button" class="settings-mini-btn"
-                    onclick="applySetting('workspaceLineHeight', '1.85');">افتراضي</button>
+                    onclick="applySetting('workspaceLineHeight', '1.55');">افتراضي</button>
                 </div>
               </div>
               <span class="settings-toggle-desc" style="display: block; margin-bottom: 8px;">
@@ -3147,7 +3147,7 @@
               </span>
               <div class="settings-slider-row">
                 <span class="settings-slider-label-start">1.20</span>
-                <input type="range" class="settings-slider" id="s-workspace-line-height" min="1.20" max="2.50" value="1.85"
+                <input type="range" class="settings-slider" id="s-workspace-line-height" min="1.20" max="2.50" value="1.55"
                   step="0.05" oninput="applySetting('workspaceLineHeight', this.value)">
                 <span class="settings-slider-label-end">2.50</span>
               </div>
@@ -3217,13 +3217,13 @@
                 <div class="settings-radio-group">
                   <label class="settings-radio-pill"
                     title="صغير: أعلى اليسار ويترك قائمة الملفات على اليمين مكشوفة بالكامل">
-                    <input type="radio" name="s-quick-preview-size" value="compact" checked
+                    <input type="radio" name="s-quick-preview-size" value="compact"
                       onchange="applySetting('quickPreviewSize', 'compact')">
                     <span>صغير (يسار الشاشة)</span>
                   </label>
                   <label class="settings-radio-pill"
                     title="متوسط: أعلى اليسار أوسع قليلاً يغطي جزءاً من الاسم ويبقى أول 4-5 أحرف">
-                    <input type="radio" name="s-quick-preview-size" value="medium"
+                    <input type="radio" name="s-quick-preview-size" value="medium" checked
                       onchange="applySetting('quickPreviewSize', 'medium')">
                     <span>متوسط (موسع)</span>
                   </label>
@@ -3623,7 +3623,7 @@
                       height="14">
                       <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
                     </svg>داكن</span></label>
-                <label class="settings-radio-pill"><input type="radio" name="s-theme" value="auto"
+                <label class="settings-radio-pill"><input type="radio" name="s-theme" value="auto" checked
                     onchange="applySetting('theme', 'auto')"><span><svg class="ui-icon" viewBox="0 0 24 24" width="14"
                       height="14">
                       <rect width="20" height="14" x="2" y="3" rx="2"></rect>
@@ -3753,7 +3753,7 @@
             <div class="settings-group">
               <label class="settings-label">اتجاه الكتابة الافتراضي</label>
               <div class="settings-radio-group">
-                <label class="settings-radio-pill"><input type="radio" name="s-text-dir" value="auto" checked
+                <label class="settings-radio-pill"><input type="radio" name="s-text-dir" value="auto"
                     onchange="applySetting('textDirection', 'auto')"><span><svg class="ui-icon" viewBox="0 0 24 24"
                       width="14" height="14">
                       <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"></path>
@@ -3761,7 +3761,7 @@
                       <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"></path>
                       <path d="M8 16H3v5"></path>
                     </svg>تلقائي (ذكي)</span></label>
-                <label class="settings-radio-pill"><input type="radio" name="s-text-dir" value="rtl"
+                <label class="settings-radio-pill"><input type="radio" name="s-text-dir" value="rtl" checked
                     onchange="applySetting('textDirection', 'rtl')"><span>→ RTL (عربي)</span></label>
                 <label class="settings-radio-pill"><input type="radio" name="s-text-dir" value="ltr"
                     onchange="applySetting('textDirection', 'ltr')"><span>← LTR (لاتيني)</span></label>
@@ -4636,7 +4636,7 @@
   <script src="app/js/vienix-idb.js?v=2.5"></script>
 
   <!-- Application Main Script -->
-  <script src="app/js/rtlmd.js?v=obsidian142"></script>
+  <script src="app/js/rtlmd.js?v=obsidian143"></script>
 
   <!-- Storage Health Monitor & Full Workspace Backup Module (Phase 0) -->
   <script src="app/js/storage-backup.js?v=2.6"></script>

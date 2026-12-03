@@ -40,13 +40,13 @@
   const SETTINGS_KEY = 'vienix_settings';
   const SETTINGS_DEFAULTS = {
     // Appearance
-    theme: 'dark',
+    theme: 'auto',
     comfortReadingMode: true, // وضع القراءة المريح فائق الأناقة (مفعّل افتراضياً)
     comfortReadingColor: '#F8F9FA', // لون خلفية وضع القراءة المريح الافتراضي (#F8F8F7 / #FCFCFC / #F8F9FA / #FAF6EE)
-    edgeeverPreviewMode: false, // نمط العرض الواضح (EdgeEver Style) لقسم العرض فقط مع استثناء المخططات والأكواد
+    edgeeverPreviewMode: true, // نمط العرض الواضح (EdgeEver Style) لقسم العرض فقط مع استثناء المخططات والأكواد
     edgeeverWhiteBg: false, // خلفية بيضاء (#FFFFFF) لقسم العرض عند تفعيل نمط العرض الواضح (اختياري ولا يتفعل تلقائياً)
     edgeeverFontSize: '18', // حجم خط العرض الواضح الافتراضي (18px) مع قابلية التكبير فقط عند تفعيل النمط
-    workspaceLineHeight: '1.85', // المسافة الموحدة بين الأسطر لكلا القسمين (المحرر والعرض)
+    workspaceLineHeight: '1.55', // المسافة الموحدة بين الأسطر لكلا القسمين (المحرر والعرض)
     previewFont: 'system',
     previewFontSize: '16',
     editorFontSize: '15',
@@ -57,7 +57,7 @@
     preserveBlankLines: true,
     autoBrackets: true,
     editorFont: "'Fira Code', monospace",
-    textDirection: 'auto',
+    textDirection: 'rtl',
     autoSaveInterval: '5000',
     // Pronunciation Assistant (★ مساعد التدرب على نطق اللغات - معطل افتراضياً للزائر لأول مرة)
     pronunciationEnabled: false,
@@ -85,39 +85,39 @@
     groqKey: '',
     // Quick Preview System
     quickPreviewEnabled: true,
-    quickPreviewSize: 'compact',
+    quickPreviewSize: 'medium',
     // Explorer Typography & Colors (خطوط وألوان مستكشف الملفات)
-    explorerFontFamily: 'system',
-    explorerFolderTextColor: '',
+    explorerFontFamily: "'Noto Naskh Arabic', serif",
+    explorerFolderTextColor: '#383838',
     explorerFileTitleColor: '',
-    explorerSubtitleColor: '',
-    explorerFolderFontSize: '',
-    explorerFolderFontWeight: '500',
-    explorerTitleFontSize: '',
+    explorerSubtitleColor: '#169e31',
+    explorerFolderFontSize: '18',
+    explorerFolderFontWeight: '600',
+    explorerTitleFontSize: '17',
     explorerTitleFontWeight: '500',
-    explorerSubtitleFontSize: '',
-    explorerSubtitleFontWeight: '400',
+    explorerSubtitleFontSize: '15',
+    explorerSubtitleFontWeight: '500',
     // Explorer Card Dimensions & Unified Backgrounds (أبعاد وخلفيات بطاقات المستكشف)
-    explorerCardWidthPct: '',
-    explorerCardVerticalScale: '',
-    explorerFolderBgMode: 'default',
-    explorerFolderBgColor1: '#f0f7ff',
+    explorerCardWidthPct: '90',
+    explorerCardVerticalScale: '85',
+    explorerFolderBgMode: 'solid',
+    explorerFolderBgColor1: '#ffffff',
     explorerFolderBgColor2: '#f5f3ff',
-    explorerFileBgMode: 'default',
-    explorerFileBgColor1: '#fffbeb',
+    explorerFileBgMode: 'solid',
+    explorerFileBgColor1: '#ffffff',
     explorerFileBgColor2: '#f0f9ff',
-    explorerDrawerBgMode: 'default',
-    explorerDrawerBgColor1: '#f8fafc',
+    explorerDrawerBgMode: 'solid',
+    explorerDrawerBgColor1: '#ffffff',
     explorerDrawerBgColor2: '#eef2ff',
-    explorerShowCardActions: true,
-    explorerShowFolderAddBtn: true,
-    explorerShowFolderCount: true,
-    explorerChildrenIndentPx: '',
-    explorerFilesGapPx: '',
-    explorerFoldersGapPx: '',
-    explorerFolderIconSize: '',
-    explorerFileIconSize: '',
-    explorerFolderIconStyle: 'default',
+    explorerShowCardActions: false,
+    explorerShowFolderAddBtn: false,
+    explorerShowFolderCount: false,
+    explorerChildrenIndentPx: '40',
+    explorerFilesGapPx: '4',
+    explorerFoldersGapPx: '16',
+    explorerFolderIconSize: '45',
+    explorerFileIconSize: '22',
+    explorerFolderIconStyle: 'classic_glossy',
     explorerFileIconStyle: 'default'
   };
 
@@ -133,13 +133,13 @@
       } else {
         vienixSettings = Object.assign({}, SETTINGS_DEFAULTS);
         const existingTheme = getStored('vienix_theme', 'yaser_theme');
-        if (existingTheme) {
+        if (existingTheme === 'dark' || existingTheme === 'light') {
           vienixSettings.theme = existingTheme;
         }
       }
-      // إذا لم يكن المستخدم قد خصص اتجاه الكتابة صراحة، نفعّل 'auto' الافتراضي الذكي
+      // إذا لم يكن المستخدم قد خصص اتجاه الكتابة صراحة، نفعّل RTL من اليمين لليسار افتراضياً
       if (!localStorage.getItem('vienix_text_dir_customized')) {
-        vienixSettings.textDirection = 'auto';
+        vienixSettings.textDirection = 'rtl';
       }
     } catch (e) {
       vienixSettings = Object.assign({}, SETTINGS_DEFAULTS);
@@ -162,18 +162,25 @@
     applySettingsToUI(key, value);
   };
 
+  function resolveIsDarkModeFromTheme(themePref) {
+    if (themePref === 'auto' || !themePref) {
+      return !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    }
+    return themePref === 'dark';
+  }
+
   function applySettingsToUI(key, value) {
     switch (key) {
       case 'theme':
-        if (value === 'auto') {
-          const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-          isDarkMode = prefersDark;
-        } else {
-          isDarkMode = value === 'dark';
-        }
+        isDarkMode = resolveIsDarkModeFromTheme(value);
         try {
-          localStorage.setItem('vienix_theme', isDarkMode ? 'dark' : 'light');
-          localStorage.setItem('yaser_theme', isDarkMode ? 'dark' : 'light');
+          if (value === 'auto') {
+            localStorage.removeItem('vienix_theme');
+            localStorage.removeItem('yaser_theme');
+          } else {
+            localStorage.setItem('vienix_theme', isDarkMode ? 'dark' : 'light');
+            localStorage.setItem('yaser_theme', isDarkMode ? 'dark' : 'light');
+          }
         } catch (e) {}
         initTheme();
         initMermaid();
@@ -311,7 +318,7 @@
 
       case 'quickPreviewSize':
         if (typeof updateQuickPreviewSizeUI === 'function') {
-          updateQuickPreviewSizeUI(value || 'compact');
+          updateQuickPreviewSizeUI(value || 'medium');
         }
         break;
 
@@ -416,7 +423,7 @@
 
   window.applyWorkspaceLineHeight = function (value) {
     const parsed = parseFloat(value);
-    const lh = isNaN(parsed) ? 1.85 : Math.max(1.2, Math.min(2.5, parsed));
+    const lh = isNaN(parsed) ? 1.55 : Math.max(1.2, Math.min(2.5, parsed));
     const formatted = lh.toFixed(2);
     document.documentElement.style.setProperty('--workspace-line-height', formatted);
     document.body.style.setProperty('--workspace-line-height', formatted);
@@ -786,14 +793,14 @@
 
     const viewPills = document.getElementById('s-explorer-viewmode-pills');
     if (viewPills && typeof getExplorerUiPrefs === 'function') {
-      const activeMode = getExplorerUiPrefs().viewMode || 'compact';
+      const activeMode = getExplorerUiPrefs().viewMode || 'expanded';
       viewPills.querySelectorAll('.settings-explorer-mode-btn').forEach((b) => {
         b.classList.toggle('is-active', b.getAttribute('data-view-mode') === activeMode);
       });
     }
 
     renderExplorerIconStylePickersOnce();
-    const curFolderIconStyle = s.explorerFolderIconStyle || 'default';
+    const curFolderIconStyle = s.explorerFolderIconStyle || 'classic_glossy';
     document.querySelectorAll('#s-explorer-folder-icon-styles .settings-explorer-icon-option').forEach((b) => {
       b.classList.toggle('is-active', b.getAttribute('data-style-id') === curFolderIconStyle);
     });
@@ -806,9 +813,9 @@
       const el = document.getElementById(selId);
       if (el) el.value = val || def;
     };
-    syncWeight('s-explorer-folder-weight', s.explorerFolderFontWeight, '500');
+    syncWeight('s-explorer-folder-weight', s.explorerFolderFontWeight, '600');
     syncWeight('s-explorer-title-weight', s.explorerTitleFontWeight, '500');
-    syncWeight('s-explorer-subtitle-weight', s.explorerSubtitleFontWeight, '400');
+    syncWeight('s-explorer-subtitle-weight', s.explorerSubtitleFontWeight, '500');
 
     // مزامنة ألوان وتدرجات خلفيات المجلدات والملفات بشكل موحّد
     Object.keys(EXPLORER_BG_TARGETS).forEach((targetName) => {
@@ -859,16 +866,21 @@
       vienixSettings[cfg.c1Key] = SETTINGS_DEFAULTS[cfg.c1Key];
       vienixSettings[cfg.c2Key] = SETTINGS_DEFAULTS[cfg.c2Key];
     });
-    vienixSettings.explorerShowCardActions = true;
-    vienixSettings.explorerShowFolderAddBtn = true;
-    vienixSettings.explorerShowFolderCount = true;
-    vienixSettings.explorerFolderIconStyle = 'default';
-    vienixSettings.explorerFileIconStyle = 'default';
+    vienixSettings.explorerShowCardActions = SETTINGS_DEFAULTS.explorerShowCardActions;
+    vienixSettings.explorerShowFolderAddBtn = SETTINGS_DEFAULTS.explorerShowFolderAddBtn;
+    vienixSettings.explorerShowFolderCount = SETTINGS_DEFAULTS.explorerShowFolderCount;
+    vienixSettings.explorerFolderIconStyle = SETTINGS_DEFAULTS.explorerFolderIconStyle;
+    vienixSettings.explorerFileIconStyle = SETTINGS_DEFAULTS.explorerFileIconStyle;
     window.vienixSettings = vienixSettings;
     saveSettings();
-    applyExplorerTypographySettings();
-    if (typeof renderChambersExplorerTree === 'function') renderChambersExplorerTree();
-    syncExplorerTypoControlsUI();
+    if (typeof window.setExplorerViewMode === 'function') {
+      applyExplorerTypographySettings();
+      window.setExplorerViewMode('expanded');
+    } else {
+      applyExplorerTypographySettings();
+      if (typeof renderChambersExplorerTree === 'function') renderChambersExplorerTree();
+      syncExplorerTypoControlsUI();
+    }
     if (typeof showToast === 'function') {
       showToast('تمت إعادة خطوط وألوان وأبعاد المستكشف للوضع الافتراضي ✓', 'info');
     }
@@ -889,7 +901,7 @@
         window.applyEdgeeverFontSize(vienixSettings.edgeeverFontSize || '18');
       }
       if (typeof window.applyWorkspaceLineHeight === 'function') {
-        window.applyWorkspaceLineHeight(vienixSettings.workspaceLineHeight || '1.85');
+        window.applyWorkspaceLineHeight(vienixSettings.workspaceLineHeight || '1.55');
       }
       if (typeof window.applyPreviewFont === 'function') {
         window.applyPreviewFont(vienixSettings.previewFont || 'system');
@@ -909,7 +921,7 @@
       window.applyEdgeeverFontSize(vienixSettings.edgeeverFontSize || '18');
     }
     if (typeof window.applyWorkspaceLineHeight === 'function') {
-      window.applyWorkspaceLineHeight(vienixSettings.workspaceLineHeight || '1.85');
+      window.applyWorkspaceLineHeight(vienixSettings.workspaceLineHeight || '1.55');
     }
     if (typeof window.applyPreviewFont === 'function') {
       window.applyPreviewFont(vienixSettings.previewFont || 'system');
@@ -917,6 +929,7 @@
   }
 
   function applyAllSettings() {
+    isDarkMode = resolveIsDarkModeFromTheme(vienixSettings.theme);
     if (vienixSettings.previewFontSize && previewContent) {
       previewContent.style.fontSize = vienixSettings.previewFontSize + 'px';
     }
@@ -955,7 +968,7 @@
       applyEdgeeverFontSize(vienixSettings.edgeeverFontSize || '18');
     }
     if (typeof applyWorkspaceLineHeight === 'function') {
-      applyWorkspaceLineHeight(vienixSettings.workspaceLineHeight || '1.85');
+      applyWorkspaceLineHeight(vienixSettings.workspaceLineHeight || '1.55');
     }
     if (typeof applyPreviewFont === 'function') {
       applyPreviewFont(vienixSettings.previewFont || 'system');
@@ -982,12 +995,13 @@
       updateQuickPreviewToggleBtnUI(vienixSettings.quickPreviewEnabled !== false);
     }
     if (typeof updateQuickPreviewSizeUI === 'function') {
-      updateQuickPreviewSizeUI(vienixSettings.quickPreviewSize || 'compact');
+      updateQuickPreviewSizeUI(vienixSettings.quickPreviewSize || 'medium');
     }
   }
 
   // Theme & Settings
-  let isDarkMode = (getStored('vienix_theme', 'yaser_theme')) === 'dark';
+  const initialStoredTheme = getStored('vienix_theme', 'yaser_theme');
+  let isDarkMode = initialStoredTheme ? initialStoredTheme === 'dark' : resolveIsDarkModeFromTheme('auto');
   let isSyncScroll = (getStored('vienix_sync_scroll', 'yaser_sync_scroll')) !== 'false';
   let renderDebounceTimer = null;
   let isUpdatingScroll = false;
@@ -1256,6 +1270,24 @@
     }
   }
 
+  // الاستجابة التلقائية لتغير مظهر الجهاز عندما يكون وضع المظهر «تلقائي»
+  if (typeof window.matchMedia === 'function') {
+    const _themeMq = window.matchMedia('(prefers-color-scheme: dark)');
+    const _onSystemThemeChange = () => {
+      if ((vienixSettings && vienixSettings.theme) === 'auto') {
+        isDarkMode = resolveIsDarkModeFromTheme('auto');
+        initTheme();
+        initMermaid();
+        renderMarkdown();
+      }
+    };
+    if (typeof _themeMq.addEventListener === 'function') {
+      _themeMq.addEventListener('change', _onSystemThemeChange);
+    } else if (typeof _themeMq.addListener === 'function') {
+      _themeMq.addListener(_onSystemThemeChange);
+    }
+  }
+
   function updateThemeIcon(dark) {
     const iconContainer = document.getElementById('theme-toggle-icon');
     if (!iconContainer) return;
@@ -1287,13 +1319,22 @@
   // Toggle Theme
   window.toggleTheme = function () {
     isDarkMode = !isDarkMode;
+    const chosenTheme = isDarkMode ? 'dark' : 'light';
+    if (vienixSettings) {
+      vienixSettings.theme = chosenTheme;
+      saveSettings();
+    }
     try {
-      localStorage.setItem('vienix_theme', isDarkMode ? 'dark' : 'light');
-      localStorage.setItem('yaser_theme', isDarkMode ? 'dark' : 'light');
+      localStorage.setItem('vienix_theme', chosenTheme);
+      localStorage.setItem('yaser_theme', chosenTheme);
     } catch (e) {}
     initTheme();
     initMermaid();
     renderMarkdown();
+    if (typeof syncSettingsUI === 'function') {
+      const themeRadio = document.querySelector(`input[name="s-theme"][value="${chosenTheme}"]`);
+      if (themeRadio) themeRadio.checked = true;
+    }
     showToast(isDarkMode ? 'تم تفعيل الوضع الليلي 🌙' : 'تم تفعيل الوضع النهاري ☀️', 'info');
   };
 
@@ -1536,7 +1577,7 @@
 
   function applyDirectionToContainer(container) {
     if (!container) return;
-    const dirSetting = (typeof vienixSettings !== 'undefined' && vienixSettings.textDirection) || 'auto';
+    const dirSetting = (typeof vienixSettings !== 'undefined' && vienixSettings.textDirection) || 'rtl';
 
     if (dirSetting === 'rtl') {
       container.dir = 'rtl';
@@ -1585,8 +1626,8 @@
   }
 
   window.cycleTextDirection = function () {
-    const current = (typeof vienixSettings !== 'undefined' && vienixSettings.textDirection) || 'auto';
-    let next = 'auto';
+    const current = (typeof vienixSettings !== 'undefined' && vienixSettings.textDirection) || 'rtl';
+    let next = 'rtl';
     if (current === 'auto') next = 'rtl';
     else if (current === 'rtl') next = 'ltr';
     else if (current === 'ltr') next = 'auto';
@@ -1599,7 +1640,7 @@
   };
 
   function updateDirectionToolbarUI() {
-    const dir = (typeof vienixSettings !== 'undefined' && vienixSettings.textDirection) || 'auto';
+    const dir = (typeof vienixSettings !== 'undefined' && vienixSettings.textDirection) || 'rtl';
     const btnText = document.getElementById('dir-btn-text');
     const btnIcon = document.getElementById('dir-btn-icon');
     if (btnText && btnIcon) {
@@ -9934,7 +9975,7 @@ function exportDocument(format) {
         }
       }
     } catch (e) {}
-    return { viewMode: 'compact', cardView: false, folderColors: {}, fileColors: {} };
+    return { viewMode: 'expanded', cardView: true, folderColors: {}, fileColors: {} };
   }
 
   function saveExplorerUiPrefs(prefs) {
@@ -19646,7 +19687,7 @@ function exportDocument(format) {
 
     // Workspace Line Height
     const lhParsed = parseFloat(s.workspaceLineHeight);
-    const lhVal = (isNaN(lhParsed) ? 1.85 : Math.max(1.2, Math.min(2.5, lhParsed))).toFixed(2);
+    const lhVal = (isNaN(lhParsed) ? 1.55 : Math.max(1.2, Math.min(2.5, lhParsed))).toFixed(2);
     const lhSlider = document.getElementById('s-workspace-line-height');
     if (lhSlider) lhSlider.value = lhVal;
     const lhLabel = document.getElementById('s-workspace-line-height-val');
@@ -19655,7 +19696,7 @@ function exportDocument(format) {
     // Quick Preview settings
     const qpEnabled = document.getElementById('s-quick-preview-enabled');
     if (qpEnabled) qpEnabled.checked = s.quickPreviewEnabled !== false;
-    const qpSizeRadio = document.querySelector(`input[name="s-quick-preview-size"][value="${s.quickPreviewSize || 'compact'}"]`);
+    const qpSizeRadio = document.querySelector(`input[name="s-quick-preview-size"][value="${s.quickPreviewSize || 'medium'}"]`);
     if (qpSizeRadio) qpSizeRadio.checked = true;
 
     if (typeof syncExplorerTypoControlsUI === 'function') {
@@ -19697,7 +19738,7 @@ function exportDocument(format) {
     if (autoBrackets) autoBrackets.checked = s.autoBrackets !== false;
     const editorFont = document.getElementById('s-editor-font');
     if (editorFont) editorFont.value = s.editorFont || "'Fira Code', monospace";
-    const textDirRadio = document.querySelector(`input[name="s-text-dir"][value="${s.textDirection || 'auto'}"]`);
+    const textDirRadio = document.querySelector(`input[name="s-text-dir"][value="${s.textDirection || 'rtl'}"]`);
     if (textDirRadio) textDirRadio.checked = true;
     updateDirectionToolbarUI();
     const autoSave = document.getElementById('s-auto-save-interval');
@@ -19792,10 +19833,21 @@ function exportDocument(format) {
 
   window.resetAllSettings = function () {
     if (!confirm('هل أنت متأكد؟ سيتم مسح جميع الإعدادات المحفوظة وإعادتها للقيم الافتراضية.')) return;
+    try {
+      localStorage.removeItem('vienix_theme');
+      localStorage.removeItem('yaser_theme');
+      localStorage.removeItem('vienix_text_dir_customized');
+      localStorage.removeItem(EXPLORER_UI_PREFS_KEY);
+    } catch (e) {}
     vienixSettings = Object.assign({}, SETTINGS_DEFAULTS);
+    window.vienixSettings = vienixSettings;
     saveSettings();
-    syncSettingsUI();
     applyAllSettings();
+    initTheme();
+    initMermaid();
+    applyExplorerViewModeUI();
+    renderChambersExplorerTree();
+    syncSettingsUI();
     renderMarkdown();
     showToast('تم إعادة ضبط جميع الإعدادات ✅', 'info');
   };
@@ -22804,7 +22856,7 @@ function exportDocument(format) {
 
   function updateCardSizeClass(card) {
     if (!card) return;
-    const size = (typeof vienixSettings !== 'undefined' && vienixSettings.quickPreviewSize) || (window.vienixSettings && window.vienixSettings.quickPreviewSize) || 'compact';
+    const size = (typeof vienixSettings !== 'undefined' && vienixSettings.quickPreviewSize) || (window.vienixSettings && window.vienixSettings.quickPreviewSize) || 'medium';
     card.classList.remove('size-compact', 'size-medium', 'size-full');
     card.classList.add('size-' + size);
   }
@@ -23009,9 +23061,9 @@ function exportDocument(format) {
     const card = document.getElementById('vienix-quick-preview-card');
     if (card) {
       card.classList.remove('size-compact', 'size-medium', 'size-full');
-      card.classList.add('size-' + (size || 'compact'));
+      card.classList.add('size-' + (size || 'medium'));
     }
-    const radio = document.querySelector(`input[name="s-quick-preview-size"][value="${size || 'compact'}"]`);
+    const radio = document.querySelector(`input[name="s-quick-preview-size"][value="${size || 'medium'}"]`);
     if (radio) radio.checked = true;
   }
   window.updateQuickPreviewSizeUI = updateQuickPreviewSizeUI;
