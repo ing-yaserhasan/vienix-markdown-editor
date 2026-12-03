@@ -793,7 +793,7 @@
 
     const viewPills = document.getElementById('s-explorer-viewmode-pills');
     if (viewPills && typeof getExplorerUiPrefs === 'function') {
-      const activeMode = getExplorerUiPrefs().viewMode || 'expanded';
+      const activeMode = getExplorerUiPrefs().viewMode || 'borderless';
       viewPills.querySelectorAll('.settings-explorer-mode-btn').forEach((b) => {
         b.classList.toggle('is-active', b.getAttribute('data-view-mode') === activeMode);
       });
@@ -875,7 +875,7 @@
     saveSettings();
     if (typeof window.setExplorerViewMode === 'function') {
       applyExplorerTypographySettings();
-      window.setExplorerViewMode('expanded');
+      window.setExplorerViewMode('borderless');
     } else {
       applyExplorerTypographySettings();
       if (typeof renderChambersExplorerTree === 'function') renderChambersExplorerTree();
@@ -1235,21 +1235,74 @@
     initApplication();
   }
 
+  // Mobile Toolbar Initial Scroll Position (من أيقونة الحذف نحو اليسار على الموبايل)
+  let userInteractedWithMobileToolbar = false;
+  function alignMobileToolbarToClearBtn() {
+    if (window.innerWidth > 768 || userInteractedWithMobileToolbar) return;
+    if (document.body.classList.contains('classic-mode')) return;
+    const toolbar = document.querySelector('.toolbar-container');
+    const clearBtn = document.getElementById('btn-top-clear');
+    if (!toolbar || !clearBtn || toolbar.offsetWidth === 0) return;
+    if (toolbar.scrollWidth <= toolbar.clientWidth + 2) return;
+
+    const tRect = toolbar.getBoundingClientRect();
+    const bRect = clearBtn.getBoundingClientRect();
+    const padRight = parseFloat(getComputedStyle(toolbar).paddingRight) || 0;
+    const delta = bRect.right - (tRect.right - padRight);
+    if (Math.abs(delta) <= 1) return;
+
+    const prevBehavior = toolbar.style.scrollBehavior;
+    toolbar.style.scrollBehavior = 'auto';
+    const prevScroll = toolbar.scrollLeft;
+    const beforeRight = bRect.right;
+    toolbar.scrollLeft = prevScroll + delta;
+    const afterRight = clearBtn.getBoundingClientRect().right;
+    if (Math.abs(delta) > 4 && Math.sign(afterRight - beforeRight) === Math.sign(delta)) {
+      toolbar.scrollLeft = prevScroll - delta;
+    }
+    toolbar.style.scrollBehavior = prevBehavior;
+  }
+
+  function initMobileToolbarScrollPosition() {
+    const toolbar = document.querySelector('.toolbar-container');
+    if (toolbar && !toolbar.dataset.mobileAlignTracked) {
+      toolbar.dataset.mobileAlignTracked = 'true';
+      const markUserInteracted = () => { userInteractedWithMobileToolbar = true; };
+      ['touchstart', 'pointerdown', 'mousedown', 'wheel'].forEach((evt) => {
+        toolbar.addEventListener(evt, markUserInteracted, { passive: true });
+      });
+    }
+    if (window.innerWidth > 768 || userInteractedWithMobileToolbar) return;
+    requestAnimationFrame(() => {
+      alignMobileToolbarToClearBtn();
+      requestAnimationFrame(() => {
+        alignMobileToolbarToClearBtn();
+      });
+    });
+    if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === 'function') {
+      document.fonts.ready.then(() => {
+        setTimeout(() => alignMobileToolbarToClearBtn(), 40);
+      });
+    }
+  }
+
   // Responsive mode initialization
   let wasMobileView = window.innerWidth <= 768;
   function initResponsiveMode() {
     if (window.innerWidth <= 768) {
-      setViewMode('editor');
-      setClassicMobileTab('editor');
+      setViewMode('preview');
+      setClassicMobileTab('preview');
+      initMobileToolbarScrollPosition();
     }
     function checkLayout() {
       const isMobile = window.innerWidth <= 768;
       if (isMobile && !wasMobileView) {
-        if (!workspace.classList.contains('mode-preview-only')) {
-          setViewMode('editor');
+        if (!workspace.classList.contains('mode-editor-only')) {
+          setViewMode('preview');
         }
-        setClassicMobileTab('editor');
+        setClassicMobileTab('preview');
         syncClassicTogglePosition();
+        initMobileToolbarScrollPosition();
       } else if (!isMobile && wasMobileView) {
         setViewMode('split');
         syncClassicTogglePosition();
@@ -9975,7 +10028,7 @@ function exportDocument(format) {
         }
       }
     } catch (e) {}
-    return { viewMode: 'expanded', cardView: true, folderColors: {}, fileColors: {} };
+    return { viewMode: 'borderless', cardView: true, folderColors: {}, fileColors: {} };
   }
 
   function saveExplorerUiPrefs(prefs) {
@@ -12646,7 +12699,7 @@ function exportDocument(format) {
       syncClassicTogglePosition();
       document.body.classList.add('classic-mode');
       if (window.innerWidth <= 768) {
-        setClassicMobileTab('editor');
+        setClassicMobileTab(currentViewMode === 'editor' ? 'editor' : 'preview');
       }
       if (classicEditor) {
         classicEditor.value = editor.value;
@@ -12662,7 +12715,8 @@ function exportDocument(format) {
       }
       renderMarkdown();
       if (window.innerWidth <= 768) {
-        setViewMode('editor');
+        const classicPrevActive = document.getElementById('classic-tab-preview-btn')?.classList.contains('active');
+        setViewMode(classicPrevActive === false ? 'editor' : 'preview');
       }
       requestAnimationFrame(syncClassicTogglePosition);
       if (shouldScrollTop) {

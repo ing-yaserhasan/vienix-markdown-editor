@@ -30,7 +30,7 @@
   <link rel="stylesheet"
     href="https://fonts.googleapis.com/css2?family=Almarai:wght@400;700&family=Cairo:wght@400;600;700&family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&family=Noto+Naskh+Arabic:wght@400;500;600;700&family=Noto+Sans+Arabic:wght@300;400;500;600;700&family=Tajawal:wght@400;500;700;800&family=JetBrains+Mono:wght@400;500;600&family=Fira+Code:wght@400;500&display=swap">
   <link rel="stylesheet" href="assets/fonts/tajawal.css">
-  <link rel="stylesheet" href="app/css/style.css?v=obsidian101">
+  <link rel="stylesheet" href="app/css/style.css?v=obsidian102">
   <link rel="stylesheet" href="app/css/classic.css?v=obsidian4">
   <link rel="stylesheet" href="app/css/vienix-audio-ai.css?v=1.1">
 </head>
@@ -42,16 +42,6 @@
     <!-- Header Section -->
     <header class="app-header">
       <div class="brand-section">
-        <div class="brand-logo" title="Vienix Markdown Editor">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
-            stroke-linejoin="round">
-            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-            <polyline points="14 2 14 8 20 8"></polyline>
-            <line x1="16" y1="13" x2="8" y2="13"></line>
-            <line x1="16" y1="17" x2="8" y2="17"></line>
-            <polyline points="10 9 9 9 8 9"></polyline>
-          </svg>
-        </div>
         <div class="brand-titles">
           <div class="brand-title" dir="ltr">
             <span class="brand-name">Vienix</span>
@@ -689,14 +679,14 @@
 
     <!-- Mobile View Tabs Switcher (Visible on <= 768px) -->
     <div class="mobile-tabs-bar" id="mobile-tabs-bar">
-      <button class="mobile-tab-btn active" id="mobile-tab-editor" onclick="setViewMode('editor')" title="عرض المحرر">
+      <button class="mobile-tab-btn" id="mobile-tab-editor" onclick="setViewMode('editor')" title="عرض المحرر">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
           <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
         </svg>
         <span>المحرر</span>
       </button>
-      <button class="mobile-tab-btn" id="mobile-tab-preview" onclick="setViewMode('preview')"
+      <button class="mobile-tab-btn active" id="mobile-tab-preview" onclick="setViewMode('preview')"
         title="عرض المعاينة المباشرة">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
@@ -1789,9 +1779,9 @@
             <line x1="7" y1="13.5" x2="14.5" y2="13.5" />
           </svg>
         </button>
-        <button type="button" class="obsidian-tool-btn explorer-view-mode-btn" id="btn-toggle-explorer-card-view"
-          onclick="toggleExplorerCardView()" title="النمط التقليدي — انقر للتبديل إلى عرض البطاقات (1)"
-          aria-pressed="false" data-view-mode="compact">
+        <button type="button" class="obsidian-tool-btn explorer-view-mode-btn is-borderless" id="btn-toggle-explorer-card-view"
+          onclick="toggleExplorerCardView()" title="النمط الهادئ بلا حدود (4) — انقر للعودة للنمط التقليدي"
+          aria-pressed="true" data-view-mode="borderless">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1"
             stroke-linecap="round" stroke-linejoin="round">
             <rect x="3" y="4" width="18" height="6.5" rx="2" />
@@ -4636,7 +4626,7 @@
   <script src="app/js/vienix-idb.js?v=2.5"></script>
 
   <!-- Application Main Script -->
-  <script src="app/js/rtlmd.js?v=obsidian143"></script>
+  <script src="app/js/rtlmd.js?v=obsidian144"></script>
 
   <!-- Storage Health Monitor & Full Workspace Backup Module (Phase 0) -->
   <script src="app/js/storage-backup.js?v=2.6"></script>
