@@ -2417,6 +2417,23 @@ body.wysiwyg-active .image-resizer-wrapper.active .resizer-handle {
     display: inline-flex !important;
   }
 
+  #panel-preview .panel-header .preview-header-actions {
+    flex: 1 1 auto;
+    min-width: 0;
+    justify-content: flex-end;
+  }
+
+  #panel-preview .panel-header .preview-explorer-btn {
+    height: 28px !important;
+    margin-right: clamp(6px, 3.5vw, 18px) !important;
+    margin-left: auto !important;
+  }
+
+  #panel-preview .panel-header .preview-explorer-btn .grey-folder-svg {
+    width: 24px;
+    height: 24px;
+  }
+
   html,
   body,
   .app-wrapper {
