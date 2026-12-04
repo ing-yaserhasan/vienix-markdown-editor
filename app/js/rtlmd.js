@@ -118,7 +118,11 @@
     explorerFolderIconSize: '45',
     explorerFileIconSize: '22',
     explorerFolderIconStyle: 'classic_glossy',
-    explorerFileIconStyle: 'default'
+    explorerFileIconStyle: 'default',
+    explorerEdgeCloseVisible: true,
+    explorerEdgeCloseOpacity: '40',
+    explorerEdgeCloseTopPct: '50',
+    explorerEdgeCloseSizePx: '24'
   };
 
   var vienixSettings = Object.assign({}, SETTINGS_DEFAULTS);
@@ -353,6 +357,10 @@
       case 'explorerFileIconSize':
       case 'explorerFolderIconStyle':
       case 'explorerFileIconStyle':
+      case 'explorerEdgeCloseVisible':
+      case 'explorerEdgeCloseOpacity':
+      case 'explorerEdgeCloseTopPct':
+      case 'explorerEdgeCloseSizePx':
         if (typeof applyExplorerTypographySettings === 'function') {
           applyExplorerTypographySettings();
         }
@@ -569,7 +577,19 @@
     ['explorerFilesGapPx', '--explorer-files-gap', v => (v !== '' && v !== undefined && !isNaN(parseFloat(v))) ? `${Math.min(28, Math.max(0, parseFloat(v)))}px` : ''],
     ['explorerFoldersGapPx', '--explorer-folders-gap', v => (v !== '' && v !== undefined && !isNaN(parseFloat(v))) ? `${Math.min(32, Math.max(0, parseFloat(v)))}px` : ''],
     ['explorerFolderIconSize', '--explorer-folder-icon-size', v => (v !== '' && v !== undefined && !isNaN(parseFloat(v))) ? `${Math.min(60, Math.max(14, parseFloat(v)))}px` : ''],
-    ['explorerFileIconSize', '--explorer-file-icon-size', v => (v !== '' && v !== undefined && !isNaN(parseFloat(v))) ? `${Math.min(44, Math.max(14, parseFloat(v)))}px` : '']
+    ['explorerFileIconSize', '--explorer-file-icon-size', v => (v !== '' && v !== undefined && !isNaN(parseFloat(v))) ? `${Math.min(44, Math.max(14, parseFloat(v)))}px` : ''],
+    ['explorerEdgeCloseOpacity', '--explorer-edge-close-opacity', v => {
+      const n = parseFloat(v);
+      return String(Math.min(1, Math.max(0.1, (isNaN(n) ? 40 : n) / 100)));
+    }],
+    ['explorerEdgeCloseTopPct', '--explorer-edge-close-top', v => {
+      const n = parseFloat(v);
+      return `${Math.min(90, Math.max(10, isNaN(n) ? 50 : n))}%`;
+    }],
+    ['explorerEdgeCloseSizePx', '--explorer-edge-close-size', v => {
+      const n = parseFloat(v);
+      return `${Math.min(52, Math.max(20, isNaN(n) ? 24 : n))}px`;
+    }]
   ];
 
   const EXPLORER_BG_TARGETS = {
@@ -717,6 +737,7 @@
     rootEl.classList.toggle('hide-explorer-card-actions', s.explorerShowCardActions === false);
     rootEl.classList.toggle('hide-explorer-folder-add', s.explorerShowFolderAddBtn === false);
     rootEl.classList.toggle('hide-explorer-folder-count', s.explorerShowFolderCount === false);
+    rootEl.classList.toggle('hide-explorer-edge-close', s.explorerEdgeCloseVisible === false);
   };
 
   function renderExplorerIconStylePickersOnce() {
@@ -790,6 +811,14 @@
     if (chkFolderAdd) chkFolderAdd.checked = s.explorerShowFolderAddBtn !== false;
     const chkFolderCount = document.getElementById('s-explorer-show-folder-count');
     if (chkFolderCount) chkFolderCount.checked = s.explorerShowFolderCount !== false;
+    const chkEdgeClose = document.getElementById('s-explorer-edge-close-visible');
+    if (chkEdgeClose) chkEdgeClose.checked = s.explorerEdgeCloseVisible !== false;
+    syncSize('s-explorer-edge-close-opacity', 's-explorer-edge-close-opacity-val',
+      s.explorerEdgeCloseOpacity !== undefined && s.explorerEdgeCloseOpacity !== '' ? s.explorerEdgeCloseOpacity : 40, 40, '%');
+    syncSize('s-explorer-edge-close-top', 's-explorer-edge-close-top-val',
+      s.explorerEdgeCloseTopPct !== undefined && s.explorerEdgeCloseTopPct !== '' ? s.explorerEdgeCloseTopPct : 50, 50, '%');
+    syncSize('s-explorer-edge-close-size', 's-explorer-edge-close-size-val',
+      s.explorerEdgeCloseSizePx !== undefined && s.explorerEdgeCloseSizePx !== '' ? s.explorerEdgeCloseSizePx : 24, 24, 'px');
 
     const viewPills = document.getElementById('s-explorer-viewmode-pills');
     if (viewPills && typeof getExplorerUiPrefs === 'function') {
@@ -871,6 +900,7 @@
     vienixSettings.explorerShowFolderCount = SETTINGS_DEFAULTS.explorerShowFolderCount;
     vienixSettings.explorerFolderIconStyle = SETTINGS_DEFAULTS.explorerFolderIconStyle;
     vienixSettings.explorerFileIconStyle = SETTINGS_DEFAULTS.explorerFileIconStyle;
+    vienixSettings.explorerEdgeCloseVisible = SETTINGS_DEFAULTS.explorerEdgeCloseVisible;
     window.vienixSettings = vienixSettings;
     saveSettings();
     if (typeof window.setExplorerViewMode === 'function') {

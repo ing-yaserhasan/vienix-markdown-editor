@@ -3588,6 +3588,58 @@ body.wysiwyg-active .image-resizer-wrapper.active .resizer-handle {
   right: 0;
 }
 
+/* زر الإغلاق الدائري العائم على الحافة اليسرى للمستكشف */
+.explorer-edge-close-btn {
+  display: none;
+  position: absolute;
+  top: var(--explorer-edge-close-top, 50%);
+  left: max(calc(100% - 100vw + 2px), calc(-0.7 * var(--explorer-edge-close-size, 24px)));
+  transform: translateY(-50%);
+  width: var(--explorer-edge-close-size, 24px);
+  height: var(--explorer-edge-close-size, 24px);
+  padding: 0;
+  border-radius: 9999px;
+  background: #e2e8f0;
+  border: 1px solid rgba(100, 116, 139, 0.36);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.14);
+  color: #475569;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 25;
+  opacity: var(--explorer-edge-close-opacity, 0.4);
+  transition: opacity 0.16s ease, transform 0.16s ease, background-color 0.16s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.explorer-edge-close-btn svg {
+  width: 56%;
+  height: 56%;
+  display: block;
+}
+
+[data-theme="dark"] .explorer-edge-close-btn {
+  background: #334155;
+  border-color: rgba(148, 163, 184, 0.36);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+  color: #cbd5e1;
+}
+
+:root:not(.hide-explorer-edge-close) .explorer-drawer.active .explorer-edge-close-btn {
+  display: inline-flex;
+}
+
+@media (hover: hover) {
+  .explorer-edge-close-btn:hover {
+    opacity: 0.9;
+  }
+}
+
+.explorer-edge-close-btn:active {
+  opacity: 0.92;
+  transform: translateY(-50%) scale(0.92);
+}
+
 /* Ø§Ù„Ø±Ø£Ø³ Ø§Ù„Ù‡Ø§Ø¯Ø¦ Ø¨Ù†Ù…Ø· Ø£ÙˆØ¨Ø³ÙŠØ¯ÙŠØ§Ù† Obsidian Header */
 .obsidian-header {
   height: 42px;

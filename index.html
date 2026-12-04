@@ -30,7 +30,7 @@
   <link rel="stylesheet"
     href="https://fonts.googleapis.com/css2?family=Almarai:wght@400;700&family=Cairo:wght@400;600;700&family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&family=Noto+Naskh+Arabic:wght@400;500;600;700&family=Noto+Sans+Arabic:wght@300;400;500;600;700&family=Tajawal:wght@400;500;700;800&family=JetBrains+Mono:wght@400;500;600&family=Fira+Code:wght@400;500&display=swap">
   <link rel="stylesheet" href="assets/fonts/tajawal.css">
-  <link rel="stylesheet" href="app/css/style.css?v=obsidian103">
+  <link rel="stylesheet" href="app/css/style.css?v=obsidian104">
   <link rel="stylesheet" href="app/css/classic.css?v=obsidian4">
   <link rel="stylesheet" href="app/css/vienix-audio-ai.css?v=1.1">
 </head>
@@ -1903,6 +1903,15 @@
         </button>
       </div>
     </div>
+    <!-- زر إغلاق جانبي دائري عائم على الحافة اليسرى للمستكشف -->
+    <button type="button" class="explorer-edge-close-btn" id="explorer-edge-close-btn"
+      onclick="event.stopPropagation(); toggleChambersExplorer(false);" title="إغلاق المستكشف"
+      aria-label="إغلاق المستكشف">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+        <line x1="18" y1="6" x2="6" y2="18" />
+        <line x1="6" y1="6" x2="18" y2="18" />
+      </svg>
+    </button>
   </aside>
 
   <!-- نافذة إنشاء مجلد جديد (New Folder Modal) -->
@@ -3595,6 +3604,54 @@
                   <div class="settings-explorer-icon-grid" id="s-explorer-file-icon-styles"></div>
                 </div>
               </div>
+
+              <!-- زر الإغلاق الدائري العائم على حافة المستكشف -->
+              <div class="settings-explorer-subbox">
+                <div class="settings-explorer-subbox-head">
+                  <span class="settings-explorer-subbox-title">⭕ زر إغلاق المستكشف الجانبي</span>
+                  <span class="settings-explorer-subbox-hint">دائرة سريعة على الحافة اليسرى لإغلاق المستكشف بيد واحدة</span>
+                </div>
+                <label class="settings-explorer-checkbox-row" for="s-explorer-edge-close-visible" style="margin-bottom: 10px;">
+                  <input type="checkbox" id="s-explorer-edge-close-visible" checked
+                    onchange="applySetting('explorerEdgeCloseVisible', this.checked)">
+                  <span>إظهار زر الإغلاق الدائري الجانبي</span>
+                </label>
+                <div class="settings-explorer-typo-grid">
+                  <div class="settings-explorer-typo-cell">
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                      <span class="settings-explorer-sublabel">الشفافية (Opacity)</span>
+                      <span class="settings-slider-value" id="s-explorer-edge-close-opacity-val">40%</span>
+                    </div>
+                    <div class="settings-slider-row">
+                      <input type="range" class="settings-slider" id="s-explorer-edge-close-opacity" min="15" max="100" value="40" step="5"
+                        oninput="applySetting('explorerEdgeCloseOpacity', this.value)">
+                      <button type="button" class="settings-mini-btn" onclick="applySetting('explorerEdgeCloseOpacity', '40')">افتراضي</button>
+                    </div>
+                  </div>
+                  <div class="settings-explorer-typo-cell">
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                      <span class="settings-explorer-sublabel">الموضع العمودي</span>
+                      <span class="settings-slider-value" id="s-explorer-edge-close-top-val">50%</span>
+                    </div>
+                    <div class="settings-slider-row">
+                      <input type="range" class="settings-slider" id="s-explorer-edge-close-top" min="10" max="90" value="50" step="1"
+                        oninput="applySetting('explorerEdgeCloseTopPct', this.value)">
+                      <button type="button" class="settings-mini-btn" onclick="applySetting('explorerEdgeCloseTopPct', '50')">منتصف</button>
+                    </div>
+                  </div>
+                  <div class="settings-explorer-typo-cell">
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                      <span class="settings-explorer-sublabel">حجم الزر الدائري</span>
+                      <span class="settings-slider-value" id="s-explorer-edge-close-size-val">24px</span>
+                    </div>
+                    <div class="settings-slider-row">
+                      <input type="range" class="settings-slider" id="s-explorer-edge-close-size" min="20" max="52" value="24" step="1"
+                        oninput="applySetting('explorerEdgeCloseSizePx', this.value)">
+                      <button type="button" class="settings-mini-btn" onclick="applySetting('explorerEdgeCloseSizePx', '24')">افتراضي</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
             </div>
 
             <div class="settings-group">
@@ -4626,7 +4683,7 @@
   <script src="app/js/vienix-idb.js?v=2.5"></script>
 
   <!-- Application Main Script -->
-  <script src="app/js/rtlmd.js?v=obsidian144"></script>
+  <script src="app/js/rtlmd.js?v=obsidian145"></script>
 
   <!-- Storage Health Monitor & Full Workspace Backup Module (Phase 0) -->
   <script src="app/js/storage-backup.js?v=2.6"></script>
