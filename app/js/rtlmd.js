@@ -23657,7 +23657,10 @@ function exportDocument(format) {
     let html = '';
     if (typeof marked !== 'undefined' && typeof marked.parse === 'function') {
       try {
-        html = sanitizeRenderedHtml(marked.parse(snippet), 'preview');
+        const parsedQp = marked.parse(snippet);
+        html = (window.VienixSecurity && typeof window.VienixSecurity.sanitizePreviewHtml === 'function')
+          ? window.VienixSecurity.sanitizePreviewHtml(parsedQp)
+          : parsedQp;
       } catch (_) {
         html = escapeHtml(snippet).replace(/\n/g, '<br>');
       }
