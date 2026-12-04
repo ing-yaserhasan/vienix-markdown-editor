@@ -27,7 +27,9 @@
 
   function getAudioSettings() {
     try {
-      var raw = localStorage.getItem(AUDIO_SETTINGS_KEY);
+      var raw = (typeof window.getStagedSettingsStorage === 'function')
+        ? window.getStagedSettingsStorage(AUDIO_SETTINGS_KEY)
+        : localStorage.getItem(AUDIO_SETTINGS_KEY);
       if (raw) return Object.assign({}, DEFAULT_AUDIO_SETTINGS, JSON.parse(raw));
     } catch (_) {}
     return Object.assign({}, DEFAULT_AUDIO_SETTINGS);
@@ -36,7 +38,12 @@
   function saveAudioSettings(patch) {
     var next = Object.assign(getAudioSettings(), patch || {});
     try {
-      localStorage.setItem(AUDIO_SETTINGS_KEY, JSON.stringify(next));
+      var str = JSON.stringify(next);
+      if (typeof window.stageSettingsStorageWrite === 'function') {
+        window.stageSettingsStorageWrite(AUDIO_SETTINGS_KEY, str);
+      } else {
+        localStorage.setItem(AUDIO_SETTINGS_KEY, str);
+      }
     } catch (_) {}
     return next;
   }

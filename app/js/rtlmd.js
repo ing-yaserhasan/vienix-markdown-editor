@@ -97,6 +97,8 @@
     explorerTitleFontWeight: '500',
     explorerSubtitleFontSize: '15',
     explorerSubtitleFontWeight: '500',
+    explorerSubtitleFontFamily: '',
+    explorerBorderlessSubtitleLines: '1',
     // Explorer Card Dimensions & Unified Backgrounds (أبعاد وخلفيات بطاقات المستكشف)
     explorerCardWidthPct: '90',
     explorerCardVerticalScale: '85',
@@ -151,7 +153,53 @@
     window.vienixSettings = vienixSettings;
   }
 
+  let _settingsSessionActive = false;
+  let _settingsDirty = false;
+  let _settingsSessionSnapshot = null;
+  let _settingsLsDraft = {};
+  let _settingsExplorerUiPrefsDraft = null;
+
+  function updateSettingsSaveBtnIndicator() {
+    const saveBtn = document.getElementById('btn-settings-save-close');
+    if (saveBtn) {
+      saveBtn.classList.toggle('is-dirty', !!(_settingsSessionActive && _settingsDirty));
+    }
+  }
+
+  window.isSettingsSessionActive = function () {
+    return !!_settingsSessionActive;
+  };
+
+  window.stageSettingsStorageWrite = function (lsKey, valueOrNull) {
+    if (!_settingsSessionActive) {
+      try {
+        if (valueOrNull === null || valueOrNull === undefined) localStorage.removeItem(lsKey);
+        else localStorage.setItem(lsKey, String(valueOrNull));
+      } catch (e) {}
+      return;
+    }
+    _settingsLsDraft[lsKey] = valueOrNull === undefined ? null : valueOrNull;
+    _settingsDirty = true;
+    updateSettingsSaveBtnIndicator();
+  };
+
+  window.getStagedSettingsStorage = function (lsKey) {
+    if (_settingsSessionActive && Object.prototype.hasOwnProperty.call(_settingsLsDraft, lsKey)) {
+      return _settingsLsDraft[lsKey];
+    }
+    try {
+      return localStorage.getItem(lsKey);
+    } catch (e) {
+      return null;
+    }
+  };
+
   function saveSettings() {
+    if (_settingsSessionActive) {
+      _settingsDirty = true;
+      updateSettingsSaveBtnIndicator();
+      return;
+    }
     try {
       localStorage.setItem(SETTINGS_KEY, JSON.stringify(vienixSettings));
     } catch (e) {
@@ -177,15 +225,13 @@
     switch (key) {
       case 'theme':
         isDarkMode = resolveIsDarkModeFromTheme(value);
-        try {
-          if (value === 'auto') {
-            localStorage.removeItem('vienix_theme');
-            localStorage.removeItem('yaser_theme');
-          } else {
-            localStorage.setItem('vienix_theme', isDarkMode ? 'dark' : 'light');
-            localStorage.setItem('yaser_theme', isDarkMode ? 'dark' : 'light');
-          }
-        } catch (e) {}
+        if (value === 'auto') {
+          window.stageSettingsStorageWrite('vienix_theme', null);
+          window.stageSettingsStorageWrite('yaser_theme', null);
+        } else {
+          window.stageSettingsStorageWrite('vienix_theme', isDarkMode ? 'dark' : 'light');
+          window.stageSettingsStorageWrite('yaser_theme', isDarkMode ? 'dark' : 'light');
+        }
         initTheme();
         initMermaid();
         renderMarkdown();
@@ -211,10 +257,8 @@
 
       case 'syncScroll':
         isSyncScroll = !!value;
-        try {
-          localStorage.setItem('vienix_sync_scroll', isSyncScroll);
-          localStorage.setItem('yaser_sync_scroll', isSyncScroll);
-        } catch (e) {}
+        window.stageSettingsStorageWrite('vienix_sync_scroll', String(isSyncScroll));
+        window.stageSettingsStorageWrite('yaser_sync_scroll', String(isSyncScroll));
         const syncBtn = document.getElementById('btn-sync-scroll');
         if (syncBtn) syncBtn.classList.toggle('active', isSyncScroll);
         const syncChk = document.getElementById('s-sync-scroll');
@@ -239,7 +283,7 @@
         break;
 
       case 'textDirection':
-        try { localStorage.setItem('vienix_text_dir_customized', 'true'); } catch (e) {}
+        window.stageSettingsStorageWrite('vienix_text_dir_customized', 'true');
         const dirVal = value === 'auto' ? 'auto' : value;
         if (editor) editor.dir = dirVal;
         if (typeof classicEditor !== 'undefined' && classicEditor) classicEditor.dir = dirVal;
@@ -360,6 +404,8 @@
       case 'explorerTitleFontWeight':
       case 'explorerSubtitleFontSize':
       case 'explorerSubtitleFontWeight':
+      case 'explorerSubtitleFontFamily':
+      case 'explorerBorderlessSubtitleLines':
       case 'explorerCardWidthPct':
       case 'explorerCardVerticalScale':
       case 'explorerFolderBgMode':
@@ -595,8 +641,18 @@
     ['explorerTitleFontWeight', '--explorer-title-weight', v => (v && String(v).trim()) ? String(v).trim() : ''],
     ['explorerSubtitleFontSize', '--explorer-subtitle-size', v => (v && !isNaN(parseFloat(v))) ? `${parseFloat(v)}px` : ''],
     ['explorerSubtitleFontWeight', '--explorer-subtitle-weight', v => (v && String(v).trim()) ? String(v).trim() : ''],
+    ['explorerSubtitleFontFamily', '--explorer-subtitle-font-family', v => {
+      const raw = String(v || '').trim();
+      if (!raw || raw === 'inherit') return '';
+      if (raw === 'system') return '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
+      return normalizeExplorerFontFamily(raw);
+    }],
+    ['explorerBorderlessSubtitleLines', '--explorer-borderless-subtitle-lines', v => {
+      const n = parseInt(v, 10);
+      return String(isNaN(n) ? 1 : Math.min(8, Math.max(1, n)));
+    }],
     ['explorerCardWidthPct', '--explorer-card-width', v => (v !== '' && v !== undefined && !isNaN(parseFloat(v))) ? `${Math.min(100, Math.max(65, parseFloat(v)))}%` : ''],
-    ['explorerCardVerticalScale', '--explorer-card-vscale', v => (v !== '' && v !== undefined && !isNaN(parseFloat(v))) ? String(Math.min(100, Math.max(45, parseFloat(v))) / 100) : ''],
+    ['explorerCardVerticalScale', '--explorer-card-vscale', v => (v !== '' && v !== undefined && !isNaN(parseFloat(v))) ? String(Math.min(180, Math.max(25, parseFloat(v))) / 100) : ''],
     ['explorerChildrenIndentPx', '--explorer-children-indent', v => (v !== '' && v !== undefined && !isNaN(parseFloat(v))) ? `${Math.min(64, Math.max(0, parseFloat(v)))}px` : ''],
     ['explorerFilesGapPx', '--explorer-files-gap', v => (v !== '' && v !== undefined && !isNaN(parseFloat(v))) ? `${Math.min(28, Math.max(0, parseFloat(v)))}px` : ''],
     ['explorerFoldersGapPx', '--explorer-folders-gap', v => (v !== '' && v !== undefined && !isNaN(parseFloat(v))) ? `${Math.min(32, Math.max(0, parseFloat(v)))}px` : ''],
@@ -758,6 +814,8 @@
 
     const normalizedFont = normalizeExplorerFontFamily(s.explorerFontFamily);
     rootEl.classList.toggle('has-explorer-font', !!(normalizedFont && normalizedFont !== 'system'));
+    const rawSubFont = String(s.explorerSubtitleFontFamily || '').trim();
+    rootEl.classList.toggle('has-explorer-subtitle-font', !!(rawSubFont && rawSubFont !== 'inherit'));
     rootEl.classList.toggle('hide-explorer-card-actions', s.explorerShowCardActions === false);
     rootEl.classList.toggle('hide-explorer-folder-add', s.explorerShowFolderAddBtn === false);
     rootEl.classList.toggle('hide-explorer-folder-count', s.explorerShowFolderCount === false);
@@ -823,6 +881,14 @@
     syncSize('s-explorer-subtitle-size', 's-explorer-subtitle-size-val', s.explorerSubtitleFontSize, 13, 'px');
     syncSize('s-explorer-card-width', 's-explorer-card-width-val', s.explorerCardWidthPct, 100, '%');
     syncSize('s-explorer-card-vscale', 's-explorer-card-vscale-val', s.explorerCardVerticalScale, 100, '%');
+    const linesEl = document.getElementById('s-explorer-borderless-lines');
+    const linesValEl = document.getElementById('s-explorer-borderless-lines-val');
+    const linesNum = parseInt(s.explorerBorderlessSubtitleLines, 10);
+    const resolvedLines = isNaN(linesNum) ? 1 : Math.min(8, Math.max(1, linesNum));
+    if (linesEl) linesEl.value = String(resolvedLines);
+    if (linesValEl) {
+      linesValEl.textContent = resolvedLines === 1 ? '1 سطر (افتراضي)' : (resolvedLines === 2 ? 'سطران' : `${resolvedLines} أسطر`);
+    }
     syncSize('s-explorer-children-indent', 's-explorer-children-indent-val', s.explorerChildrenIndentPx, 9, 'px');
     syncSize('s-explorer-files-gap', 's-explorer-files-gap-val', s.explorerFilesGapPx, 8, 'px');
     syncSize('s-explorer-folders-gap', 's-explorer-folders-gap-val', s.explorerFoldersGapPx, 12, 'px');
@@ -869,6 +935,11 @@
     syncWeight('s-explorer-folder-weight', s.explorerFolderFontWeight, '600');
     syncWeight('s-explorer-title-weight', s.explorerTitleFontWeight, '500');
     syncWeight('s-explorer-subtitle-weight', s.explorerSubtitleFontWeight, '500');
+    const subFontSel = document.getElementById('s-explorer-subtitle-font');
+    if (subFontSel) {
+      const subFontRaw = String(s.explorerSubtitleFontFamily || '').trim();
+      subFontSel.value = (!subFontRaw || subFontRaw === 'inherit') ? '' : normalizeExplorerFontFamily(subFontRaw);
+    }
 
     // مزامنة ألوان وتدرجات خلفيات المجلدات والملفات بشكل موحّد
     Object.keys(EXPLORER_BG_TARGETS).forEach((targetName) => {
@@ -984,6 +1055,11 @@
 
   function applyAllSettings() {
     isDarkMode = resolveIsDarkModeFromTheme(vienixSettings.theme);
+    const stagedSync = window.getStagedSettingsStorage('vienix_sync_scroll');
+    const fallbackSync = getStored('vienix_sync_scroll', 'yaser_sync_scroll');
+    isSyncScroll = (stagedSync !== null ? stagedSync : fallbackSync) !== 'false';
+    const syncBtnAll = document.getElementById('btn-sync-scroll');
+    if (syncBtnAll) syncBtnAll.classList.toggle('active', isSyncScroll);
     if (vienixSettings.previewFontSize && previewContent) {
       previewContent.style.fontSize = vienixSettings.previewFontSize + 'px';
     }
@@ -10128,6 +10204,9 @@ function exportDocument(format) {
   let activeColorPickerTarget = null; // { type: 'folder'|'file', id: string }
 
   function getExplorerUiPrefs() {
+    if (_settingsSessionActive && _settingsExplorerUiPrefsDraft) {
+      return JSON.parse(JSON.stringify(_settingsExplorerUiPrefsDraft));
+    }
     try {
       const raw = localStorage.getItem(EXPLORER_UI_PREFS_KEY);
       if (raw) {
@@ -10150,6 +10229,12 @@ function exportDocument(format) {
   }
 
   function saveExplorerUiPrefs(prefs) {
+    if (_settingsSessionActive) {
+      _settingsExplorerUiPrefsDraft = JSON.parse(JSON.stringify(prefs));
+      _settingsDirty = true;
+      updateSettingsSaveBtnIndicator();
+      return;
+    }
     try {
       localStorage.setItem(EXPLORER_UI_PREFS_KEY, JSON.stringify(prefs));
     } catch (e) {}
@@ -10514,8 +10599,8 @@ function exportDocument(format) {
       ? (lines[0] || fallbackTitle || 'بدون عنوان')
       : cleanedTitle;
     let subtitle = '';
-    if (viewMode === 'swapped') {
-      subtitle = lines.filter(l => l !== displayTitle).join(' ').slice(0, 420);
+    if (viewMode === 'swapped' || viewMode === 'borderless') {
+      subtitle = lines.filter(l => l !== displayTitle).join(' ').slice(0, 600);
     } else {
       for (const l of lines) {
         if (l !== displayTitle) {
@@ -10524,7 +10609,7 @@ function exportDocument(format) {
         }
       }
     }
-    const isFull = viewMode === 'expanded' || viewMode === 'swapped';
+    const isFull = viewMode === 'expanded' || viewMode === 'swapped' || viewMode === 'borderless';
     return {
       displayTitle: isFull ? displayTitle : displayTitle.slice(0, 80),
       subtitle: isFull ? subtitle : subtitle.slice(0, 75)
@@ -20222,7 +20307,17 @@ function exportDocument(format) {
 
   window.openSettingsModal = function () {
     loadSettings();
+    _settingsSessionActive = false;
+    _settingsLsDraft = {};
+    _settingsExplorerUiPrefsDraft = null;
+    _settingsSessionSnapshot = {
+      settings: JSON.parse(JSON.stringify(vienixSettings)),
+      explorerUiPrefs: JSON.parse(JSON.stringify(getExplorerUiPrefs()))
+    };
+    _settingsDirty = false;
+    _settingsSessionActive = true;
     syncSettingsUI();
+    updateSettingsSaveBtnIndicator();
     populateVoicesList();
     calculateStorageUsage();
     if (window.VienixDrive && typeof window.VienixDrive.updateUI === 'function') {
@@ -20233,14 +20328,140 @@ function exportDocument(format) {
     document.body.style.overflow = 'hidden';
   };
 
-  window.closeSettingsModal = function (event) {
-    if (event && event.target !== event.currentTarget) return;
+  window.saveAndCloseSettingsModal = function () {
+    _settingsSessionActive = false;
     if (typeof window.savePendingAiKey === 'function') {
       try { window.savePendingAiKey(); } catch (_) {}
+    }
+    saveSettings();
+    if (_settingsExplorerUiPrefsDraft) {
+      saveExplorerUiPrefs(_settingsExplorerUiPrefsDraft);
+      _settingsExplorerUiPrefsDraft = null;
+    }
+    const draftKeys = Object.keys(_settingsLsDraft);
+    draftKeys.forEach((k) => {
+      const val = _settingsLsDraft[k];
+      try {
+        if (val === null || val === undefined) {
+          localStorage.removeItem(k);
+        } else {
+          localStorage.setItem(k, String(val));
+          if (k === 'vienix_standalone_ai_enabled' && window.VienixIDB && typeof window.VienixIDB.set === 'function') {
+            window.VienixIDB.set(k, String(val));
+          }
+        }
+      } catch (e) {}
+    });
+    _settingsLsDraft = {};
+    _settingsDirty = false;
+    _settingsSessionSnapshot = null;
+    updateSettingsSaveBtnIndicator();
+
+    const overlay = document.getElementById('settings-modal-overlay');
+    if (overlay) overlay.classList.remove('active');
+    document.body.style.overflow = '';
+    if (typeof showToast === 'function') {
+      showToast('تم حفظ الإعدادات بنجاح ✓', 'info', 1800);
+    }
+  };
+
+  window.closeSettingsModal = function (event) {
+    if (event && event.target !== event.currentTarget) return;
+    const keyInput = document.getElementById('s-ai-new-key');
+    if (keyInput) {
+      keyInput.value = '';
+      keyInput.type = 'password';
+    }
+    if (_settingsSessionActive) {
+      _settingsSessionActive = false;
+      const hadUnsaved = _settingsDirty;
+      const snap = _settingsSessionSnapshot;
+      _settingsSessionSnapshot = null;
+      _settingsLsDraft = {};
+      _settingsExplorerUiPrefsDraft = null;
+      _settingsDirty = false;
+      updateSettingsSaveBtnIndicator();
+
+      if (hadUnsaved && snap) {
+        vienixSettings = Object.assign({}, SETTINGS_DEFAULTS, snap.settings);
+        window.vienixSettings = vienixSettings;
+        applyAllSettings();
+        initTheme();
+        initMermaid();
+        applyExplorerViewModeUI();
+        renderChambersExplorerTree();
+        syncSettingsUI();
+        renderMarkdown();
+        if (typeof window.syncAiSettingsUI === 'function') {
+          try { window.syncAiSettingsUI(); } catch (_) {}
+        }
+        if (window.VienixStandaloneAI && typeof window.VienixStandaloneAI.syncToolbarButton === 'function') {
+          try { window.VienixStandaloneAI.syncToolbarButton(); } catch (_) {}
+        }
+        if (typeof showToast === 'function') {
+          showToast('تم إغلاق الإعدادات دون حفظ التعديلات', 'info', 2000);
+        }
+      }
     }
     const overlay = document.getElementById('settings-modal-overlay');
     if (overlay) overlay.classList.remove('active');
     document.body.style.overflow = '';
+  };
+
+  window.resetCurrentTabDefaults = function () {
+    const activeTabBtn = document.querySelector('.settings-tab-btn.active');
+    const tab = activeTabBtn ? activeTabBtn.getAttribute('data-tab') : 'appearance';
+    const resetKeys = (keys) => {
+      keys.forEach((k) => {
+        if (Object.prototype.hasOwnProperty.call(SETTINGS_DEFAULTS, k)) {
+          vienixSettings[k] = SETTINGS_DEFAULTS[k];
+        }
+      });
+    };
+    if (tab === 'appearance') {
+      resetKeys([
+        'theme', 'comfortReadingMode', 'comfortReadingColor', 'edgeeverPreviewMode', 'edgeeverWhiteBg',
+        'edgeeverFontSize', 'workspaceLineHeight', 'quickPreviewEnabled', 'quickPreviewSize',
+        'previewFontSize', 'previewFont', 'accentColor'
+      ]);
+      window.stageSettingsStorageWrite('vienix_theme', null);
+      window.stageSettingsStorageWrite('yaser_theme', null);
+      window.resetExplorerTypographySettings();
+    } else if (tab === 'editor') {
+      resetKeys(['wordWrap', 'preserveBlankLines', 'autoBrackets', 'editorFont', 'editorFontSize', 'textDirection', 'autoSaveInterval']);
+      isSyncScroll = true;
+      window.stageSettingsStorageWrite('vienix_sync_scroll', 'true');
+      window.stageSettingsStorageWrite('yaser_sync_scroll', 'true');
+      window.stageSettingsStorageWrite('vienix_text_dir_customized', null);
+    } else if (tab === 'pronunciation') {
+      resetKeys([
+        'pronunciationEnabled', 'pronunciationEngine', 'targetLanguage', 'speechRate', 'speechPitch',
+        'speechVolume', 'interactionMode', 'dottedUnderline', 'keepSpeakingOnClick', 'quickLang1',
+        'quickLang2', 'syncWordHighlight', 'wordTranslationBubble', 'inlinePhraseTranslation',
+        'globalBilingualTranslation', 'voiceName', 'ghostIcons', 'pronIconsVisible', 'pronIconsOpacity', 'pronIconsOffsetY'
+      ]);
+    } else if (tab === 'ai') {
+      window.stageSettingsStorageWrite('vienix_ai_enabled', 'true');
+      window.stageSettingsStorageWrite('vienix_ai_model', 'gemini-2.5-flash');
+      window.stageSettingsStorageWrite('vienix_standalone_ai_enabled', 'true');
+    } else {
+      showToast('هذا القسم يدار من أزراره الخاصة', 'info', 1800);
+      return;
+    }
+    window.vienixSettings = vienixSettings;
+    saveSettings();
+    applyAllSettings();
+    initTheme();
+    initMermaid();
+    syncSettingsUI();
+    if (typeof window.syncAiSettingsUI === 'function') {
+      try { window.syncAiSettingsUI(); } catch (_) {}
+    }
+    if (window.VienixStandaloneAI && typeof window.VienixStandaloneAI.syncToolbarButton === 'function') {
+      try { window.VienixStandaloneAI.syncToolbarButton(); } catch (_) {}
+    }
+    renderMarkdown();
+    showToast('تمت إعادة إعدادات التبويب الحالي للافتراضي (اضغط حفظ وإغلاق لتأكيدها)', 'info', 2400);
   };
 
   window.switchSettingsTab = function (tabId) {
@@ -20570,6 +20791,10 @@ function exportDocument(format) {
 
   window.resetAllSettings = function () {
     if (!confirm('هل أنت متأكد؟ سيتم مسح جميع الإعدادات المحفوظة وإعادتها للقيم الافتراضية.')) return;
+    _settingsSessionActive = false;
+    _settingsLsDraft = {};
+    _settingsExplorerUiPrefsDraft = null;
+    _settingsDirty = false;
     try {
       localStorage.removeItem('vienix_theme');
       localStorage.removeItem('yaser_theme');
@@ -20579,12 +20804,18 @@ function exportDocument(format) {
     vienixSettings = Object.assign({}, SETTINGS_DEFAULTS);
     window.vienixSettings = vienixSettings;
     saveSettings();
+    _settingsSessionSnapshot = {
+      settings: JSON.parse(JSON.stringify(vienixSettings)),
+      explorerUiPrefs: JSON.parse(JSON.stringify(getExplorerUiPrefs()))
+    };
+    _settingsSessionActive = true;
     applyAllSettings();
     initTheme();
     initMermaid();
     applyExplorerViewModeUI();
     renderChambersExplorerTree();
     syncSettingsUI();
+    updateSettingsSaveBtnIndicator();
     renderMarkdown();
     showToast('تم إعادة ضبط جميع الإعدادات ✅', 'info');
   };

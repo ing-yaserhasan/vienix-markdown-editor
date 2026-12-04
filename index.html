@@ -30,7 +30,7 @@
   <link rel="stylesheet"
     href="https://fonts.googleapis.com/css2?family=Almarai:wght@400;700&family=Cairo:wght@400;600;700&family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&family=Noto+Naskh+Arabic:wght@400;500;600;700&family=Noto+Sans+Arabic:wght@300;400;500;600;700&family=Tajawal:wght@400;500;700;800&family=JetBrains+Mono:wght@400;500;600&family=Fira+Code:wght@400;500&display=swap">
   <link rel="stylesheet" href="assets/fonts/tajawal.css">
-  <link rel="stylesheet" href="app/css/style.css?v=obsidian106">
+  <link rel="stylesheet" href="app/css/style.css?v=obsidian107">
   <link rel="stylesheet" href="app/css/classic.css?v=obsidian4">
   <link rel="stylesheet" href="app/css/vienix-audio-ai.css?v=1.1">
   <link rel="stylesheet" href="app/css/vienix-standalone-ai.css?v=1.3">
@@ -3388,6 +3388,22 @@
                     <option value="700">عريض (700)</option>
                   </select>
                 </div>
+
+                <div class="settings-explorer-typo-cell" style="grid-column: 1 / -1;">
+                  <label class="settings-explorer-sublabel" for="s-explorer-subtitle-font">نوع خط الوصف فقط (النص التعريفي)</label>
+                  <select class="settings-select" id="s-explorer-subtitle-font" onchange="applySetting('explorerSubtitleFontFamily', this.value)">
+                    <option value="" selected>نفس خط المستكشف العام (افتراضي)</option>
+                    <option value="system">خط النظام الأساسي (System)</option>
+                    <option value="'Tajawal', sans-serif">Tajawal (تجوال)</option>
+                    <option value="'Cairo', sans-serif">Cairo (القاهرة)</option>
+                    <option value="'IBM Plex Sans Arabic', sans-serif">IBM Plex Sans Arabic</option>
+                    <option value="'Noto Sans Arabic', sans-serif">Noto Sans Arabic</option>
+                    <option value="'Almarai', sans-serif">Almarai (المراعي)</option>
+                    <option value="'Noto Naskh Arabic', serif">Noto Naskh Arabic (Droid Arabic Naskh)</option>
+                    <option value="'JetBrains Mono', monospace">JetBrains Mono (أحادي المسافة)</option>
+                    <option value="'Fira Code', monospace">Fira Code</option>
+                  </select>
+                </div>
               </div>
 
               <!-- أبعاد بطاقات الملفات (تُطبق في أوضاع عرض البطاقات فقط دون النمط التقليدي) -->
@@ -3415,10 +3431,29 @@
                       <span class="settings-slider-value" id="s-explorer-card-vscale-val">افتراضي</span>
                     </div>
                     <div class="settings-slider-row">
-                      <input type="range" class="settings-slider" id="s-explorer-card-vscale" min="45" max="100" value="100" step="5"
+                      <input type="range" class="settings-slider" id="s-explorer-card-vscale" min="25" max="180" value="85" step="5"
                         oninput="applySetting('explorerCardVerticalScale', this.value)">
-                      <button type="button" class="settings-mini-btn" onclick="applySetting('explorerCardVerticalScale', '')">افتراضي</button>
+                      <button type="button" class="settings-mini-btn" onclick="applySetting('explorerCardVerticalScale', '85')">افتراضي</button>
                     </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- خاص بالوضع البنفسجي فقط (بلا حدود 4): عدد أسطر نصوص الوصف -->
+              <div class="settings-explorer-subbox" style="margin-top: 10px;">
+                <div class="settings-explorer-subbox-head">
+                  <span class="settings-explorer-subbox-title">🟣 الوضع البنفسجي فقط (بلا حدود 4): أسطر الوصف</span>
+                  <span class="settings-explorer-subbox-hint">يتحكم بعدد أسطر النص التعريفي الظاهرة داخل بطاقات الوضع البنفسجي فقط</span>
+                </div>
+                <div class="settings-explorer-typo-cell">
+                  <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <span class="settings-explorer-sublabel">عدد أسطر نصوص الوصف</span>
+                    <span class="settings-slider-value" id="s-explorer-borderless-lines-val">1 سطر (افتراضي)</span>
+                  </div>
+                  <div class="settings-slider-row">
+                    <input type="range" class="settings-slider" id="s-explorer-borderless-lines" min="1" max="8" value="1" step="1"
+                      oninput="applySetting('explorerBorderlessSubtitleLines', this.value)">
+                    <button type="button" class="settings-mini-btn" onclick="applySetting('explorerBorderlessSubtitleLines', '1')">افتراضي</button>
                   </div>
                 </div>
               </div>
@@ -4635,7 +4670,7 @@
       <div class="settings-modal-footer">
         <button class="btn btn-ghost" onclick="resetCurrentTabDefaults()"
           title="إعادة إعدادات التبويب الحالي فقط للافتراضي">إعادة الافتراضي</button>
-        <button class="btn btn-primary" onclick="closeSettingsModal()">
+        <button class="btn btn-primary" id="btn-settings-save-close" onclick="saveAndCloseSettingsModal()">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
             <polyline points="20 6 9 17 4 12"></polyline>
           </svg>
@@ -4712,7 +4747,7 @@
   <script src="app/js/vienix-idb.js?v=2.5"></script>
 
   <!-- Application Main Script -->
-  <script src="app/js/rtlmd.js?v=obsidian150"></script>
+  <script src="app/js/rtlmd.js?v=obsidian151"></script>
 
   <!-- Storage Health Monitor & Full Workspace Backup Module (Phase 0) -->
   <script src="app/js/storage-backup.js?v=2.7"></script>
@@ -4739,10 +4774,17 @@
       function _b64d(s) { try { return decodeURIComponent(escape(atob(s))); } catch (e) { return ''; } }
 
       window.isAiEnabled = function () {
-        return localStorage.getItem(AI_ENABLED_STORAGE) === 'true';
+        var val = (typeof window.getStagedSettingsStorage === 'function')
+          ? window.getStagedSettingsStorage(AI_ENABLED_STORAGE)
+          : localStorage.getItem(AI_ENABLED_STORAGE);
+        return val === 'true';
       };
       window.setAiEnabled = function (v) {
-        localStorage.setItem(AI_ENABLED_STORAGE, v ? 'true' : 'false');
+        if (typeof window.stageSettingsStorageWrite === 'function') {
+          window.stageSettingsStorageWrite(AI_ENABLED_STORAGE, v ? 'true' : 'false');
+        } else {
+          localStorage.setItem(AI_ENABLED_STORAGE, v ? 'true' : 'false');
+        }
       };
       window.loadAiKeys = function () {
         try {
@@ -4763,10 +4805,17 @@
         localStorage.setItem(AI_KEY_INDEX_STORAGE, String(i));
       };
       window.loadAiModel = function () {
-        return localStorage.getItem(AI_MODEL_STORAGE) || DEFAULT_AI_MODEL;
+        var val = (typeof window.getStagedSettingsStorage === 'function')
+          ? window.getStagedSettingsStorage(AI_MODEL_STORAGE)
+          : localStorage.getItem(AI_MODEL_STORAGE);
+        return val || DEFAULT_AI_MODEL;
       };
       window.saveAiModel = function (m) {
-        localStorage.setItem(AI_MODEL_STORAGE, m || DEFAULT_AI_MODEL);
+        if (typeof window.stageSettingsStorageWrite === 'function') {
+          window.stageSettingsStorageWrite(AI_MODEL_STORAGE, m || DEFAULT_AI_MODEL);
+        } else {
+          localStorage.setItem(AI_MODEL_STORAGE, m || DEFAULT_AI_MODEL);
+        }
       };
       window.loadAiChatHistory = function () {
         try { var d = localStorage.getItem(AI_CHAT_STORAGE); return d ? JSON.parse(d) : []; } catch (e) { return []; }
@@ -5289,6 +5338,7 @@
           window.VienixStandaloneAI.syncSettingsUI();
         }
       }
+      window.syncAiSettingsUI = initAiFeature;
 
       // Init on DOM ready
       if (document.readyState === 'loading') {
@@ -6088,10 +6138,10 @@
   </script>
 
   <!-- Audio AI Studio & Isolated Audio Vault Module -->
-  <script src="app/js/vienix-audio-ai.js?v=1.2"></script>
+  <script src="app/js/vienix-audio-ai.js?v=1.3"></script>
 
   <!-- Standalone Header Ask AI Module (Completely Isolated) -->
-  <script src="app/js/vienix-standalone-ai.js?v=1.4"></script>
+  <script src="app/js/vienix-standalone-ai.js?v=1.5"></script>
 
   <!-- Mobile & SPA Back Navigation History Manager -->
   <script src="app/js/vienix-nav-history.js?v=1.4"></script>

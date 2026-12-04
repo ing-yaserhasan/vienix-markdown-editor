@@ -7250,6 +7250,20 @@ body.hide-pron-phrase-icons .pronunciation-trans-btn {
   border-top-color: rgba(255, 255, 255, 0.06);
 }
 
+#btn-settings-save-close.is-dirty {
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.25);
+}
+
+#btn-settings-save-close.is-dirty::after {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #fde047;
+  margin-inline-start: 6px;
+}
+
 /* ==========================================================================
    PRONUNCIATION ASSISTANT â€” Ù…Ø³Ø§Ø¹Ø¯ Ø§Ù„Ù†Ø·Ù‚ ÙÙŠ Ø§Ù„Ù…Ø¹Ø§ÙŠÙ†Ø©
    ========================================================================== */
@@ -13475,6 +13489,12 @@ body:not(.wysiwyg-active) .image-resizer-wrapper.is-emoji-wrapper img,
   font-family: var(--explorer-font-family) !important;
 }
 
+/* نوع خط الوصف فقط (النص التعريفي) — يتفوق بوضوح على خط المستكشف العام عند اختياره */
+:root.has-explorer-subtitle-font #explorer-drawer .obsidian-tree .obsidian-tree-item .explorer-card-subtitle,
+:root.has-explorer-font.has-explorer-subtitle-font #explorer-drawer .obsidian-tree .obsidian-tree-item .explorer-card-subtitle {
+  font-family: var(--explorer-subtitle-font-family) !important;
+}
+
 .obsidian-tree .obsidian-folder-name {
   color: var(--explorer-folder-color, inherit);
 }
@@ -13830,6 +13850,19 @@ body:not(.wysiwyg-active) .image-resizer-wrapper.is-emoji-wrapper img,
   background: rgba(255, 255, 255, 0.72);
   min-height: calc(52px * var(--explorer-card-vscale, 1));
   padding: calc(9px * var(--explorer-card-vscale, 1)) 10px;
+}
+
+/* التحكم بعدد أسطر نص الوصف حصراً في الوضع البنفسجي (بلا حدود 4) */
+.obsidian-tree.explorer-card-borderless .explorer-card-subtitle {
+  white-space: normal !important;
+  display: -webkit-box !important;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--explorer-borderless-subtitle-lines, 1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  line-height: 1.48;
 }
 
 [data-theme="dark"] .obsidian-tree.explorer-card-borderless .obsidian-tree-item {

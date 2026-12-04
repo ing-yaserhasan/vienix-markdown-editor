@@ -217,11 +217,19 @@
 
   // ── Standalone Configuration & Persistence ──
   function isEnabled() {
+    if (window.isSettingsSessionActive && window.isSettingsSessionActive() && window.getStagedSettingsStorage) {
+      return window.getStagedSettingsStorage(STORAGE_KEYS.ENABLED) === 'true';
+    }
     return _getStored(STORAGE_KEYS.ENABLED) === 'true';
   }
 
   function setEnabled(v) {
-    _setStored(STORAGE_KEYS.ENABLED, v ? 'true' : 'false');
+    var val = v ? 'true' : 'false';
+    if (window.isSettingsSessionActive && window.isSettingsSessionActive() && window.stageSettingsStorageWrite) {
+      window.stageSettingsStorageWrite(STORAGE_KEYS.ENABLED, val);
+    } else {
+      _setStored(STORAGE_KEYS.ENABLED, val);
+    }
     syncToolbarButton();
     syncSettingsUI();
   }
