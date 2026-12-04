@@ -2126,7 +2126,11 @@
       if (mySeq !== _coachReqSeq) return;
       _coachState.lastReport = result.text;
       if (typeof marked !== 'undefined') {
-        resEl.innerHTML = marked.parse(result.text);
+        var coachHtml = marked.parse(result.text);
+        if (window.VienixSecurity && typeof window.VienixSecurity.sanitizeChatHtml === 'function') {
+          coachHtml = window.VienixSecurity.sanitizeChatHtml(coachHtml);
+        }
+        resEl.innerHTML = coachHtml;
       } else {
         resEl.textContent = result.text;
       }

@@ -1576,13 +1576,20 @@
         // 1. دعم الأسهم الموجهة التفاعلية بصيغة مختصرة شبيهة بالصور
         if (href && (href.startsWith('arrow:') || href.startsWith('vienix-arrow:'))) {
           const info = parseArrowMarkdown(href, text);
-          const arrowId = info.id || `arrow-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
-          const rotStyle = info.rot !== 0 ? ` transform: rotate(${info.rot}deg);` : '';
-          const floatAttrs = info.isFloating ? ` data-is-floating="true" data-float-x="${info.floatX}" data-float-y="${info.floatY}"` : '';
+          const arrowId = escapeHtml(info.id || `arrow-${Date.now()}-${Math.floor(Math.random() * 10000)}`);
+          const rotNum = Number(info.rot) || 0;
+          const rotStyle = rotNum !== 0 ? ` transform: rotate(${rotNum}deg);` : '';
+          const floatAttrs = info.isFloating ? ` data-is-floating="true" data-float-x="${Number(info.floatX) || 0}" data-float-y="${Number(info.floatY) || 0}"` : '';
           const anchorClass = info.isFloating ? 'arrow-anchor is-floating' : 'arrow-anchor';
           const anchorStyle = info.isFloating ? ' style="display: inline-block !important; position: relative !important; width: 0 !important; height: 0 !important; line-height: 0 !important; font-size: 0 !important; margin: 0 !important; padding: 0 !important; border: 0 !important; vertical-align: baseline !important; overflow: visible !important;"' : '';
+          const safeSize = escapeHtml(sanitizeCssValue(info.size) || '28px');
+          const safeColor = escapeHtml(sanitizeCssValue(info.color) || '#2563eb');
+          const safeModelId = escapeHtml(String(info.modelId || '1'));
+          const safeDir = escapeHtml(String(info.dir || 'right'));
+          const safeAlign = escapeHtml(String(info.align || 'inline'));
+          const safeChar = escapeHtml(String(info.char || '→'));
 
-          return `<span class="${anchorClass}" data-arrow-id="${arrowId}"${anchorStyle}><span class="vienix-arrow" data-arrow-id="${arrowId}" data-arrow-model="${info.modelId}" data-arrow-dir="${info.dir}" data-arrow-color="${info.color}" data-arrow-size="${info.size}" data-arrow-rotation="${info.rot}" data-arrow-align="${info.align}"${floatAttrs} style="font-size: ${info.size}; color: ${info.color};${rotStyle}">${info.char}</span></span>`;
+          return `<span class="${anchorClass}" data-arrow-id="${arrowId}"${anchorStyle}><span class="vienix-arrow" data-arrow-id="${arrowId}" data-arrow-model="${safeModelId}" data-arrow-dir="${safeDir}" data-arrow-color="${safeColor}" data-arrow-size="${safeSize}" data-arrow-rotation="${rotNum}" data-arrow-align="${safeAlign}"${floatAttrs} style="font-size: ${safeSize}; color: ${safeColor};${rotStyle}">${safeChar}</span></span>`;
         }
         let width = '';
         let cleanText = text || '';
@@ -1607,7 +1614,7 @@
         }
 
         // فحص ودعم مسارات مرفقات صور فينيكس (vienix-img://) واسترجاعها فورياً من IndexedDB
-        let displaySrc = href;
+        let displaySrc = href || '';
         let attachmentId = '';
         if (href && (href.startsWith('vienix-img://') || href.startsWith('vienix-image://'))) {
           attachmentId = href.replace(/^vienix-(?:img|image):\/\//i, '').trim();
@@ -1617,17 +1624,20 @@
           } else {
             // صورة احتياطية توضيحية خفيفة في حال حذف أو عدم توفر مفتاح الصورة محلياً
             displaySrc = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(
-              `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="150" viewBox="0 0 300 150" fill="none"><rect width="300" height="150" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="4 4"/><circle cx="150" cy="58" r="18" fill="#e2e8f0"/><path d="M144 54L150 62L156 54" stroke="#94a3b8" stroke-width="2" stroke-linecap="round"/><text x="150" y="100" font-family="system-ui, sans-serif" font-size="12" fill="#64748b" text-anchor="middle">صورة غير متوفرة (${attachmentId})</text></svg>`
+              `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="150" viewBox="0 0 300 150" fill="none"><rect width="300" height="150" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="4 4"/><circle cx="150" cy="58" r="18" fill="#e2e8f0"/><path d="M144 54L150 62L156 54" stroke="#94a3b8" stroke-width="2" stroke-linecap="round"/><text x="150" y="100" font-family="system-ui, sans-serif" font-size="12" fill="#64748b" text-anchor="middle">صورة غير متوفرة (${escapeHtml(attachmentId)})</text></svg>`
             );
           }
+        } else if (displaySrc && !isSafeUrl(displaySrc, { allowDataImage: true, allowDataSvg: true })) {
+          displaySrc = '';
         }
 
-        const styleAttr = width ? ` style="width: ${width}; max-width: 100%;"` : '';
-        const widthAttr = width ? ` width="${width}"` : '';
-        const dataAttAttr = attachmentId ? ` data-attachment-id="${attachmentId}" data-attachment-url="${href}"` : '';
-        let out = `<img src="${displaySrc}" alt="${cleanText}"${widthAttr}${styleAttr}${dataAttAttr}`;
+        const safeWidth = width ? escapeHtml(width) : '';
+        const styleAttr = safeWidth ? ` style="width: ${safeWidth}; max-width: 100%;"` : '';
+        const widthAttr = safeWidth ? ` width="${safeWidth}"` : '';
+        const dataAttAttr = attachmentId ? ` data-attachment-id="${escapeHtml(attachmentId)}" data-attachment-url="${escapeHtml(href)}"` : '';
+        let out = `<img src="${escapeHtml(displaySrc)}" alt="${escapeHtml(cleanText)}"${widthAttr}${styleAttr}${dataAttAttr}`;
         if (title) {
-          out += ` title="${title}"`;
+          out += ` title="${escapeHtml(title)}"`;
         }
         out += '>';
         return out;
@@ -2702,7 +2712,7 @@ function exportDocument(format) {
     const { processedText: textWithoutMermaid, mermaidBlocks } = extractMermaidBlocks(rawText);
     const processedText = preserveBlankLines(textWithoutMermaid);
 
-    let html = marked.parse(processedText);
+    let html = sanitizeRenderedHtml(marked.parse(processedText), 'preview');
 
     // Restore Mermaid blocks placeholders with rendering wrappers
     mermaidBlocks.forEach((code, index) => {
@@ -2892,7 +2902,7 @@ function exportDocument(format) {
 
     const { processedText: textWithoutMermaid, mermaidBlocks } = extractMermaidBlocks(rawText);
     const processedText = preserveBlankLines(textWithoutMermaid);
-    let html = marked.parse(processedText);
+    let html = sanitizeRenderedHtml(marked.parse(processedText), 'preview');
 
     mermaidBlocks.forEach((code, index) => {
       const placeholder = `%%MERMAID_PLACEHOLDER_${index}%%`;
@@ -11652,7 +11662,7 @@ function exportDocument(format) {
           if (!chText.trim()) return;
 
           const chTitle = getChamberTitle(chNum);
-          const chParsed = typeof marked !== 'undefined' ? marked.parse(preserveBlankLines(chText)) : escapeHtml(chText);
+          const chParsed = typeof marked !== 'undefined' ? sanitizeRenderedHtml(marked.parse(preserveBlankLines(chText)), 'preview') : escapeHtml(chText);
 
           const chSec = document.createElement('section');
           chSec.className = 'book-chapter-section';
@@ -12674,7 +12684,7 @@ function exportDocument(format) {
     if (!classicEditor || !classicOutput) return;
     const rawText = classicEditor.value;
     if (typeof marked !== 'undefined') {
-      let cHtml = marked.parse(preserveBlankLines(rawText));
+      let cHtml = sanitizeRenderedHtml(marked.parse(preserveBlankLines(rawText)), 'preview');
       // حقن data-border و data-rounded في الجداول كما في renderMarkdown
       cHtml = cHtml.replace(/<!--\s*vienix-tbl:border=(\d+),rounded=(true|false)\s*-->\s*(<table)/gi,
         function (full, border, rounded, tblTag) {
@@ -13962,6 +13972,11 @@ function exportDocument(format) {
     iframe.referrerPolicy = 'strict-origin-when-cross-origin';
     iframe.setAttribute('allow', 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen');
     if (targetInfo.isGenericWeb) {
+      if (!isSafeUrl(finalSrc, { rejectSameOrigin: true })) {
+        stage.removeAttribute('data-embed-loaded');
+        showEmbedFallbackNotice(stage, info);
+        return;
+      }
       iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-popups allow-presentation');
     }
     iframe.className = 'vienix-embed-media';
@@ -14809,6 +14824,147 @@ function exportDocument(format) {
     return String(text).replace(/[&<>"']/g, (m) => map[m]);
   }
   window.escapeHtml = escapeHtml;
+
+  function sanitizeCssValue(val) {
+    const s = String(val || '').replace(/[\u0000-\u001f\u007f;{}]/g, '').trim();
+    if (!s || /(?:expression\s*\(|javascript\s*:|vbscript\s*:|-moz-binding|behavior\s*:|@import)/i.test(s)) {
+      return '';
+    }
+    return s;
+  }
+
+  function isSafeUrl(url, opts = {}) {
+    const compact = String(url || '').replace(/[\u0000-\u0020\u007f]+/g, '').trim();
+    if (!compact) return false;
+    const lower = compact.toLowerCase();
+    if (lower.startsWith('javascript:') || lower.startsWith('vbscript:')) return false;
+    if (lower.startsWith('data:')) {
+      if (!opts.allowDataImage) return false;
+      if (opts.allowDataSvg) {
+        return /^data:image\/(?:png|jpe?g|webp|gif|bmp|avif|x-icon|svg\+xml)[;,]/i.test(lower);
+      }
+      return /^data:image\/(?:png|jpe?g|webp|gif|bmp|avif|x-icon)[;,]/i.test(lower);
+    }
+    if (opts.rejectSameOrigin) {
+      try {
+        const parsed = new URL(String(url).trim(), window.location.href);
+        if (parsed.origin === window.location.origin) return false;
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+      } catch (_) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function sanitizeRenderedHtml(rawHtml, mode = 'preview') {
+    const str = String(rawHtml || '');
+    if (!str) return '';
+    const isChat = mode === 'chat';
+
+    // Fast path for ordinary text/markdown HTML without active tags, handlers, schemes, links, or styles
+    if (!isChat && !/<(?:script|iframe|frame|frameset|object|embed|applet|base|meta|link|svg|math|noscript|style|a)\b|\bon[a-z]+\s*=|srcdoc|formaction|xlink:href|javascript:|vbscript:|data\s*:|expression\s*\(|&#/i.test(str)) {
+      return str;
+    }
+
+    const tpl = document.createElement('template');
+    tpl.innerHTML = str;
+
+    const removeSelector = isChat
+      ? 'script, iframe, frame, frameset, object, embed, applet, base, meta, form, style, link, noscript, svg foreignObject'
+      : 'script, object, embed, applet, base, meta[http-equiv], frame, frameset, link[rel="import"], svg script, svg foreignObject';
+
+    tpl.content.querySelectorAll(removeSelector).forEach((el) => {
+      try { el.remove(); } catch (_) {}
+    });
+
+    if (isChat) {
+      tpl.content.querySelectorAll('style').forEach((el) => {
+        try { el.remove(); } catch (_) {}
+      });
+    } else {
+      // Allow cross-origin https/http raw iframes in preview safely without same-origin/srcdoc escape
+      tpl.content.querySelectorAll('iframe').forEach((iframe) => {
+        const src = iframe.getAttribute('src') || '';
+        if (!src || !isSafeUrl(src, { allowDataImage: false, rejectSameOrigin: true })) {
+          iframe.remove();
+          return;
+        }
+        iframe.removeAttribute('srcdoc');
+        iframe.setAttribute('sandbox', 'allow-scripts allow-forms allow-popups allow-presentation');
+        if (!iframe.getAttribute('referrerpolicy')) {
+          iframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+        }
+      });
+    }
+
+    const elements = tpl.content.querySelectorAll('*');
+    for (let i = 0; i < elements.length; i++) {
+      const el = elements[i];
+      const tag = (el.tagName || '').toUpperCase();
+
+      // Block SVG animation elements mutating href/event handlers
+      if (tag === 'ANIMATE' || tag === 'SET' || tag === 'ANIMATEMOTION' || tag === 'ANIMATETRANSFORM') {
+        const attrTarget = String(el.getAttribute('attributeName') || '').trim().toLowerCase();
+        if (attrTarget === 'href' || attrTarget === 'xlink:href' || attrTarget.startsWith('on')) {
+          el.remove();
+          continue;
+        }
+      }
+
+      const attrs = el.attributes;
+      for (let k = attrs.length - 1; k >= 0; k--) {
+        const attrName = attrs[k].name.toLowerCase();
+        const attrVal = attrs[k].value || '';
+
+        if (attrName.startsWith('on') || attrName === 'srcdoc' || attrName === 'formaction') {
+          el.removeAttribute(attrs[k].name);
+          continue;
+        }
+
+        if (attrName === 'style') {
+          if (/(?:expression\s*\(|javascript\s*:|vbscript\s*:|-moz-binding|behavior\s*:|@import|url\s*\(\s*['"]?\s*(?:javascript|vbscript|data:text\/html))/i.test(attrVal)) {
+            el.removeAttribute(attrs[k].name);
+          }
+          continue;
+        }
+
+        if (attrName === 'href' || attrName === 'src' || attrName === 'xlink:href' || attrName === 'action' || attrName === 'poster' || attrName === 'background' || attrName === 'data') {
+          if (tag === 'USE') {
+            const trimmedRef = attrVal.trim();
+            if (!trimmedRef.startsWith('#')) {
+              el.removeAttribute(attrs[k].name);
+            }
+            continue;
+          }
+          const isImgSrc = (tag === 'IMG' && attrName === 'src');
+          if (!isSafeUrl(attrVal, { allowDataImage: isImgSrc, allowDataSvg: isImgSrc })) {
+            el.removeAttribute(attrs[k].name);
+          }
+        }
+      }
+
+      if (tag === 'A' && el.getAttribute('href')) {
+        const hrefVal = el.getAttribute('href') || '';
+        if (isChat && !hrefVal.trim().startsWith('#')) {
+          el.setAttribute('target', '_blank');
+          el.setAttribute('rel', 'noopener noreferrer');
+        } else if (el.getAttribute('target') === '_blank') {
+          el.setAttribute('rel', 'noopener noreferrer');
+        }
+      }
+    }
+
+    return tpl.innerHTML;
+  }
+
+  window.VienixSecurity = {
+    escapeHtml: escapeHtml,
+    isSafeUrl: isSafeUrl,
+    sanitizeCssValue: sanitizeCssValue,
+    sanitizePreviewHtml: function (html) { return sanitizeRenderedHtml(html, 'preview'); },
+    sanitizeChatHtml: function (html) { return sanitizeRenderedHtml(html, 'chat'); }
+  };
 
   // تفعيل سحب صندوق الأدوات العائمة بحرية (بدون أي تأثير بصري)
   function setupDraggableFloatingActions() {
@@ -23424,7 +23580,7 @@ function exportDocument(format) {
     let html = '';
     if (typeof marked !== 'undefined' && typeof marked.parse === 'function') {
       try {
-        html = marked.parse(snippet);
+        html = sanitizeRenderedHtml(marked.parse(snippet), 'preview');
       } catch (_) {
         html = escapeHtml(snippet).replace(/\n/g, '<br>');
       }

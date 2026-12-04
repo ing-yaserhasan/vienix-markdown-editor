@@ -558,6 +558,7 @@
           }
 
           const payload = data.payload || data;
+          const escHtml = window.escapeHtml || ((v) => String(v ?? '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' }[m])));
           const chambersCount = (payload.chambers && payload.chambers.length) || 'غير محدد';
           const backupDate = data.timestampLocal || data.timestamp || 'غير معروف';
 
@@ -568,8 +569,8 @@
             content: `
               <p style="margin-bottom:10px; color:var(--text-secondary);">تم فحص الملف بنجاح، تفاصيل النسخة الاحتياطية:</p>
               <div style="background:var(--bg-canvas); border:1px solid var(--border-color); border-radius:8px; padding:12px; font-size:0.85rem; line-height:1.7; margin-bottom:12px;">
-                <div>• تاريخ النسخة: <strong>${backupDate}</strong></div>
-                <div>• عدد الحجرات المتوفرة: <strong>${chambersCount}</strong></div>
+                <div>• تاريخ النسخة: <strong>${escHtml(backupDate)}</strong></div>
+                <div>• عدد الحجرات المتوفرة: <strong>${escHtml(chambersCount)}</strong></div>
                 <div>• حجم الملف: <strong>${(file.size / 1024).toFixed(1)} KB</strong></div>
               </div>
               <p style="color:#ef4444; font-weight:600; font-size:0.85rem;">
@@ -842,6 +843,8 @@
         if (payload.rawKeys && typeof payload.rawKeys === 'object') {
           Object.keys(payload.rawKeys).forEach(k => {
             if (
+              k === '__proto__' || k === 'constructor' || k === 'prototype' ||
+              (!k.startsWith('vienix_') && !k.startsWith('yaser_')) ||
               /^(?:vienix|yaser)_chamber_/.test(k) ||
               k === 'vienix_md_content' ||
               k === 'yaser_md_content' ||

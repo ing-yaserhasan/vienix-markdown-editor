@@ -4700,10 +4700,10 @@
   <script src="app/js/vienix-idb.js?v=2.5"></script>
 
   <!-- Application Main Script -->
-  <script src="app/js/rtlmd.js?v=obsidian147"></script>
+  <script src="app/js/rtlmd.js?v=obsidian148"></script>
 
   <!-- Storage Health Monitor & Full Workspace Backup Module (Phase 0) -->
-  <script src="app/js/storage-backup.js?v=2.6"></script>
+  <script src="app/js/storage-backup.js?v=2.7"></script>
 
   <!-- Google Drive Personal Cloud Sync Engine (Phase 2) -->
   <script src="app/js/vienix-drive.js?v=3.0"></script>
@@ -5005,13 +5005,21 @@
           // Render markdown for AI responses
           var contentHtml;
           if (m.role === 'model' && !m.isError && typeof marked !== 'undefined') {
-            try { contentHtml = marked.parse(m.content); } catch (e) { contentHtml = m.content.replace(/\n/g, '<br>'); }
+            try {
+              contentHtml = marked.parse(m.content);
+              if (window.VienixSecurity && typeof window.VienixSecurity.sanitizeChatHtml === 'function') {
+                contentHtml = window.VienixSecurity.sanitizeChatHtml(contentHtml);
+              }
+            } catch (e) {
+              contentHtml = m.content.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br>');
+            }
           } else {
-            contentHtml = m.content.replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br>');
+            contentHtml = m.content.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br>');
           }
 
+          var safeTime = (window.escapeHtml ? window.escapeHtml(m.time || '') : String(m.time || '').replace(/[&<>"']/g, ''));
           bubble.innerHTML = '<div class="ai-bubble-text">' + contentHtml + '</div>' +
-            '<span class="ai-bubble-time">' + (m.time || '') + '</span>';
+            '<span class="ai-bubble-time">' + safeTime + '</span>';
 
           if (m.role === 'user' && m.audioMeta && window.VienixAudioAI && typeof window.VienixAudioAI.renderBubbleAudioAttachment === 'function') {
             window.VienixAudioAI.renderBubbleAudioAttachment(bubble, m.audioMeta);
@@ -6068,10 +6076,10 @@
   </script>
 
   <!-- Audio AI Studio & Isolated Audio Vault Module -->
-  <script src="app/js/vienix-audio-ai.js?v=1.1"></script>
+  <script src="app/js/vienix-audio-ai.js?v=1.2"></script>
 
   <!-- Standalone Header Ask AI Module (Completely Isolated) -->
-  <script src="app/js/vienix-standalone-ai.js?v=1.3"></script>
+  <script src="app/js/vienix-standalone-ai.js?v=1.4"></script>
 
   <!-- Mobile & SPA Back Navigation History Manager -->
   <script src="app/js/vienix-nav-history.js?v=1.4"></script>

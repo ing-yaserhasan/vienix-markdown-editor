@@ -151,9 +151,12 @@
   }
 
   function _sanitizeHtml(rawHtml) {
+    if (window.VienixSecurity && typeof window.VienixSecurity.sanitizeChatHtml === 'function') {
+      return window.VienixSecurity.sanitizeChatHtml(rawHtml);
+    }
     var tpl = document.createElement('template');
     tpl.innerHTML = rawHtml || '';
-    var blocked = tpl.content.querySelectorAll('script, iframe, object, embed, link[rel="import"]');
+    var blocked = tpl.content.querySelectorAll('script, iframe, frame, frameset, object, embed, applet, base, meta, form, style, link, noscript, svg foreignObject');
     for (var i = 0; i < blocked.length; i++) {
       blocked[i].remove();
     }
@@ -163,10 +166,10 @@
       var attrs = el.attributes;
       for (var k = attrs.length - 1; k >= 0; k--) {
         var name = attrs[k].name.toLowerCase();
-        var val = String(attrs[k].value || '').trim();
-        if (name.indexOf('on') === 0) {
+        var val = String(attrs[k].value || '').replace(/[\u0000-\u0020\u007f]+/g, '').trim().toLowerCase();
+        if (name.indexOf('on') === 0 || name === 'srcdoc' || name === 'formaction') {
           el.removeAttribute(attrs[k].name);
-        } else if ((name === 'href' || name === 'src') && /^javascript:/i.test(val)) {
+        } else if ((name === 'href' || name === 'src' || name === 'xlink:href' || name === 'action') && /^(?:javascript:|vbscript:|data:text\/html|data:application\/)/i.test(val)) {
           el.removeAttribute(attrs[k].name);
         }
       }
