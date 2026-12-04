@@ -2141,12 +2141,26 @@
     }
   })();
 
+  let _lastTaskCheckboxTouchTime = 0;
+
   // مزامنة حالة خانة المهمة (Checked / Unchecked) من شاشة المعاينة مباشرة إلى نص الماركداون بالمحرر
-  function toggleTaskCheckboxInEditor(taskIndex, isChecked) {
+  function toggleTaskCheckboxInEditor(taskIndex, isChecked, sourceCheckbox) {
+    const activeEl = (typeof isClassicMode !== 'undefined' && isClassicMode && typeof classicEditor !== 'undefined' && classicEditor) ? classicEditor : editor;
+    const outputScrollEl = (typeof isClassicMode !== 'undefined' && isClassicMode) ? classicOutput : preview;
+    const savedOutputScroll = outputScrollEl ? outputScrollEl.scrollTop : 0;
+    const savedWindowScrollY = window.scrollY || document.documentElement.scrollTop || 0;
+
+    if (sourceCheckbox) {
+      try {
+        sourceCheckbox.checked = !!isChecked;
+        if (isChecked) sourceCheckbox.setAttribute('checked', '');
+        else sourceCheckbox.removeAttribute('checked');
+      } catch (_) {}
+    }
+
     if (typeof isWysiwygActive !== 'undefined' && isWysiwygActive && typeof syncPreviewToMarkdown === 'function') {
       syncPreviewToMarkdown(true);
     }
-    const activeEl = (typeof isClassicMode !== 'undefined' && isClassicMode && typeof classicEditor !== 'undefined' && classicEditor) ? classicEditor : editor;
     if (!activeEl) return;
 
     const val = activeEl.value;
@@ -2169,32 +2183,71 @@
       const newChar = isChecked ? 'x' : ' ';
       const newText = val.substring(0, bracketPos + 1) + newChar + val.substring(bracketPos + 2);
 
+      const savedEditorScroll = activeEl.scrollTop || 0;
       const selStart = activeEl.selectionStart;
       const selEnd = activeEl.selectionEnd;
       activeEl.value = newText;
-      try {
-        activeEl.setSelectionRange(selStart, selEnd);
-      } catch (_) {}
+      if (document.activeElement === activeEl) {
+        try {
+          activeEl.setSelectionRange(selStart, selEnd);
+        } catch (_) {}
+      }
+      activeEl.scrollTop = savedEditorScroll;
 
       if (typeof isClassicMode !== 'undefined' && isClassicMode) {
-        if (editor) editor.value = activeEl.value;
-        renderClassicMarkdown();
+        if (editor) editor.value = newText;
+        if (sourceCheckbox && classicOutput && classicOutput.contains(sourceCheckbox)) {
+          setChamberContent(activeChamber, newText);
+          updateStats(newText);
+          updateActiveChamberDotState();
+          if (saveStatus) {
+            saveStatus.textContent = 'تم الحفظ تلقائياً ✓';
+            saveStatus.className = 'save-badge';
+          }
+        } else {
+          renderClassicMarkdown();
+        }
       } else {
-        if (classicEditor) classicEditor.value = activeEl.value;
-        renderMarkdown();
+        if (classicEditor) classicEditor.value = newText;
+        if (sourceCheckbox && previewContent && previewContent.contains(sourceCheckbox)) {
+          // تحديث البيانات محلياً بدون إعادة بناء DOM المعاينة بالكامل (يمنع القفز لأعلى الصفحة عند النقر على الـ checkbox)
+          setChamberContent(activeChamber, newText);
+          updateStats(newText);
+          updateActiveChamberDotState();
+          if (saveStatus) {
+            saveStatus.textContent = 'تم الحفظ تلقائياً ✓';
+            saveStatus.className = 'save-badge';
+          }
+          editorModifiedSinceWysiwygSync = false;
+          if (typeof lastSyncedWysiwygMd !== 'undefined') lastSyncedWysiwygMd = newText;
+        } else {
+          renderMarkdown();
+        }
       }
       recordHistorySnapshot(true);
+
+      const restoreScrollNow = () => {
+        if (outputScrollEl && Math.abs((outputScrollEl.scrollTop || 0) - savedOutputScroll) > 1) {
+          outputScrollEl.scrollTop = savedOutputScroll;
+        }
+        if (Math.abs((window.scrollY || document.documentElement.scrollTop || 0) - savedWindowScrollY) > 1) {
+          window.scrollTo(0, savedWindowScrollY);
+        }
+      };
+      restoreScrollNow();
+      requestAnimationFrame(restoreScrollNow);
     }
   }
 
   function handleTaskCheckboxChange(e) {
     if (e.target && e.target.classList.contains('task-checkbox')) {
+      _lastTaskCheckboxTouchTime = Date.now();
       const container = e.target.closest('#preview-content') || e.target.closest('#classic-output') || previewContent;
       if (!container) return;
       const allCheckboxes = Array.from(container.querySelectorAll('.task-checkbox'));
       const index = allCheckboxes.indexOf(e.target);
       if (index === -1) return;
-      toggleTaskCheckboxInEditor(index, e.target.checked);
+      toggleTaskCheckboxInEditor(index, e.target.checked, e.target);
     }
   }
 
@@ -17213,34 +17266,55 @@ function exportDocument(format) {
 
       previewContent.addEventListener('touchstart', function (e) {
         if (!isWysiwygActive) return;
+        const interactiveTarget = e.target && e.target.closest && e.target.closest(
+          'input, button, a, select, textarea, .task-checkbox, .vienix-embed-wrapper, .diagram-zoom-controls, .code-copy-btn, .pronunciation-speaker-btn, .pronunciation-trans-btn'
+        );
+        if (interactiveTarget) {
+          if (interactiveTarget.classList && interactiveTarget.classList.contains('task-checkbox')) {
+            _lastTaskCheckboxTouchTime = Date.now();
+          }
+          _kbTouchStartT = 0;
+          return;
+        }
         _kbTouchStartT = Date.now();
         _kbTouchStartX = e.touches[0].clientX;
         _kbTouchStartY = e.touches[0].clientY;
       }, { passive: true });
 
       previewContent.addEventListener('touchend', function (e) {
-        if (!isWysiwygActive) return;
+        if (!isWysiwygActive || !_kbTouchStartT) return;
+        if (e.target && e.target.closest && e.target.closest(
+          'input, button, a, select, textarea, .task-checkbox, .vienix-embed-wrapper, .diagram-zoom-controls, .code-copy-btn, .pronunciation-speaker-btn, .pronunciation-trans-btn'
+        )) {
+          _kbTouchStartT = 0;
+          return;
+        }
         const dt = Date.now() - _kbTouchStartT;
         const dx = e.changedTouches[0].clientX - _kbTouchStartX;
         const dy = e.changedTouches[0].clientY - _kbTouchStartY;
         const dist = Math.sqrt(dx * dx + dy * dy);
 
-        // نقرة قصيرة (< 350ms) بدون حركة (< 12px) = وضع المؤشر → نُظهر الكيبورد
+        // نقرة قصيرة (< 350ms) بدون حركة (< 12px) = وضع المؤشر → نُظهر الكيبورد مع الحفاظ على موضع التمرير
         if (dt < 350 && dist < 12) {
           setTimeout(function () {
+            if (Date.now() - _lastTaskCheckboxTouchTime < 450) return;
+            if (document.activeElement && document.activeElement.classList && document.activeElement.classList.contains('task-checkbox')) return;
             const sel = window.getSelection();
             if (sel && sel.isCollapsed && sel.rangeCount > 0) {
-              // حفظ موقع المؤشر
               const range = sel.getRangeAt(0).cloneRange();
-              // إظهار الكيبورد
+              const prevContainerScroll = preview ? preview.scrollTop : 0;
+              const prevWinY = window.scrollY || 0;
               previewContent.removeAttribute('inputmode');
               previewContent.blur();
+              if (preview) preview.scrollTop = prevContainerScroll;
               setTimeout(function () {
-                previewContent.focus();
+                try { previewContent.focus({ preventScroll: true }); } catch (_) { previewContent.focus(); }
                 try {
                   sel.removeAllRanges();
                   sel.addRange(range);
                 } catch (_) {}
+                if (preview) preview.scrollTop = prevContainerScroll;
+                if (Math.abs((window.scrollY || 0) - prevWinY) > 1) window.scrollTo(0, prevWinY);
               }, 60);
             }
           }, 80);
@@ -17871,6 +17945,9 @@ function exportDocument(format) {
           // حماية ذكية: إذا وضع المتصفح المؤشر مباشرة يمين checkbox أو خارجه داخل task-list-item → وجّه المؤشر يساره داخل <span>
           const li = getActiveListItem(sel, range);
           if (li && (li.classList.contains('task-list-item') || li.querySelector(':scope > input[type="checkbox"]'))) {
+            if (Date.now() - _lastTaskCheckboxTouchTime < 450 || (document.activeElement && document.activeElement.classList && document.activeElement.classList.contains('task-checkbox'))) {
+              return;
+            }
             const span = li.querySelector(':scope > span');
             if (!_isFixingTaskCaret && (!span || !span.contains(range.startContainer))) {
               focusTaskListItemSpan(li);
