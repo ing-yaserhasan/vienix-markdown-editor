@@ -20,8 +20,13 @@
     PREFS: 'vienix_standalone_ai_prefs',
     SESSIONS: 'vienix_standalone_ai_sessions',
     ACTIVE_ID: 'vienix_standalone_ai_active_id',
-    BOOTSTRAPPED: 'vienix_standalone_ai_bootstrapped_v1'
+    BOOTSTRAPPED: 'vienix_standalone_ai_bootstrapped_v1',
+    AUDIO_BOOT: 'vienix_standalone_ai_audio_boot_v1'
   };
+
+  var GEMINI_UPLOAD_URL = 'https://generativelanguage.googleapis.com/upload/v1beta/files';
+  var GEMINI_INLINE_MAX_BYTES = 14 * 1024 * 1024;
+  var GROQ_WHISPER_MAX_BYTES = 25 * 1024 * 1024;
 
   var GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
   var DEFAULT_MODEL = 'gemini-2.5-flash';
@@ -58,7 +63,18 @@
     temperature: 0.65,
     maxTokens: 4096,
     memoryEnabled: true,
-    historyLimit: 24
+    historyLimit: 24,
+    audioEngine: 'auto',
+    groqKeyEnc: ''
+  };
+
+  var AUDIO_PRESET_LABELS = {
+    structured: '✨ ملاحظة منظّمة',
+    verbatim: '📝 تفريغ حرفي',
+    mermaid: '🧠 ملخص + Mermaid',
+    timestamps: '⏱️ فهرس [mm:ss]',
+    lang_card: '🌍 بطاقة لغة',
+    free: '💬 سؤال حر'
   };
 
   // Internal runtime state (zero globals shared with #ai-chat-overlay)
@@ -66,6 +82,9 @@
   var _activeSessionId = '';
   var _draftMessages = [];
   var _stagedImages = []; // [{ id, mimeType, base64, dataUrl }]
+  var _stagedAudio = null; // { tempId, blob, mimeType, groqMime, fileName, sizeBytes, durationSec, objectUrl }
+  var _selectedAudioPreset = 'structured';
+  var _sessionAudioBlobs = Object.create(null); // in-memory session audio URLs & blobs (never stored as base64 in LS)
   var _isLoading = false;
   var _reqSeq = 0;
   var _abortCtrl = null;
@@ -358,6 +377,309 @@
     _setStored(STORAGE_KEYS.BOOTSTRAPPED, '1');
   }
 
+  function bootstrapAudioOnce() {
+    if (_getStored(STORAGE_KEYS.AUDIO_BOOT) === '1') return;
+    try {
+      var prefs = loadPrefs();
+      if (!prefs.groqKeyEnc) {
+        var rawSettings = localStorage.getItem('vienix_settings');
+        if (rawSettings) {
+          var parsedSettings = JSON.parse(rawSettings);
+          if (parsedSettings && parsedSettings.groqKey) {
+            savePrefs({ groqKeyEnc: _b64e(String(parsedSettings.groqKey).trim()) });
+          }
+        }
+      }
+    } catch (_) {}
+    _setStored(STORAGE_KEYS.AUDIO_BOOT, '1');
+  }
+
+  function getStandaloneGroqKey() {
+    var prefs = loadPrefs();
+    return prefs.groqKeyEnc ? _b64d(prefs.groqKeyEnc).trim() : '';
+  }
+
+  function setStandaloneGroqKey(val) {
+    var clean = String(val || '').trim();
+    savePrefs({ groqKeyEnc: clean ? _b64e(clean) : '' });
+  }
+
+  // ── Standalone Audio Helpers & Self-Contained Recorder ──
+  function _formatDuration(sec) {
+    var s = Math.max(0, Math.round(Number(sec) || 0));
+    var m = Math.floor(s / 60);
+    var r = s % 60;
+    return (m < 10 ? '0' : '') + m + ':' + (r < 10 ? '0' : '') + r;
+  }
+
+  function _formatBytes(bytes) {
+    var b = Number(bytes) || 0;
+    if (b < 1024) return b + ' B';
+    if (b < 1024 * 1024) return (b / 1024).toFixed(1) + ' KB';
+    return (b / (1024 * 1024)).toFixed(2) + ' MB';
+  }
+
+  function _normalizeAudioMeta(blob, originalName) {
+    var name = (originalName || '').trim() || ('recording_' + new Date().toISOString().slice(11, 19).replace(/:/g, '-') + '.webm');
+    var extMatch = name.toLowerCase().match(/\.([a-z0-9]+)$/);
+    var ext = extMatch ? extMatch[1] : '';
+    var rawType = (blob && blob.type ? blob.type : '').toLowerCase().split(';')[0].trim();
+    var extByMime = {
+      'audio/webm': 'webm', 'video/webm': 'webm',
+      'audio/mp4': 'm4a', 'video/mp4': 'm4a', 'audio/x-m4a': 'm4a', 'audio/m4a': 'm4a',
+      'audio/aac': 'aac', 'audio/mpeg': 'mp3', 'audio/mp3': 'mp3',
+      'audio/wav': 'wav', 'audio/wave': 'wav', 'audio/x-wav': 'wav',
+      'audio/ogg': 'ogg', 'application/ogg': 'ogg', 'audio/opus': 'ogg',
+      'audio/flac': 'flac', 'audio/aiff': 'aiff'
+    };
+    var geminiMimeByExt = {
+      webm: 'audio/webm', mp4: 'audio/mp4', m4a: 'audio/mp4', aac: 'audio/aac',
+      mp3: 'audio/mp3', wav: 'audio/wav', ogg: 'audio/ogg', oga: 'audio/ogg',
+      flac: 'audio/flac', aiff: 'audio/aiff'
+    };
+    var resolvedExt = ext || extByMime[rawType] || 'webm';
+    var geminiMime = geminiMimeByExt[resolvedExt] || (rawType && rawType.indexOf('audio/') === 0 ? rawType : 'audio/webm');
+    var uploadName = extMatch ? name : (name + '.' + resolvedExt);
+    return {
+      fileName: uploadName,
+      ext: resolvedExt,
+      geminiMime: geminiMime,
+      groqMime: rawType || geminiMime
+    };
+  }
+
+  function _blobToBase64(blob) {
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onload = function () {
+        var res = String(reader.result || '');
+        var idx = res.indexOf('base64,');
+        resolve(idx !== -1 ? res.slice(idx + 7) : res);
+      };
+      reader.onerror = function () { reject(new Error('تعذر قراءة الملف الصوتي')); };
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  function _probeAudioDuration(blob, fallbackSec) {
+    return new Promise(function (resolve) {
+      if (!blob) return resolve(fallbackSec || 0);
+      var url = null;
+      var done = false;
+      var finish = function (val) {
+        if (done) return;
+        done = true;
+        if (url) { try { URL.revokeObjectURL(url); } catch (_) {} }
+        resolve(val || fallbackSec || 0);
+      };
+      try {
+        url = URL.createObjectURL(blob);
+        var audio = document.createElement('audio');
+        audio.preload = 'metadata';
+        audio.onloadedmetadata = function () {
+          var d = Number(audio.duration);
+          finish(isFinite(d) && d > 0 ? Math.round(d) : (fallbackSec || 0));
+        };
+        audio.onerror = function () { finish(fallbackSec || 0); };
+        setTimeout(function () { finish(fallbackSec || 0); }, 1200);
+        audio.src = url;
+      } catch (_) {
+        finish(fallbackSec || 0);
+      }
+    });
+  }
+
+  var _SaiRecorder = {
+    mediaStream: null,
+    recorder: null,
+    chunks: [],
+    startedAt: 0,
+    accumulatedMs: 0,
+    tickTimer: null,
+    rafId: null,
+    audioCtx: null,
+    analyser: null,
+    callbacks: null,
+    selectedMime: '',
+
+    getSupportedMimeType: function () {
+      if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') return '';
+      var list = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4;codecs=mp4a.40.2', 'audio/mp4', 'audio/aac', 'audio/ogg;codecs=opus', 'audio/ogg'];
+      for (var i = 0; i < list.length; i++) {
+        try { if (MediaRecorder.isTypeSupported(list[i])) return list[i]; } catch (_) {}
+      }
+      return '';
+    },
+
+    isRecording: function () {
+      return !!(this.recorder && (this.recorder.state === 'recording' || this.recorder.state === 'paused'));
+    },
+
+    isPaused: function () {
+      return !!(this.recorder && this.recorder.state === 'paused');
+    },
+
+    getElapsedSec: function () {
+      var runningMs = (this.recorder && this.recorder.state === 'recording') ? (Date.now() - this.startedAt) : 0;
+      return Math.max(0, Math.round((this.accumulatedMs + runningMs) / 1000));
+    },
+
+    _cleanup: function () {
+      if (this.tickTimer) { clearInterval(this.tickTimer); this.tickTimer = null; }
+      if (this.rafId) { cancelAnimationFrame(this.rafId); this.rafId = null; }
+      if (this.mediaStream) {
+        try { this.mediaStream.getTracks().forEach(function (t) { t.stop(); }); } catch (_) {}
+        this.mediaStream = null;
+      }
+      if (this.audioCtx) {
+        try { this.audioCtx.close(); } catch (_) {}
+        this.audioCtx = null;
+        this.analyser = null;
+      }
+    },
+
+    start: async function (callbacks) {
+      if (this.isRecording()) return;
+      if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function' || typeof MediaRecorder === 'undefined') {
+        throw new Error('المتصفح الحالي لا يدعم التسجيل الصوتي المباشر');
+      }
+      this.callbacks = callbacks || {};
+      this.chunks = [];
+      this.accumulatedMs = 0;
+
+      var stream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      } catch (err) {
+        if (err && (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError')) {
+          throw new Error('تم رفض إذن الميكروفون — اسمح بالوصول من إعدادات المتصفح');
+        }
+        throw new Error('تعذر تشغيل الميكروفون: ' + (err && err.message ? err.message : ''));
+      }
+
+      this.mediaStream = stream;
+      var mime = this.getSupportedMimeType();
+      this.selectedMime = mime;
+      var rec;
+      try {
+        rec = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+      } catch (_) {
+        rec = new MediaRecorder(stream);
+        this.selectedMime = rec.mimeType || '';
+      }
+
+      var self = this;
+      this.recorder = rec;
+      rec.ondataavailable = function (ev) {
+        if (ev.data && ev.data.size > 0) self.chunks.push(ev.data);
+      };
+
+      try {
+        var AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) {
+          this.audioCtx = new AudioCtx();
+          var src = this.audioCtx.createMediaStreamSource(stream);
+          var an = this.audioCtx.createAnalyser();
+          an.fftSize = 64;
+          src.connect(an);
+          this.analyser = an;
+          var bins = new Uint8Array(an.frequencyBinCount);
+          var pump = function () {
+            if (!self.analyser || !self.recorder || self.recorder.state === 'inactive') return;
+            if (self.recorder.state === 'recording') {
+              self.analyser.getByteFrequencyData(bins);
+              var avg = 0;
+              for (var i = 0; i < bins.length; i++) avg += bins[i];
+              avg = avg / (bins.length || 1);
+              if (self.callbacks.onLevel) self.callbacks.onLevel(Math.min(1, avg / 95), bins);
+            } else if (self.callbacks.onLevel) {
+              self.callbacks.onLevel(0.05, null);
+            }
+            self.rafId = requestAnimationFrame(pump);
+          };
+          this.rafId = requestAnimationFrame(pump);
+        }
+      } catch (_) {}
+
+      this.startedAt = Date.now();
+      rec.start();
+      this.tickTimer = setInterval(function () {
+        if (self.callbacks && self.callbacks.onTick) self.callbacks.onTick(self.getElapsedSec());
+      }, 300);
+      if (this.callbacks.onTick) this.callbacks.onTick(0);
+    },
+
+    pause: function () {
+      if (!this.recorder || this.recorder.state !== 'recording' || typeof this.recorder.pause !== 'function') return false;
+      this.accumulatedMs += Date.now() - this.startedAt;
+      this.recorder.pause();
+      return true;
+    },
+
+    resume: function () {
+      if (!this.recorder || this.recorder.state !== 'paused' || typeof this.recorder.resume !== 'function') return false;
+      this.startedAt = Date.now();
+      this.recorder.resume();
+      return true;
+    },
+
+    stop: function () {
+      var self = this;
+      if (!this.recorder) return Promise.resolve(null);
+      var rec = this.recorder;
+      if (rec.state === 'recording') this.accumulatedMs += Date.now() - this.startedAt;
+      var approxSec = Math.max(1, Math.round(this.accumulatedMs / 1000));
+
+      return new Promise(function (resolve, reject) {
+        rec.onstop = async function () {
+          var finalMime = rec.mimeType || self.selectedMime || 'audio/webm';
+          var chunks = self.chunks.slice();
+          self.chunks = [];
+          self.recorder = null;
+          self._cleanup();
+          var blob = new Blob(chunks, { type: finalMime });
+          if (!blob.size) return reject(new Error('التسجيل فارغ، تأكد من الميكروفون وحاول مجدداً'));
+          var ext = finalMime.indexOf('mp4') !== -1 || finalMime.indexOf('aac') !== -1 ? 'm4a' : (finalMime.indexOf('ogg') !== -1 ? 'ogg' : 'webm');
+          var norm = _normalizeAudioMeta(blob, 'تسجيل_' + _formatDuration(approxSec).replace(':', '-') + '.' + ext);
+          var dur = await _probeAudioDuration(blob, approxSec);
+          resolve({
+            blob: blob,
+            mimeType: norm.geminiMime,
+            groqMime: norm.groqMime,
+            fileName: norm.fileName,
+            sizeBytes: blob.size,
+            durationSec: dur
+          });
+        };
+        rec.onerror = function () {
+          self.chunks = [];
+          self.recorder = null;
+          self._cleanup();
+          reject(new Error('تعذر إنهاء التسجيل الصوتي'));
+        };
+        try {
+          if (rec.state !== 'inactive') rec.stop();
+          else rec.onstop();
+        } catch (err) {
+          self._cleanup();
+          reject(err);
+        }
+      });
+    },
+
+    cancel: function () {
+      if (!this.recorder) { this._cleanup(); return; }
+      var rec = this.recorder;
+      rec.ondataavailable = null;
+      rec.onstop = null;
+      rec.onerror = null;
+      try { if (rec.state !== 'inactive') rec.stop(); } catch (_) {}
+      this.chunks = [];
+      this.recorder = null;
+      this._cleanup();
+    }
+  };
+
   // ── Toast Helper ──
   function showToast(msg, isErr) {
     var existing = document.getElementById('sai-toast');
@@ -378,12 +700,209 @@
     }, 2300);
   }
 
+  function _buildAudioTaskPrompt(preset, question, transcript) {
+    var tasks = {
+      verbatim: 'المطلوب: تفريغ صوتي حرفي ودقيق للمحتوى بنفس لغته الأصلية مع علامات الترقيم وتقسيم واضح دون مقدمات.',
+      structured: 'المطلوب: تحويل المقطع الصوتي إلى ملاحظة Markdown منظّمة بعناوين `#` و`##` ونقاط مرتبة وقوائم مهام `- [ ]` إن وجدت.',
+      mermaid: 'المطلوب: تلخيص المحتوى الصوتي بـ Markdown متبوعاً بمخطط ```mermaid (mindmap أو flowchart TD).',
+      timestamps: 'المطلوب: فهرس وطوابع زمنية `[mm:ss]` لأبرز نقاط المقطع الصوتي وخلاصة سريعة.',
+      lang_card: 'المطلوب: تحويل المحتوى إلى بطاقة تعلم لغة (الجمل الأجنبية في أسطر مستقلة + الترجمة والشرح بالعربية).',
+      free: question || 'استمع إلى المقطع الصوتي ولخّص أهم ما ورد فيه وأجب بوضوح ومباشرة.'
+    };
+    var core = tasks[preset] || tasks.free;
+    if (question && preset !== 'free') core += '\n\nطلب إضافي من المستخدم:\n' + question;
+    if (transcript) {
+      return 'أنت مساعد ذكي خبير تدعم Markdown وترد بالعربية.\n--- النص المفرّغ من الصوت ---\n' + transcript + '\n--- نهاية النص المفرّغ ---\n\n' + core;
+    }
+    return 'أنت مساعد ذكي خبير تدعم Markdown وترد بالعربية.\nاستمع إلى المقطع الصوتي المرفق بدقة ونفّذ المطلوب التالي:\n\n' + core;
+  }
+
+  async function _uploadAudioToGeminiFilesAPI(blob, mimeType, fileName, apiKey, signal, onProgress) {
+    if (onProgress) onProgress('جاري رفع الملف الصوتي لـ Gemini (' + _formatBytes(blob.size) + ')...');
+    var boundary = 'sai_boundary_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
+    var head =
+      '--' + boundary + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' +
+      JSON.stringify({ file: { display_name: fileName || 'sai_audio' } }) +
+      '\r\n--' + boundary + '\r\nContent-Type: ' + (mimeType || 'audio/mp3') + '\r\n\r\n';
+    var tail = '\r\n--' + boundary + '--';
+    var upRes = await fetch(GEMINI_UPLOAD_URL + '?uploadType=multipart&key=' + encodeURIComponent(apiKey.trim()), {
+      method: 'POST',
+      signal: signal,
+      headers: { 'Content-Type': 'multipart/related; boundary=' + boundary },
+      body: new Blob([head, blob, tail])
+    });
+    if (!upRes.ok) throw new Error('فشل رفع الملف الصوتي (' + upRes.status + ')');
+    var info = await upRes.json();
+    var fileObj = info && info.file ? info.file : info;
+    if (!fileObj || !fileObj.uri) throw new Error('استجابة غير مكتملة بعد الرفع');
+    var state = fileObj.state || 'ACTIVE';
+    var tries = 0;
+    while (state === 'PROCESSING' && tries < 20) {
+      if (signal && signal.aborted) throw new Error('تم إيقاف الطلب.');
+      await new Promise(function (r) { setTimeout(r, 1000); });
+      var chk = await fetch(GEMINI_API_BASE + '/' + fileObj.name + '?key=' + encodeURIComponent(apiKey.trim()), { signal: signal });
+      if (chk.ok) {
+        var chkData = await chk.json();
+        state = chkData.state || 'ACTIVE';
+      } else break;
+      tries++;
+    }
+    if (state === 'FAILED') throw new Error('تعذر معالجة صيغة الملف الصوتي في Gemini');
+    return { fileUri: fileObj.uri, remoteName: fileObj.name };
+  }
+
+  async function _callGroqWhisperStandalone(blob, meta, groqKey, signal, onProgress) {
+    if (!groqKey) throw new Error('مفتاح Groq API غير مضبوط في إعدادات «إسأل AI»');
+    if (blob.size > GROQ_WHISPER_MAX_BYTES) {
+      throw new Error('حجم الملف (' + _formatBytes(blob.size) + ') يتجاوز حد Groq المجاني (25 MB) — اختر محرك Gemini.');
+    }
+    var models = ['whisper-large-v3-turbo', 'whisper-large-v3'];
+    var lastErr = null;
+    for (var i = 0; i < models.length; i++) {
+      var m = models[i];
+      if (onProgress) onProgress('جاري التفريغ الصوتي عبر Groq (' + m + ')...');
+      var fd = new FormData();
+      fd.append('file', blob, meta.fileName);
+      fd.append('model', m);
+      fd.append('response_format', 'verbose_json');
+      fd.append('timestamp_granularities[]', 'segment');
+      var res = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
+        method: 'POST',
+        signal: signal,
+        headers: { 'Authorization': 'Bearer ' + groqKey },
+        body: fd
+      });
+      if (res.ok) {
+        var data = await res.json();
+        var plain = (data && data.text ? String(data.text) : '').trim();
+        var segs = Array.isArray(data && data.segments) ? data.segments : [];
+        var timeline = segs.length
+          ? segs.map(function (seg) { return '**[' + _formatDuration(seg.start) + ']** ' + String(seg.text || '').trim(); }).join('\n\n')
+          : plain;
+        return { text: plain, timelineText: timeline };
+      }
+      var errBody = {};
+      try { errBody = await res.json(); } catch (_) {}
+      lastErr = new Error((errBody.error && errBody.error.message) || ('خطأ Groq ' + res.status));
+      if (res.status === 401 || res.status === 403 || res.status === 413) throw lastErr;
+    }
+    throw lastErr || new Error('تعذر التفريغ الصوتي عبر Groq');
+  }
+
+  async function _callGroqChatFallback(prompt, groqKey, signal, onProgress) {
+    if (onProgress) onProgress('جاري التنسيق عبر Groq LLM...');
+    var res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      signal: signal,
+      headers: { 'Authorization': 'Bearer ' + groqKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: 'llama-3.3-70b-versatile',
+        temperature: 0.4,
+        max_tokens: 4096,
+        messages: [
+          { role: 'system', content: 'أنت مساعد ذكي تدعم Markdown بالكامل وترد بالعربية بدقة.' },
+          { role: 'user', content: prompt }
+        ]
+      })
+    });
+    if (!res.ok) {
+      var errBody = {};
+      try { errBody = await res.json(); } catch (_) {}
+      throw new Error((errBody.error && errBody.error.message) || ('خطأ Groq Chat ' + res.status));
+    }
+    var data = await res.json();
+    var txt = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
+    if (!txt) throw new Error('استجابة فارغة من Groq LLM');
+    return txt;
+  }
+
+  async function _analyzeStandaloneAudio(params) {
+    var blob = params.blob;
+    var meta = _normalizeAudioMeta(blob, params.fileName);
+    var preset = params.preset || 'structured';
+    var question = params.question || '';
+    var prefs = loadPrefs();
+    var engine = params.engine || prefs.audioEngine || 'auto';
+    var geminiKeys = loadKeys();
+    var groqKey = getStandaloneGroqKey();
+    var signal = params.signal;
+    var onProgress = params.onProgress;
+
+    if (engine === 'auto') {
+      if (groqKey && geminiKeys.length) {
+        engine = (preset === 'verbatim' || preset === 'timestamps' || blob.size > 6 * 1024 * 1024) && blob.size <= GROQ_WHISPER_MAX_BYTES ? 'hybrid' : 'gemini';
+      } else if (geminiKeys.length) {
+        engine = 'gemini';
+      } else if (groqKey) {
+        engine = 'groq';
+      } else {
+        throw new Error('أضف مفتاح Gemini API أو Groq API في إعدادات «إسأل AI» المستقلة');
+      }
+    }
+
+    if (engine === 'groq' || (engine === 'hybrid' && groqKey)) {
+      if (!groqKey) throw new Error('مفتاح Groq API غير مضبوط في إعدادات «إسأل AI»');
+      var wRes = await _callGroqWhisperStandalone(blob, meta, groqKey, signal, onProgress);
+      var richTranscript = wRes.timelineText || wRes.text;
+      if (preset === 'verbatim' && !question) {
+        return { text: wRes.text, engineUsed: 'Groq Whisper', transcript: richTranscript, modelUsed: 'whisper-large-v3' };
+      }
+      if (preset === 'timestamps' && !question) {
+        return { text: richTranscript, engineUsed: 'Groq Whisper [mm:ss]', transcript: richTranscript, modelUsed: 'whisper-large-v3' };
+      }
+      var postPrompt = _buildAudioTaskPrompt(preset, question, richTranscript);
+      if (geminiKeys.length) {
+        if (onProgress) onProgress('تم التفريغ ✓ جاري التنسيق عبر Gemini...');
+        var gRes = await _callGeminiStandalone([{ role: 'user', parts: [{ text: postPrompt }] }], { signal: signal });
+        return { text: gRes.text, engineUsed: 'هجين (Groq + Gemini)', transcript: richTranscript, modelUsed: gRes.modelUsed };
+      }
+      var gFallback = await _callGroqChatFallback(postPrompt, groqKey, signal, onProgress);
+      return { text: gFallback, engineUsed: 'Groq Whisper + LLM', transcript: richTranscript, modelUsed: 'llama-3.3-70b' };
+    }
+
+    if (!geminiKeys.length) throw new Error('أضف مفتاح Gemini API في إعدادات «إسأل AI» أولاً');
+    var audioPrompt = _buildAudioTaskPrompt(preset, question, '');
+    if (blob.size <= GEMINI_INLINE_MAX_BYTES) {
+      if (onProgress) onProgress('جاري إرسال الصوت إلى Gemini للمعالجة...');
+      var b64 = await _blobToBase64(blob);
+      var gemRes = await _callGeminiStandalone([
+        { role: 'user', parts: [{ text: audioPrompt }, { inline_data: { mime_type: meta.geminiMime, data: b64 } }] }
+      ], { signal: signal });
+      return { text: gemRes.text, engineUsed: 'Gemini Audio', transcript: '', modelUsed: gemRes.modelUsed };
+    }
+
+    // Large audio (>14MB) via Gemini Files API using standalone keys + cleanup
+    var startIdx = getKeyIndex() % geminiKeys.length;
+    var lastErr = null;
+    for (var attempt = 0; attempt < geminiKeys.length; attempt++) {
+      var ki = (startIdx + attempt) % geminiKeys.length;
+      var apiKey = geminiKeys[ki];
+      var uploaded = null;
+      try {
+        uploaded = await _uploadAudioToGeminiFilesAPI(blob, meta.geminiMime, meta.fileName, apiKey, signal, onProgress);
+        if (onProgress) onProgress('جاري تحليل الملف الصوتي الكبير عبر Gemini...');
+        var largeRes = await _callGeminiStandalone([
+          { role: 'user', parts: [{ text: audioPrompt }, { file_data: { mime_type: meta.geminiMime, file_uri: uploaded.fileUri } }] }
+        ], { signal: signal, pinnedApiKey: apiKey });
+        return { text: largeRes.text, engineUsed: 'Gemini Files API', transcript: '', modelUsed: largeRes.modelUsed };
+      } catch (e) {
+        if (e && e.message === 'تم إيقاف الطلب.') throw e;
+        lastErr = e;
+      } finally {
+        if (uploaded && uploaded.remoteName) {
+          fetch(GEMINI_API_BASE + '/' + uploaded.remoteName + '?key=' + encodeURIComponent(apiKey.trim()), { method: 'DELETE' }).catch(function () {});
+        }
+      }
+    }
+    throw lastErr || new Error('تعذر تحليل الملف الصوتي الكبير');
+  }
+
   // ── Self-Contained Gemini REST Client ──
   function _buildConversationContents(messages, currentImages) {
     var prefs = loadPrefs();
     var useMem = prefs.memoryEnabled !== false;
     var cleanMsgs = (messages || []).filter(function (m) {
-      return m && !m.isError && (m.content || (m.images && m.images.length));
+      return m && !m.isError && (m.content || (m.images && m.images.length) || m.audioTranscript);
     });
 
     if (!cleanMsgs.length) return [];
@@ -402,8 +921,12 @@
       var role = m.role === 'model' ? 'model' : 'user';
       var isLast = idx === cleanMsgs.length - 1;
       var parts = [];
-      if (m.content) {
-        parts.push({ text: String(m.content) });
+      var combinedText = m.content ? String(m.content) : '';
+      if (m.audioTranscript) {
+        combinedText += (combinedText ? '\n\n' : '') + '--- النص المفرّغ من المقطع الصوتي ---\n' + m.audioTranscript;
+      }
+      if (combinedText) {
+        parts.push({ text: combinedText });
       }
       if (isLast && role === 'user' && Array.isArray(currentImages) && currentImages.length) {
         currentImages.forEach(function (img) {
@@ -435,7 +958,7 @@
 
   function _callGeminiStandalone(contents, opts) {
     opts = opts || {};
-    var keys = loadKeys();
+    var keys = opts.pinnedApiKey ? [opts.pinnedApiKey] : loadKeys();
     if (!keys.length) {
       return Promise.reject(new Error('يرجى إضافة مفتاح Gemini API من إعدادات «إسأل AI» المستقلة أولاً'));
     }
@@ -444,7 +967,7 @@
     var preferredModel = loadModel() || DEFAULT_MODEL;
     var modelsToTry = [preferredModel].concat(CANDIDATE_MODELS.filter(function (m) { return m !== preferredModel; }));
     var totalKeys = keys.length;
-    var startIdx = getKeyIndex() % totalKeys;
+    var startIdx = opts.pinnedApiKey ? 0 : (getKeyIndex() % totalKeys);
     var lastErr = null;
 
     var payloadBody = {
@@ -573,16 +1096,34 @@
         '<div class="sai-main">' +
           '<div class="sai-chat-view" id="sai-chat-view">' +
             '<div class="sai-chat-body" id="sai-chat-body"></div>' +
+            '<div class="sai-audio-staging" id="sai-audio-staging"></div>' +
             '<div class="sai-staged-strip" id="sai-staged-strip"></div>' +
             '<div class="sai-input-bar">' +
-              '<button type="button" class="sai-attach-btn" id="sai-attach-img-btn" title="إرفاق صورة للسؤال">' +
-                '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
-                  '<rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>' +
-                  '<circle cx="8.5" cy="8.5" r="1.5"></circle>' +
-                  '<polyline points="21 15 16 10 5 21"></polyline>' +
-                '</svg>' +
-              '</button>' +
+              '<div class="sai-input-tools">' +
+                '<button type="button" class="sai-attach-btn" id="sai-attach-img-btn" title="إرفاق صورة للسؤال">' +
+                  '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+                    '<rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>' +
+                    '<circle cx="8.5" cy="8.5" r="1.5"></circle>' +
+                    '<polyline points="21 15 16 10 5 21"></polyline>' +
+                  '</svg>' +
+                '</button>' +
+                '<button type="button" class="sai-attach-btn" id="sai-attach-audio-btn" title="رفع ملف صوتي للتحليل والتفريغ (MP3, WAV, M4A, WebM...)">' +
+                  '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+                    '<path d="M9 18V5l12-2v13"></path>' +
+                    '<circle cx="6" cy="18" r="3"></circle>' +
+                    '<circle cx="18" cy="16" r="3"></circle>' +
+                  '</svg>' +
+                '</button>' +
+                '<button type="button" class="sai-attach-btn" id="sai-mic-btn" title="تسجيل صوتي مباشر من الميكروفون">' +
+                  '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+                    '<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path>' +
+                    '<path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>' +
+                    '<line x1="12" y1="19" x2="12" y2="22"></line>' +
+                  '</svg>' +
+                '</button>' +
+              '</div>' +
               '<input type="file" id="sai-img-file-input" accept="image/*" multiple style="display:none;">' +
+              '<input type="file" id="sai-audio-file-input" accept="audio/*,.mp3,.wav,.m4a,.ogg,.webm,.aac,.flac" style="display:none;">' +
               '<textarea id="sai-input" class="sai-input" rows="1" placeholder="اسأل أي سؤال هنا..."></textarea>' +
               '<button type="button" class="sai-send-btn" id="sai-send-btn" title="إرسال">' +
                 '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">' +
@@ -636,6 +1177,28 @@
                 '<option value="0.65">متوازن (0.65 - افتراضي)</option>' +
                 '<option value="0.95">إبداعي ومتنوع (0.95)</option>' +
               '</select>' +
+            '</div>' +
+
+            '<div class="sai-settings-card">' +
+              '<h5>🎙️ الإدخال والتفريغ الصوتي الخاص بـ «إسأل AI»</h5>' +
+              '<p class="sai-hint">إعدادات الصوت ومفتاح Groq Whisper هنا مستقلة تماماً عن إعدادات الصوت في المحرر.</p>' +
+              '<label class="sai-hint" for="sai-settings-audio-engine">محرك معالجة الصوت</label>' +
+              '<select class="sai-field-select" id="sai-settings-audio-engine">' +
+                '<option value="auto">تلقائي ذكي (Gemini / Groq وفق المتوفر)</option>' +
+                '<option value="hybrid">هجين (تفريغ Groq Whisper + تنسيق Gemini)</option>' +
+                '<option value="gemini">Gemini مباشر (يسمع الصوت والنبرة)</option>' +
+                '<option value="groq">Groq Whisper (تفريغ فائق السرعة)</option>' +
+              '</select>' +
+              '<label class="sai-hint" for="sai-settings-groq-key">مفتاح Groq API الخاص بـ «إسأل AI» (اختياري)</label>' +
+              '<div class="sai-field-row">' +
+                '<input type="password" class="sai-field-input" id="sai-settings-groq-key" placeholder="gsk_... مفتاح Groq خاص">' +
+                '<button type="button" class="sai-mini-btn" id="sai-settings-toggle-groq-vis" title="إظهار/إخفاء">👁️</button>' +
+                '<button type="button" class="sai-mini-btn is-primary" id="sai-settings-save-groq">حفظ</button>' +
+                '<button type="button" class="sai-mini-btn" id="sai-settings-test-groq">✓ اختبار</button>' +
+              '</div>' +
+              '<div id="sai-import-legacy-groq-wrap" style="display:none;">' +
+                '<button type="button" class="sai-mini-btn" id="sai-settings-import-legacy-groq">📋 استيراد نسخة من مفتاح Groq في المحرر</button>' +
+              '</div>' +
             '</div>' +
 
             '<div class="sai-settings-card">' +
@@ -751,6 +1314,21 @@
     });
     fileInp.addEventListener('change', handleImagesPicked);
 
+    // Voice & Audio attachments (100% isolated inside Standalone AI)
+    var audioBtn = document.getElementById('sai-attach-audio-btn');
+    var audioInp = document.getElementById('sai-audio-file-input');
+    var micBtn = document.getElementById('sai-mic-btn');
+    audioBtn.addEventListener('click', function () {
+      if (_SaiRecorder.isRecording()) {
+        showToast('أوقف التسجيل الجاري أولاً قبل اختيار ملف صوتي', true);
+        return;
+      }
+      audioInp.value = '';
+      audioInp.click();
+    });
+    audioInp.addEventListener('change', handleAudioFilePicked);
+    micBtn.addEventListener('click', toggleRecording);
+
     // Settings view events
     document.getElementById('sai-settings-back-btn').addEventListener('click', function () {
       toggleSettingsView(false);
@@ -772,6 +1350,23 @@
     document.getElementById('sai-settings-model').addEventListener('change', function () {
       saveModel(this.value);
     });
+    document.getElementById('sai-settings-audio-engine').addEventListener('change', function () {
+      savePrefs({ audioEngine: this.value || 'auto' });
+      renderAudioStagingUI();
+    });
+    document.getElementById('sai-settings-toggle-groq-vis').addEventListener('click', function () {
+      var gInp = document.getElementById('sai-settings-groq-key');
+      if (gInp) gInp.type = gInp.type === 'password' ? 'text' : 'password';
+    });
+    document.getElementById('sai-settings-save-groq').addEventListener('click', function () {
+      var gInp = document.getElementById('sai-settings-groq-key');
+      if (!gInp) return;
+      setStandaloneGroqKey(gInp.value);
+      syncInlineSettingsValues();
+      showToast('تم حفظ مفتاح Groq الخاص بـ «إسأل AI» ✓');
+    });
+    document.getElementById('sai-settings-test-groq').addEventListener('click', testStandaloneGroqKey);
+    document.getElementById('sai-settings-import-legacy-groq').addEventListener('click', importGroqCopyFromLegacy);
     document.getElementById('sai-settings-memory-enabled').addEventListener('change', function () {
       savePrefs({ memoryEnabled: !!this.checked });
     });
@@ -1018,6 +1613,25 @@
           imgWrap.appendChild(im);
         });
         bubble.appendChild(imgWrap);
+      }
+
+      if (m.role === 'user' && m.audioMeta) {
+        var pill = document.createElement('div');
+        pill.className = 'sai-audio-pill';
+        var pHead = document.createElement('div');
+        pHead.className = 'sai-audio-pill-head';
+        pHead.innerHTML =
+          '<span>🎙️ ' + _escapeHtml(m.audioMeta.name || 'تسجيل صوتي') + '</span>' +
+          '<span>' + _escapeHtml(_formatDuration(m.audioMeta.durationSec)) + ' • ' + _escapeHtml(_formatBytes(m.audioMeta.sizeBytes)) + '</span>';
+        pill.appendChild(pHead);
+        var sessRec = m.audioMeta.clipId && _sessionAudioBlobs[m.audioMeta.clipId];
+        if (sessRec && sessRec.objectUrl) {
+          var audioEl = document.createElement('audio');
+          audioEl.controls = true;
+          audioEl.src = sessRec.objectUrl;
+          pill.appendChild(audioEl);
+        }
+        bubble.appendChild(pill);
       }
 
       var textDiv = document.createElement('div');
@@ -1303,11 +1917,180 @@
     renderChatMessages();
   }
 
+  // ── Voice Recording & Audio Staging UI Helpers ──
+  function clearStagedAudio() {
+    _stagedAudio = null;
+    var inp = document.getElementById('sai-input');
+    if (inp) inp.placeholder = 'اسأل أي سؤال هنا...';
+    renderAudioStagingUI();
+  }
+
+  function stageAudioBlob(item) {
+    clearStagedAudio();
+    var tempId = 'saud_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
+    var objUrl = URL.createObjectURL(item.blob);
+    _stagedAudio = {
+      tempId: tempId,
+      blob: item.blob,
+      mimeType: item.mimeType,
+      groqMime: item.groqMime,
+      fileName: item.fileName,
+      sizeBytes: item.sizeBytes,
+      durationSec: item.durationSec,
+      objectUrl: objUrl
+    };
+    renderAudioStagingUI();
+    var inp = document.getElementById('sai-input');
+    if (inp) inp.placeholder = 'سؤالك عن الصوت أو «تحليل الآن»...';
+  }
+
+  async function handleAudioFilePicked(e) {
+    var file = e.target && e.target.files && e.target.files[0];
+    if (!file) return;
+    var norm = _normalizeAudioMeta(file, file.name);
+    var dur = await _probeAudioDuration(file, 0);
+    stageAudioBlob({
+      blob: file,
+      mimeType: norm.geminiMime,
+      groqMime: norm.groqMime,
+      fileName: norm.fileName,
+      sizeBytes: file.size,
+      durationSec: dur
+    });
+  }
+
+  async function toggleRecording() {
+    if (_SaiRecorder.isRecording()) {
+      try {
+        var rec = await _SaiRecorder.stop();
+        if (rec) stageAudioBlob(rec);
+        else renderAudioStagingUI();
+      } catch (err) {
+        renderAudioStagingUI();
+        showToast(err && err.message ? err.message : 'تعذر إنهاء التسجيل', true);
+      }
+      return;
+    }
+
+    try {
+      await _SaiRecorder.start({
+        onTick: function (sec) {
+          var tEl = document.getElementById('sai-rec-timer');
+          if (tEl) tEl.textContent = _formatDuration(sec);
+        },
+        onLevel: function (level, bins) {
+          var bars = document.querySelectorAll('#sai-waveform .sai-wave-bar');
+          bars.forEach(function (bar, i) {
+            var v = bins && bins.length ? (bins[i % bins.length] / 255) : level;
+            var h = Math.max(4, Math.min(24, Math.round(4 + v * 20)));
+            bar.style.height = h + 'px';
+          });
+        }
+      });
+      renderAudioStagingUI();
+    } catch (err) {
+      renderAudioStagingUI();
+      showToast(err && err.message ? err.message : 'تعذر تشغيل الميكروفون', true);
+    }
+  }
+
+  function renderAudioStagingUI() {
+    var box = document.getElementById('sai-audio-staging');
+    var micBtn = document.getElementById('sai-mic-btn');
+    if (!box) return;
+
+    var recording = _SaiRecorder.isRecording();
+    if (micBtn) {
+      micBtn.classList.toggle('is-recording', recording);
+      micBtn.classList.toggle('has-audio', !!_stagedAudio && !recording);
+    }
+
+    if (recording) {
+      var barsHtml = '';
+      for (var i = 0; i < 16; i++) barsHtml += '<span class="sai-wave-bar"></span>';
+      box.innerHTML =
+        '<div class="sai-rec-banner">' +
+          '<span class="sai-rec-dot ' + (_SaiRecorder.isPaused() ? 'is-paused' : '') + '"></span>' +
+          '<span class="sai-rec-timer" id="sai-rec-timer">' + _formatDuration(_SaiRecorder.getElapsedSec()) + '</span>' +
+          '<div class="sai-waveform" id="sai-waveform">' + barsHtml + '</div>' +
+          '<div class="sai-rec-ctrls">' +
+            '<button type="button" class="sai-mini-btn" id="sai-rec-pause">' + (_SaiRecorder.isPaused() ? '▶ استئناف' : '⏸ مؤقت') + '</button>' +
+            '<button type="button" class="sai-clear-all-btn" id="sai-rec-stop">⏹ إنهاء وتجهيز</button>' +
+            '<button type="button" class="sai-mini-btn" id="sai-rec-cancel" title="إلغاء">✕</button>' +
+          '</div>' +
+        '</div>';
+      box.classList.add('is-visible');
+      box.querySelector('#sai-rec-pause').onclick = function () {
+        if (_SaiRecorder.isPaused()) _SaiRecorder.resume();
+        else _SaiRecorder.pause();
+        renderAudioStagingUI();
+      };
+      box.querySelector('#sai-rec-stop').onclick = toggleRecording;
+      box.querySelector('#sai-rec-cancel').onclick = function () {
+        _SaiRecorder.cancel();
+        renderAudioStagingUI();
+      };
+      return;
+    }
+
+    if (!_stagedAudio) {
+      box.classList.remove('is-visible');
+      box.innerHTML = '';
+      return;
+    }
+
+    var prefs = loadPrefs();
+    var presetBtns = Object.keys(AUDIO_PRESET_LABELS).map(function (pid) {
+      return '<button type="button" class="sai-preset-chip ' + (_selectedAudioPreset === pid ? 'is-active' : '') + '" data-preset="' + pid + '">' + _escapeHtml(AUDIO_PRESET_LABELS[pid]) + '</button>';
+    }).join('');
+
+    box.innerHTML =
+      '<div class="sai-audio-card">' +
+        '<div class="sai-audio-card-top">' +
+          '<div class="sai-audio-meta">' +
+            '<span>🎙️</span>' +
+            '<div class="sai-audio-info">' +
+              '<span class="sai-audio-name">' + _escapeHtml(_stagedAudio.fileName) + '</span>' +
+              '<span class="sai-audio-sub">' + _escapeHtml(_formatDuration(_stagedAudio.durationSec) + ' • ' + _formatBytes(_stagedAudio.sizeBytes)) + '</span>' +
+            '</div>' +
+          '</div>' +
+          '<button type="button" class="sai-mini-btn" id="sai-audio-clear" title="إزالة المقطع">✕</button>' +
+        '</div>' +
+        '<audio class="sai-audio-player" controls src="' + _stagedAudio.objectUrl + '"></audio>' +
+        '<div class="sai-preset-row">' + presetBtns + '</div>' +
+        '<div class="sai-audio-footer">' +
+          '<select class="sai-field-select" id="sai-staged-engine" style="width:auto; padding:5px 10px; font-size:12px;">' +
+            '<option value="auto" ' + (prefs.audioEngine === 'auto' ? 'selected' : '') + '>تلقائي ذكي</option>' +
+            '<option value="hybrid" ' + (prefs.audioEngine === 'hybrid' ? 'selected' : '') + '>هجين (Groq+Gemini)</option>' +
+            '<option value="gemini" ' + (prefs.audioEngine === 'gemini' ? 'selected' : '') + '>Gemini مباشر</option>' +
+            '<option value="groq" ' + (prefs.audioEngine === 'groq' ? 'selected' : '') + '>Groq Whisper</option>' +
+          '</select>' +
+          '<button type="button" class="sai-mini-btn is-primary" id="sai-audio-analyze-now">⚡ تحليل الآن</button>' +
+        '</div>' +
+      '</div>';
+    box.classList.add('is-visible');
+
+    box.querySelectorAll('.sai-preset-chip').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        _selectedAudioPreset = btn.getAttribute('data-preset') || 'structured';
+        renderAudioStagingUI();
+      });
+    });
+    box.querySelector('#sai-staged-engine').addEventListener('change', function () {
+      savePrefs({ audioEngine: this.value || 'auto' });
+      syncInlineSettingsValues();
+    });
+    box.querySelector('#sai-audio-clear').addEventListener('click', clearStagedAudio);
+    box.querySelector('#sai-audio-analyze-now').addEventListener('click', sendMessage);
+  }
+
   function startNewChat() {
     abortActiveRequestSilently();
+    _SaiRecorder.cancel();
     _renamingSessionId = null;
     _draftMessages = [];
     _stagedImages = [];
+    clearStagedAudio();
     persistActiveId('');
     renderStagedImages();
     if (_settingsOpen) toggleSettingsView(false);
@@ -1361,6 +2144,8 @@
 
   function syncInlineSettingsValues() {
     var modelSel = document.getElementById('sai-settings-model');
+    var audioEngSel = document.getElementById('sai-settings-audio-engine');
+    var groqInp = document.getElementById('sai-settings-groq-key');
     var memChk = document.getElementById('sai-settings-memory-enabled');
     var limitSel = document.getElementById('sai-settings-history-limit');
     var tempSel = document.getElementById('sai-settings-temp');
@@ -1368,6 +2153,8 @@
     var visChk = document.getElementById('sai-settings-toolbar-visible');
     var prefs = loadPrefs();
     if (modelSel) modelSel.value = loadModel();
+    if (audioEngSel) audioEngSel.value = prefs.audioEngine || 'auto';
+    if (groqInp) groqInp.value = getStandaloneGroqKey();
     if (memChk) memChk.checked = prefs.memoryEnabled !== false;
     if (limitSel) limitSel.value = String(prefs.historyLimit || 24);
     if (tempSel) tempSel.value = String(prefs.temperature || 0.65);
@@ -1382,6 +2169,16 @@
         hasLegacy = !!(rawLeg && JSON.parse(rawLeg).length > 0);
       } catch (_) {}
       legacyImportWrap.style.display = (hasLegacy && loadKeys().length === 0) ? 'block' : 'none';
+    }
+
+    var legacyGroqWrap = document.getElementById('sai-import-legacy-groq-wrap');
+    if (legacyGroqWrap) {
+      var hasLegacyGroq = false;
+      try {
+        var rawSet = localStorage.getItem('vienix_settings');
+        hasLegacyGroq = !!(rawSet && JSON.parse(rawSet).groqKey);
+      } catch (_) {}
+      legacyGroqWrap.style.display = (hasLegacyGroq && !getStandaloneGroqKey()) ? 'block' : 'none';
     }
   }
 
@@ -1483,6 +2280,40 @@
     });
   }
 
+  function importGroqCopyFromLegacy() {
+    try {
+      var raw = localStorage.getItem('vienix_settings');
+      if (!raw) return;
+      var parsed = JSON.parse(raw);
+      if (parsed && parsed.groqKey) {
+        setStandaloneGroqKey(parsed.groqKey);
+        syncInlineSettingsValues();
+        showToast('تم نسخ مفتاح Groq بنجاح — وأصبح مستقلاً الآن ✓');
+      }
+    } catch (_) {
+      showToast('تعذر نسخ مفتاح Groq', true);
+    }
+  }
+
+  function testStandaloneGroqKey() {
+    var inp = document.getElementById('sai-settings-groq-key');
+    var key = (inp && inp.value.trim()) || getStandaloneGroqKey();
+    if (!key) {
+      showToast('أدخل مفتاح Groq لاختباره أولاً', true);
+      return;
+    }
+    showToast('جاري اختبار مفتاح Groq...');
+    fetch('https://api.groq.com/openai/v1/models', {
+      method: 'GET',
+      headers: { 'Authorization': 'Bearer ' + key }
+    }).then(function (res) {
+      if (res.ok) showToast('✅ مفتاح Groq الخاص يعمل بنجاح!');
+      else showToast('❌ مفتاح Groq مرفوض (' + res.status + ')', true);
+    }).catch(function (err) {
+      showToast('تعذر الاتصال بـ Groq: ' + (err && err.message ? err.message : ''), true);
+    });
+  }
+
   function exportHistoryJson() {
     var data = {
       app: 'Vienix Standalone AI History',
@@ -1542,10 +2373,30 @@
     _abortCtrl = new AbortController();
     setLoading(true);
 
-    _callGeminiStandalone(attempt.contents, { signal: _abortCtrl.signal }).then(function (res) {
+    var reqPromise = attempt.kind === 'audio'
+      ? _analyzeStandaloneAudio({
+          blob: attempt.blob,
+          fileName: attempt.fileName,
+          preset: attempt.preset,
+          question: attempt.question,
+          engine: attempt.engine,
+          signal: _abortCtrl.signal,
+          onProgress: function (statusMsg) {
+            var lbl = document.getElementById('sai-typing-label');
+            if (lbl) lbl.textContent = statusMsg;
+          }
+        })
+      : _callGeminiStandalone(attempt.contents, { signal: _abortCtrl.signal });
+
+    reqPromise.then(function (res) {
       if (mySeq !== _reqSeq) return;
       var sess = _sessions.find(function (s) { return s && s.id === attempt.sessionId; });
       if (!sess) return;
+
+      // Save extracted audio transcript back on the user message so future turns & history remember it
+      if (attempt.kind === 'audio' && res.transcript && attempt.userMsgIndex >= 0 && sess.messages[attempt.userMsgIndex]) {
+        sess.messages[attempt.userMsgIndex].audioTranscript = res.transcript;
+      }
 
       // Remove any trailing transient error bubbles before appending valid response
       while (sess.messages.length && sess.messages[sess.messages.length - 1].isError) {
@@ -1554,7 +2405,7 @@
       sess.messages.push({
         role: 'model',
         content: res.text,
-        time: _formatTimeShort(),
+        time: _formatTimeShort() + (res.engineUsed ? (' • ' + res.engineUsed) : ''),
         ts: Date.now()
       });
       sess.modelUsed = res.modelUsed || loadModel();
@@ -1589,24 +2440,35 @@
     var inp = document.getElementById('sai-input');
     var text = inp ? inp.value.trim() : '';
     var imagesToSend = _stagedImages.slice();
-    if (!text && !imagesToSend.length) return;
+    var audioToSend = _stagedAudio;
+    if (!text && !imagesToSend.length && !audioToSend) return;
     if (_isLoading) return;
 
     if (inp) {
       inp.value = '';
       inp.style.height = 'auto';
+      inp.placeholder = 'اسأل أي سؤال هنا...';
     }
     _stagedImages = [];
     renderStagedImages();
+    if (audioToSend) {
+      _stagedAudio = null;
+      renderAudioStagingUI();
+    }
+
+    var preset = audioToSend ? _selectedAudioPreset : null;
+    var presetLabel = preset ? (AUDIO_PRESET_LABELS[preset] || 'تحليل صوتي') : '';
+    var displayText = text || (audioToSend ? ('🎙️ ' + presetLabel) : '');
 
     // Create or reuse active session cleanly
     var sess = getActiveSession();
     var nowIso = new Date().toISOString();
     if (!sess) {
       var newId = _makeId();
+      var titleHint = text || (audioToSend ? (audioToSend.fileName || 'محادثة صوتية') : '');
       sess = {
         id: newId,
-        title: _autoTitleFromMessage(text, imagesToSend.length > 0),
+        title: audioToSend && !text ? ('🎙️ ' + titleHint.slice(0, 40)) : _autoTitleFromMessage(titleHint, imagesToSend.length > 0),
         createdAt: nowIso,
         updatedAt: nowIso,
         pinned: false,
@@ -1626,25 +2488,57 @@
 
     var userMsg = {
       role: 'user',
-      content: text,
+      content: displayText,
       time: _formatTimeShort(),
       ts: Date.now()
     };
     if (imagesToSend.length) {
       userMsg.images = imagesToSend.map(function (im) { return im.dataUrl; });
     }
+    if (audioToSend) {
+      _sessionAudioBlobs[audioToSend.tempId] = {
+        blob: audioToSend.blob,
+        objectUrl: audioToSend.objectUrl,
+        fileName: audioToSend.fileName
+      };
+      userMsg.audioMeta = {
+        clipId: audioToSend.tempId,
+        name: audioToSend.fileName,
+        durationSec: audioToSend.durationSec,
+        sizeBytes: audioToSend.sizeBytes,
+        presetLabel: presetLabel
+      };
+    }
+
     sess.messages.push(userMsg);
+    var userMsgIndex = sess.messages.length - 1;
     sess.updatedAt = nowIso;
     persistSessions();
 
     renderChatMessages();
     if (_historyOpen) renderHistoryList();
 
-    var contents = _buildConversationContents(sess.messages, imagesToSend);
-    _executeAttempt({
-      sessionId: sess.id,
-      contents: contents
-    });
+    if (audioToSend) {
+      var prefs = loadPrefs();
+      var engineChoice = (document.getElementById('sai-staged-engine') && document.getElementById('sai-staged-engine').value) || prefs.audioEngine || 'auto';
+      _executeAttempt({
+        kind: 'audio',
+        sessionId: sess.id,
+        userMsgIndex: userMsgIndex,
+        blob: audioToSend.blob,
+        fileName: audioToSend.fileName,
+        preset: preset,
+        question: text,
+        engine: engineChoice
+      });
+    } else {
+      var contents = _buildConversationContents(sess.messages, imagesToSend);
+      _executeAttempt({
+        kind: 'text',
+        sessionId: sess.id,
+        contents: contents
+      });
+    }
   }
 
   function abortActiveRequestSilently() {
@@ -1744,6 +2638,8 @@
 
   function close() {
     abortActiveRequestSilently();
+    _SaiRecorder.cancel();
+    renderAudioStagingUI();
     setHistoryDrawerOpen(false);
     _renamingSessionId = null;
     _confirmClearAll = false;
@@ -1783,6 +2679,7 @@
     if (_initialized) return;
     _initialized = true;
     bootstrapOnce();
+    bootstrapAudioOnce();
     ensureDOM();
     refreshFromStore();
     if (window.VienixIDB && typeof window.VienixIDB.openDB === 'function') {
@@ -1834,6 +2731,9 @@
     saveModel: saveModel,
     loadPrefs: loadPrefs,
     savePrefs: savePrefs,
+    getGroqKey: getStandaloneGroqKey,
+    setGroqKey: setStandaloneGroqKey,
+    getAudioEngine: function () { return loadPrefs().audioEngine || 'hybrid'; },
     sendMessage: sendMessage
   };
 

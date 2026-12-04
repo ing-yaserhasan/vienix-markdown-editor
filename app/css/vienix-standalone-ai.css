@@ -579,17 +579,24 @@
 .sai-input-bar {
   display: flex;
   align-items: flex-end;
-  gap: 8px;
-  padding: 12px 14px;
+  gap: 6px;
+  padding: 10px 12px;
   border-top: 1px solid var(--border-color, #e2e8f0);
   background: var(--bg-secondary, #f8fafc);
   flex-shrink: 0;
 }
 
+.sai-input-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
 .sai-attach-btn {
-  width: 38px;
-  height: 38px;
-  border-radius: 11px;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
   border: 1px solid var(--border-color, #cbd5e1);
   background: var(--bg-primary, #ffffff);
   color: var(--text-secondary, #475569);
@@ -599,11 +606,210 @@
   cursor: pointer;
   flex-shrink: 0;
   transition: all 0.15s ease;
+  padding: 0;
 }
 
-.sai-attach-btn:hover {
+.sai-attach-btn:hover:not(:disabled) {
   border-color: rgba(99, 102, 241, 0.45);
   color: #4f46e5;
+}
+
+.sai-attach-btn.is-recording {
+  border-color: #ef4444;
+  background: rgba(239, 68, 68, 0.14);
+  color: #ef4444;
+  animation: saiPulseRing 1.3s ease-in-out infinite;
+}
+
+.sai-attach-btn.has-audio {
+  border-color: #8b5cf6;
+  background: rgba(139, 92, 246, 0.12);
+  color: #6d28d9;
+}
+
+/* ── Independent Audio Recording & Staging Tray ── */
+.sai-audio-staging {
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--border-color, #e2e8f0);
+  background: linear-gradient(135deg, rgba(99, 102, 241, 0.05) 0%, rgba(14, 165, 233, 0.06) 100%);
+}
+
+.sai-audio-staging.is-visible {
+  display: flex;
+}
+
+.sai-rec-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(239, 68, 68, 0.09);
+  border: 1px solid rgba(239, 68, 68, 0.28);
+  flex-wrap: wrap;
+}
+
+.sai-rec-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #ef4444;
+  flex-shrink: 0;
+  animation: saiRecBlink 1s infinite;
+}
+
+.sai-rec-dot.is-paused {
+  background: #f59e0b;
+  animation: none;
+}
+
+.sai-rec-timer {
+  font-family: 'Fira Code', monospace;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #dc2626;
+  min-width: 42px;
+  direction: ltr;
+  text-align: center;
+}
+
+.sai-waveform {
+  flex: 1;
+  min-width: 64px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 24px;
+  overflow: hidden;
+}
+
+.sai-wave-bar {
+  width: 3px;
+  height: 5px;
+  border-radius: 99px;
+  background: linear-gradient(180deg, #6366f1, #ec4899);
+  transition: height 0.08s ease;
+}
+
+.sai-rec-ctrls {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.sai-audio-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--bg-primary, #ffffff);
+  border: 1px solid rgba(99, 102, 241, 0.28);
+}
+
+.sai-audio-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sai-audio-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.sai-audio-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.sai-audio-name {
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 220px;
+}
+
+.sai-audio-sub {
+  font-size: 11px;
+  color: var(--text-secondary, #64748b);
+  direction: ltr;
+  text-align: right;
+}
+
+.sai-audio-player {
+  width: 100%;
+  height: 36px;
+}
+
+.sai-preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sai-preset-chip {
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border-color, #cbd5e1);
+  background: var(--bg-secondary, #f8fafc);
+  color: var(--text-secondary, #475569);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sai-preset-chip.is-active {
+  border-color: #6366f1;
+  background: rgba(99, 102, 241, 0.14);
+  color: #4f46e5;
+}
+
+.sai-audio-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sai-audio-pill {
+  margin-bottom: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.15);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sai-audio-pill-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.sai-audio-pill audio {
+  width: 100%;
+  height: 32px;
 }
 
 .sai-input {
@@ -1053,10 +1259,12 @@
 /* ── Toast inside Standalone AI ── */
 .sai-toast {
   position: fixed;
-  bottom: 24px;
+  top: 72px;
   left: 50%;
-  transform: translateX(-50%) translateY(14px);
+  transform: translateX(-50%) translateY(-10px);
   z-index: 100060;
+  max-width: min(92vw, 420px);
+  text-align: center;
   padding: 9px 16px;
   border-radius: 999px;
   background: #0f172a;
@@ -1136,13 +1344,22 @@
 [data-theme='dark'] .sai-bubble-bot,
 [data-theme='dark'] .sai-starter-chip,
 [data-theme='dark'] .sai-staged-strip,
+[data-theme='dark'] .sai-audio-staging,
 [data-theme='dark'] .sai-input-bar,
 [data-theme='dark'] .sai-history-search,
 [data-theme='dark'] .sai-session-card,
-[data-theme='dark'] .sai-settings-card {
+[data-theme='dark'] .sai-settings-card,
+[data-theme='dark'] .sai-audio-card,
+[data-theme='dark'] .sai-preset-chip {
   background: #1e293b;
   border-color: #334155;
   color: #e2e8f0;
+}
+
+[data-theme='dark'] .sai-preset-chip.is-active {
+  background: rgba(99, 102, 241, 0.25);
+  border-color: #818cf8;
+  color: #e0e7ff;
 }
 
 [data-theme='dark'] .sai-history-drawer,
@@ -1239,4 +1456,14 @@
     transform: scale(1.08);
     opacity: 1;
   }
+}
+
+@keyframes saiPulseRing {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.38); }
+  50% { box-shadow: 0 0 0 6px rgba(239, 68, 68, 0); }
+}
+
+@keyframes saiRecBlink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.22; }
 }
