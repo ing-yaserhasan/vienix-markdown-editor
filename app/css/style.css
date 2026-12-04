@@ -1656,11 +1656,20 @@ body.is-resizing-workspace .workspace-resizer {
   padding-right: 0;
 }
 
+.markdown-body li.task-list-item > span,
+.markdown-body li:has(input[type="checkbox"]) > span {
+  flex: 1 1 auto;
+  min-width: 1ch;
+  min-height: 1.4em;
+  outline: none;
+}
+
 .markdown-body input[type="checkbox"].task-checkbox,
 .markdown-body input[type="checkbox"] {
   width: 17px;
   height: 17px;
-  margin: 0 0 0 6px;
+  margin: 0;
+  margin-inline-end: 6px;
   vertical-align: middle;
   cursor: pointer;
   accent-color: var(--accent-color, #2563eb);

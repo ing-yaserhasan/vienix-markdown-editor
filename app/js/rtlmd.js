@@ -1638,7 +1638,7 @@
         if (task) {
           const cleanText = text.replace(/<input[^>]*>/gi, '').trim();
           const checkedAttr = checked ? ' checked' : '';
-          return `<li class="task-list-item"><input type="checkbox" class="task-checkbox"${checkedAttr}> <span>${cleanText}</span></li>\n`;
+          return `<li class="task-list-item"><input type="checkbox" class="task-checkbox"${checkedAttr}><span>${cleanText}</span></li>\n`;
         }
         return `<li>${text}</li>\n`;
       };
@@ -2801,6 +2801,7 @@ function exportDocument(format) {
     }
 
     editorModifiedSinceWysiwygSync = false;
+    lastWysiwygCaretRange = null;
     if (editor) lastSyncedWysiwygMd = editor.value;
   }
 
@@ -12899,6 +12900,12 @@ function exportDocument(format) {
   };
 
   window.insertTask = function () {
+    // في وضع التحرير المباشر داخل العرض (Edit Mode / WYSIWYG)، أدرج الـ checkbox مباشرة في المعاينة وضع المؤشر يساره داخل نص العنصر
+    if (typeof isWysiwygActive !== 'undefined' && isWysiwygActive && previewContent) {
+      insertTaskInWysiwyg();
+      return;
+    }
+
     const activeEl = (typeof isClassicMode !== 'undefined' && isClassicMode && typeof classicEditor !== 'undefined' && classicEditor) ? classicEditor : editor;
     if (!activeEl) return;
 
@@ -15264,6 +15271,8 @@ function exportDocument(format) {
   let isWysiwygComposing = false;
   let editorModifiedSinceWysiwygSync = false;
   let lastSyncedWysiwygMd = null;
+  let lastWysiwygCaretRange = null;
+  let _isFixingTaskCaret = false;
 
   function initTurndown() {
     if (typeof TurndownService === 'undefined') {
@@ -15763,7 +15772,7 @@ function exportDocument(format) {
   function protectNonEditableElements() {
     if (!previewContent) return;
     const nonEditables = previewContent.querySelectorAll(
-      '.mermaid-wrapper, .mermaid, .diagram-zoom-controls, .code-copy-btn, .img-resize-handle, .image-action-overlay, .vienix-embed-wrapper, .vienix-link-embed-btn, .vai-saved-audio-card'
+      '.mermaid-wrapper, .mermaid, .diagram-zoom-controls, .code-copy-btn, .img-resize-handle, .image-action-overlay, .vienix-embed-wrapper, .vienix-link-embed-btn, .vai-saved-audio-card, .task-checkbox, li.task-list-item > input[type="checkbox"]'
     );
     nonEditables.forEach(el => {
       el.setAttribute('contenteditable', 'false');
@@ -15867,6 +15876,17 @@ function exportDocument(format) {
           '.pronunciation-speaker-btn, .pronunciation-trans-btn, .inline-translation-box, ' +
           '.pronunciation-floating-pill, .word-trans-bubble, .itb-loading, .itb-text, .bilingual-trans-tag'
         ).forEach(el => el.remove());
+
+        // 1b. تنظيف محرف الحفاظ المؤقت على موضع المؤشر (\u200B) من النسخة قبل التحويل للماركداون
+        try {
+          const zwWalker = document.createTreeWalker(clone, NodeFilter.SHOW_TEXT, null);
+          let zwNode;
+          while ((zwNode = zwWalker.nextNode())) {
+            if (zwNode.nodeValue && zwNode.nodeValue.indexOf('\u200B') !== -1) {
+              zwNode.nodeValue = zwNode.nodeValue.replace(/\u200B/g, '');
+            }
+          }
+        } catch (_) {}
 
         // 2. تفكيك حاويات الصور المستقلة (image-resizer-wrapper) لاستخراج وسوم img فقط ومنع تسرب أي نصوص
         clone.querySelectorAll('.image-resizer-wrapper').forEach(wrapper => {
@@ -15992,8 +16012,9 @@ function exportDocument(format) {
         // مع الحفاظ على المسافات داخل كتل الأكواد الحقيقية (بين ```)
         md = fixIndentationOutsideCodeBlocks(md);
 
-        // تنظيف أي شوائب قديمة للترجمة أو فواصل زائدة أو بقايا مسربة من أشرطة الأدوات
+        // تنظيف أي شوائب قديمة للترجمة أو فواصل زائدة أو بقايا مسربة من أشرطة الأدوات أو \u200B
         md = cleanToolbarResidue(md)
+               .replace(/\u200B/g, '')
                .replace(/<br\s*\/?>\s*<br\s*\/?>\s*جارٍ?\s*استحضار\s*ترجمة\s*العبارة\s*\.\.\.?/gi, '')
                .replace(/جارٍ?\s*استحضار\s*ترجمة\s*العبارة\s*\.\.\.?/gi, '')
                .replace(/\r\n/g, '\n');
@@ -17155,6 +17176,7 @@ function exportDocument(format) {
       }
     } else {
       isWysiwygComposing = false;
+      lastWysiwygCaretRange = null;
       document.body.classList.remove('wysiwyg-active');
       // إيقاف وضع التحرير المباشر
       if (btn) {
@@ -17376,6 +17398,288 @@ function exportDocument(format) {
     }
   };
 
+  function createTaskListItemElement(textContent = '', checked = false) {
+    const li = document.createElement('li');
+    li.className = 'task-list-item';
+
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.className = 'task-checkbox';
+    cb.checked = !!checked;
+    cb.setAttribute('contenteditable', 'false');
+
+    const span = document.createElement('span');
+    if (textContent && textContent.length > 0) {
+      span.textContent = textContent;
+    } else {
+      // محرف خفي يضمن وجود صندوق نصي فعلي داخل <span> لوضع المؤشر يسار الـ checkbox بمسافة مطابقة لباقي العناصر
+      span.appendChild(document.createTextNode('\u200B'));
+    }
+
+    li.appendChild(cb);
+    li.appendChild(span);
+    return { li, cb, span };
+  }
+
+  function focusTaskListItemSpan(li) {
+    if (!li || !previewContent) return;
+    _isFixingTaskCaret = true;
+    try {
+      const cb = li.querySelector(':scope > input[type="checkbox"]');
+      if (cb) {
+        cb.classList.add('task-checkbox');
+        cb.setAttribute('contenteditable', 'false');
+      }
+
+      let span = li.querySelector(':scope > span');
+      if (!span) {
+        span = document.createElement('span');
+        const looseNodes = [];
+        Array.from(li.childNodes).forEach(n => {
+          if (n !== cb) looseNodes.push(n);
+        });
+        looseNodes.forEach(n => {
+          if (n.nodeType === 3 && !n.textContent.replace(/[\s\u200B]/g, '') && looseNodes.length > 1) {
+            n.remove();
+          } else {
+            span.appendChild(n);
+          }
+        });
+        if (cb && cb.nextSibling) li.insertBefore(span, cb.nextSibling);
+        else li.appendChild(span);
+      } else if (cb) {
+        // إزالة أي مسافات نصية خارج span بين حافة li والـ checkbox حتى لا يعلق المؤشر يمين الصندوق في RTL
+        Array.from(li.childNodes).forEach(n => {
+          if (n.nodeType === 3 && n !== span && !n.textContent.replace(/[\s\u200B]/g, '')) {
+            n.remove();
+          }
+        });
+      }
+
+      if (!span.firstChild || (span.childNodes.length === 1 && span.firstChild.nodeName === 'BR')) {
+        span.innerHTML = '';
+        span.appendChild(document.createTextNode('\u200B'));
+      }
+
+      let targetNode = span;
+      let targetOffset = span.childNodes.length;
+      const walker = document.createTreeWalker(span, NodeFilter.SHOW_TEXT, null);
+      let cur = null;
+      let lastText = null;
+      while ((cur = walker.nextNode())) lastText = cur;
+      if (lastText) {
+        targetNode = lastText;
+        targetOffset = lastText.textContent.length;
+      }
+
+      previewContent.removeAttribute('inputmode');
+      try { previewContent.focus({ preventScroll: true }); } catch (_) {}
+
+      const sel = window.getSelection();
+      if (sel) {
+        try {
+          const r = document.createRange();
+          r.setStart(targetNode, targetOffset);
+          r.collapse(true);
+          sel.removeAllRanges();
+          sel.addRange(r);
+          lastWysiwygCaretRange = r.cloneRange();
+          savedWysiwygSelectionRange = r.cloneRange();
+        } catch (_) {}
+      }
+
+      try {
+        li.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      } catch (_) {}
+    } finally {
+      setTimeout(() => { _isFixingTaskCaret = false; }, 0);
+    }
+  }
+
+  function insertTaskInWysiwyg() {
+    if (!previewContent) return;
+    recordHistorySnapshot(true);
+
+    const sel = window.getSelection();
+    let range = null;
+    if (sel && sel.rangeCount > 0 && previewContent.contains(sel.getRangeAt(0).commonAncestorContainer)) {
+      range = sel.getRangeAt(0);
+    } else if (lastWysiwygCaretRange && previewContent.contains(lastWysiwygCaretRange.commonAncestorContainer)) {
+      range = lastWysiwygCaretRange;
+    } else if (savedWysiwygSelectionRange && previewContent.contains(savedWysiwygSelectionRange.commonAncestorContainer)) {
+      range = savedWysiwygSelectionRange;
+    }
+
+    let createdLi = null;
+
+    // 1. إذا كان هناك نص محدد — حوّل كل سطر/نص إلى مهمة تفاعلية
+    if (range && !range.collapsed) {
+      const selectedLines = range.toString().split('\n').map(s => s.trim()).filter(Boolean);
+      const ul = document.createElement('ul');
+      if (selectedLines.length > 0) {
+        selectedLines.forEach(line => {
+          const item = createTaskListItemElement(line, false);
+          ul.appendChild(item.li);
+          createdLi = item.li;
+        });
+      } else {
+        const item = createTaskListItemElement('', false);
+        ul.appendChild(item.li);
+        createdLi = item.li;
+      }
+      range.deleteContents();
+      const enclosingBlock = getEnclosingBlockForTask(range.startContainer);
+      if (enclosingBlock && enclosingBlock !== previewContent && enclosingBlock.textContent.replace(/[\s\u200B]/g, '') === '') {
+        enclosingBlock.parentNode.replaceChild(ul, enclosingBlock);
+      } else if (enclosingBlock && enclosingBlock !== previewContent && enclosingBlock.parentNode) {
+        enclosingBlock.parentNode.insertBefore(ul, enclosingBlock.nextSibling);
+      } else {
+        range.insertNode(ul);
+      }
+    } else if (range) {
+      // 2. مؤشر نقطة إدراج داخل المعاينة
+      const startNode = range.startContainer;
+      const startEl = startNode.nodeType === 1 ? startNode : startNode.parentElement;
+      const existingLi = startEl ? startEl.closest('li') : null;
+
+      if (existingLi && previewContent.contains(existingLi)) {
+        if (existingLi.classList.contains('task-list-item') || existingLi.querySelector('input[type="checkbox"]')) {
+          // نحن داخل مهمة حالية ← أضف مهمة رابعة/تالية مباشرة بعدها في نفس القائمة
+          const item = createTaskListItemElement('', false);
+          existingLi.insertAdjacentElement('afterend', item.li);
+          createdLi = item.li;
+        } else {
+          // عنصر قائمة عادية ← حوّله إلى مهمة وضع المؤشر يسار الـ checkbox
+          const item = createTaskListItemElement(existingLi.textContent.replace(/\u200B/g, '').trim(), false);
+          const parentUl = existingLi.parentElement;
+          existingLi.parentNode.replaceChild(item.li, existingLi);
+          if (parentUl && parentUl.tagName === 'OL') {
+            const newUl = document.createElement('ul');
+            while (parentUl.firstChild) newUl.appendChild(parentUl.firstChild);
+            parentUl.parentNode.replaceChild(newUl, parentUl);
+          }
+          createdLi = item.li;
+        }
+      } else {
+        const block = getEnclosingBlockForTask(startNode);
+        if (block && block !== previewContent && previewContent.contains(block)) {
+          const isBlockEmpty = !block.querySelector('img, svg, .vienix-arrow') &&
+            block.textContent.replace(/[\s\u200B\u00A0\uFEFF]/g, '') === '';
+          const prevEl = block.previousElementSibling;
+          const prevIsTaskUl = !!(prevEl && prevEl.tagName === 'UL' && prevEl.querySelector('.task-list-item, input[type="checkbox"]'));
+
+          if (isBlockEmpty) {
+            if (prevIsTaskUl) {
+              const item = createTaskListItemElement('', false);
+              prevEl.appendChild(item.li);
+              block.remove();
+              createdLi = item.li;
+            } else {
+              const ul = document.createElement('ul');
+              const item = createTaskListItemElement('', false);
+              ul.appendChild(item.li);
+              block.parentNode.replaceChild(ul, block);
+              createdLi = item.li;
+            }
+          } else {
+            const ul = document.createElement('ul');
+            const item = createTaskListItemElement('', false);
+            ul.appendChild(item.li);
+            block.insertAdjacentElement('afterend', ul);
+            createdLi = item.li;
+          }
+        }
+      }
+    }
+
+    // 3. احتياطي إذا لم يكن هناك مؤشر نشط داخل المعاينة
+    if (!createdLi) {
+      const lastChild = previewContent.lastElementChild;
+      if (lastChild && lastChild.tagName === 'UL' && lastChild.querySelector('.task-list-item, input[type="checkbox"]')) {
+        const item = createTaskListItemElement('', false);
+        lastChild.appendChild(item.li);
+        createdLi = item.li;
+      } else {
+        const ul = document.createElement('ul');
+        const item = createTaskListItemElement('', false);
+        ul.appendChild(item.li);
+        previewContent.appendChild(ul);
+        createdLi = item.li;
+      }
+    }
+
+    focusTaskListItemSpan(createdLi);
+    syncPreviewToMarkdown(true);
+    recordHistorySnapshot(true);
+  }
+
+  function getEnclosingBlockForTask(node) {
+    let el = node && (node.nodeType === 1 ? node : node.parentElement);
+    while (el && el !== previewContent) {
+      const tag = el.tagName;
+      if (tag === 'LI' || tag === 'P' || tag === 'DIV' || tag === 'BLOCKQUOTE' || /^H[1-6]$/.test(tag)) {
+        if (el.parentElement === previewContent || tag === 'LI' || tag === 'P') {
+          return el;
+        }
+      }
+      el = el.parentElement;
+    }
+    return null;
+  }
+
+  function splitTaskListItemOnEnter(li, sel) {
+    if (!li || !previewContent) return;
+    let afterText = '';
+    if (sel && sel.rangeCount > 0) {
+      try {
+        const range = sel.getRangeAt(0);
+        const span = li.querySelector(':scope > span');
+        const container = span || li;
+        if (container.contains(range.startContainer)) {
+          const tailRange = document.createRange();
+          tailRange.setStart(range.startContainer, range.startOffset);
+          tailRange.setEnd(container, container.childNodes.length);
+          const frag = tailRange.extractContents();
+          afterText = (frag.textContent || '').replace(/\u200B/g, '');
+        }
+      } catch (_) {}
+    }
+
+    const span = li.querySelector(':scope > span');
+    if (span) {
+      if (span.textContent.replace(/\u200B/g, '') === '') {
+        span.innerHTML = '';
+        span.appendChild(document.createTextNode('\u200B'));
+      } else if (span.textContent.indexOf('\u200B') !== -1) {
+        const w = document.createTreeWalker(span, NodeFilter.SHOW_TEXT, null);
+        let t;
+        while ((t = w.nextNode())) {
+          if (t.nodeValue && t.nodeValue.indexOf('\u200B') !== -1) {
+            t.nodeValue = t.nodeValue.replace(/\u200B/g, '');
+          }
+        }
+      }
+    }
+
+    const nextItem = createTaskListItemElement(afterText, false);
+    li.insertAdjacentElement('afterend', nextItem.li);
+    focusTaskListItemSpan(nextItem.li);
+    if (afterText && nextItem.span.firstChild) {
+      try {
+        const r = document.createRange();
+        r.setStart(nextItem.span.firstChild, 0);
+        r.collapse(true);
+        const s = window.getSelection();
+        if (s) {
+          s.removeAllRanges();
+          s.addRange(r);
+          lastWysiwygCaretRange = r.cloneRange();
+        }
+      } catch (_) {}
+    }
+    syncPreviewToMarkdown(true);
+  }
+
   // تهيئة النظام بالكامل
   function initWysiwygPreviewSystem() {
     initTurndown();
@@ -17384,7 +17688,7 @@ function exportDocument(format) {
     if (previewContent) {
       let _lastAtListStart = null;
 
-      // تتبع مستمر لموقع المؤشر لكشف وجوده في بداية عنصر القائمة (لأجهزة أندرويد)
+      // تتبع مستمر لموقع المؤشر لكشف وجوده في بداية عنصر القائمة (لأجهزة أندرويد) وتخزين آخر موضع إدراج لإضافة checkbox
       document.addEventListener('selectionchange', () => {
         if (!isWysiwygActive) {
           _lastAtListStart = null;
@@ -17394,9 +17698,30 @@ function exportDocument(format) {
           const sel = window.getSelection();
           if (!sel || sel.rangeCount === 0) return;
           const range = sel.getRangeAt(0);
+          if (!previewContent.contains(range.commonAncestorContainer)) return;
+
+          const curEl = range.commonAncestorContainer.nodeType === 1
+            ? range.commonAncestorContainer
+            : range.commonAncestorContainer.parentElement;
+          const insideWidget = !!(curEl && curEl.closest && curEl.closest(
+            '.wysiwyg-floating-toolbar, .image-resizer-toolbar, .arrow-resizer-toolbar, .table-resizer-toolbar, [data-vienix-table-toolbar], .word-trans-bubble, .inline-translation-box'
+          ));
+          if (!insideWidget) {
+            lastWysiwygCaretRange = range.cloneRange();
+          }
+
           if (!range.collapsed) return;
 
+          // حماية ذكية: إذا وضع المتصفح المؤشر مباشرة يمين checkbox أو خارجه داخل task-list-item → وجّه المؤشر يساره داخل <span>
           const li = getActiveListItem(sel, range);
+          if (li && (li.classList.contains('task-list-item') || li.querySelector(':scope > input[type="checkbox"]'))) {
+            const span = li.querySelector(':scope > span');
+            if (!_isFixingTaskCaret && (!span || !span.contains(range.startContainer))) {
+              focusTaskListItemSpan(li);
+              return;
+            }
+          }
+
           if (li && li.closest('ol, ul')) {
             if (isCursorAtStartOfBlock(li, sel, range)) {
               const list = li.closest('ol, ul');
@@ -17643,9 +17968,16 @@ function exportDocument(format) {
         const sel = window.getSelection();
         const p = document.createElement('p');
 
-        // نقل جميع محتويات الـ li إلى الفقرة
+        // نقل جميع محتويات الـ li إلى الفقرة مع إزالة أي checkbox غير مناسب للفقرة
+        li.querySelectorAll('input[type="checkbox"]').forEach(cb => cb.remove());
         while (li.firstChild) {
-          p.appendChild(li.firstChild);
+          const ch = li.firstChild;
+          if (ch.nodeType === 1 && ch.tagName === 'SPAN' && li.classList.contains('task-list-item')) {
+            while (ch.firstChild) p.appendChild(ch.firstChild);
+            ch.remove();
+          } else {
+            p.appendChild(ch);
+          }
         }
 
         if (!p.childNodes.length || p.textContent.replace(/[\s\u200B\u00A0\uFEFF]/g, '') === '') {
@@ -17715,7 +18047,10 @@ function exportDocument(format) {
 
         const p = document.createElement('p');
         if (liNodes && liNodes.length > 0) {
-          liNodes.forEach(node => p.appendChild(node.cloneNode(true)));
+          liNodes.forEach(node => {
+            if (node.nodeType === 1 && node.matches && node.matches('input[type="checkbox"]')) return;
+            p.appendChild(node.cloneNode(true));
+          });
         }
         if (!p.childNodes.length || p.textContent.replace(/[\s\u200B\u00A0\uFEFF]/g, '') === '') {
           p.innerHTML = '<br>';
@@ -17856,13 +18191,18 @@ function exportDocument(format) {
           if (!sel || sel.rangeCount === 0) return;
           const li = getActiveListItem(sel);
           if (li && li.closest('ol, ul')) {
-            if (li.textContent.trim() === '') {
+            if (li.textContent.replace(/[\u200B\uFEFF]/g, '').trim() === '') {
               // عنصر فارغ → خروج من القائمة
               e.preventDefault();
               exitListItem(li);
               return;
             }
-            // عنصر يحتوي نصاً → المتصفح يقسم أو ينشئ li جديد تلقائياً
+            if (li.classList.contains('task-list-item') || li.querySelector(':scope > input[type="checkbox"]')) {
+              e.preventDefault();
+              splitTaskListItemOnEnter(li, sel);
+              return;
+            }
+            // عنصر قائمة عادي يحتوي نصاً → المتصفح يقسم أو ينشئ li جديد تلقائياً
             return;
           }
         }
@@ -17910,9 +18250,14 @@ function exportDocument(format) {
           if (!sel || sel.rangeCount === 0) return;
           const li = getActiveListItem(sel);
           if (li && li.closest('ol, ul')) {
-            if (li.textContent.trim() === '') {
+            if (li.textContent.replace(/[\u200B\uFEFF]/g, '').trim() === '') {
               e.preventDefault();
               exitListItem(li);
+              return;
+            }
+            if (li.classList.contains('task-list-item') || li.querySelector(':scope > input[type="checkbox"]')) {
+              e.preventDefault();
+              splitTaskListItemOnEnter(li, sel);
               return;
             }
           }

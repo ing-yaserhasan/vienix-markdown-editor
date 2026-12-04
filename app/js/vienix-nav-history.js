@@ -297,6 +297,30 @@
       lazy: true,
       isOpen: hasIsOpenClass,
       close: () => { if (window.VienixAudioAI && typeof window.VienixAudioAI.closePronunciationCoach === 'function') window.VienixAudioAI.closePronunciationCoach(); }
+    },
+    {
+      key: 'standalone-ai-modal',
+      elId: 'standalone-ai-overlay',
+      attrs: ['class'],
+      lazy: true,
+      isOpen: hasIsOpenClass,
+      close: () => { if (window.VienixStandaloneAI && typeof window.VienixStandaloneAI.close === 'function') window.VienixStandaloneAI.close(); }
+    },
+    {
+      key: 'standalone-ai-history',
+      elId: 'sai-history-drawer',
+      attrs: ['class'],
+      lazy: true,
+      isOpen: hasIsOpenClass,
+      close: () => { if (window.VienixStandaloneAI && typeof window.VienixStandaloneAI.closeHistory === 'function') window.VienixStandaloneAI.closeHistory(); }
+    },
+    {
+      key: 'standalone-ai-settings',
+      elId: 'sai-settings-view',
+      attrs: ['class'],
+      lazy: true,
+      isOpen: hasIsOpenClass,
+      close: () => { if (window.VienixStandaloneAI && typeof window.VienixStandaloneAI.closeSettings === 'function') window.VienixStandaloneAI.closeSettings(); }
     }
   ];
 

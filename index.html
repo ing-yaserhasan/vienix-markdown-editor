@@ -30,9 +30,10 @@
   <link rel="stylesheet"
     href="https://fonts.googleapis.com/css2?family=Almarai:wght@400;700&family=Cairo:wght@400;600;700&family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&family=Noto+Naskh+Arabic:wght@400;500;600;700&family=Noto+Sans+Arabic:wght@300;400;500;600;700&family=Tajawal:wght@400;500;700;800&family=JetBrains+Mono:wght@400;500;600&family=Fira+Code:wght@400;500&display=swap">
   <link rel="stylesheet" href="assets/fonts/tajawal.css">
-  <link rel="stylesheet" href="app/css/style.css?v=obsidian105">
+  <link rel="stylesheet" href="app/css/style.css?v=obsidian106">
   <link rel="stylesheet" href="app/css/classic.css?v=obsidian4">
   <link rel="stylesheet" href="app/css/vienix-audio-ai.css?v=1.1">
+  <link rel="stylesheet" href="app/css/vienix-standalone-ai.css?v=1.1">
 </head>
 
 <body>
@@ -234,8 +235,8 @@
           <span class="cloud-sync-status-dot status-disconnected" id="cloud-sync-dot"></span>
         </button>
 
-        <!-- Ask AI Pill Button (يظهر فقط عندما AI مفعل) -->
-        <button type="button" class="ai-assist-pill-btn" id="btn-ask-ai" onclick="openAiChatModal()" title="إسأل AI"
+        <!-- Ask AI Pill Button (مستقل بالكامل — يظهر ويتحكم بإعداده وسجله الخاص) -->
+        <button type="button" class="ai-assist-pill-btn" id="btn-ask-ai" onclick="openStandaloneAiModal()" title="إسأل AI"
           style="display: none;">
           <svg class="ai-sparkle-svg" width="18" height="18" viewBox="0 0 24 24" fill="none"
             xmlns="http://www.w3.org/2000/svg">
@@ -4438,20 +4439,36 @@
                   opacity="0.85" />
                 <path d="M6 13 Q6 17 10 17 Q6 17 6 21 Q6 17 2 17 Q6 17 6 13 Z" fill="currentColor" opacity="0.6" />
               </svg><span>إعدادات الذكاء الاصطناعي (Gemini AI)</span></h3>
-            <p class="settings-section-desc">فعّل ميزة الذكاء الاصطناعي للاستفادة من مساعد AI مدمج في المحرر. أدخل
-              مفتاحك المجاني من <a href="https://aistudio.google.com/" target="_blank" rel="noopener">Google AI
-                Studio</a> للبدء.</p>
+            <p class="settings-section-desc">لكل من المساعد العلوي والذكاء السياقي داخل المحرر نظامه المستقل بالكامل. يمكنك
+              الحصول على مفاتيح مجانية من <a href="https://aistudio.google.com/" target="_blank" rel="noopener">Google AI
+                Studio</a>.</p>
 
-            <!-- Toggle AI -->
+            <!-- Standalone Header Ask AI Toggle (مستقل بالكامل) -->
+            <div class="settings-group" style="padding:12px; border-radius:12px; border:1px solid rgba(99,102,241,0.28); background:rgba(99,102,241,0.05); margin-bottom:14px;">
+              <div class="settings-toggle-row">
+                <label class="settings-label" style="flex:1; margin:0; color:var(--accent-color,#4f46e5);">✨ تفعيل زر «إسأل AI» المستقل (الشريط العلوي)</label>
+                <label class="ai-toggle-switch" title="تشغيل / إيقاف زر إسأل AI المستقل">
+                  <input type="checkbox" id="s-standalone-ai-enabled" onchange="if(typeof toggleStandaloneAiFeature==='function') toggleStandaloneAiFeature(this.checked)">
+                  <span class="ai-toggle-slider"></span>
+                </label>
+              </div>
+              <p class="settings-hint" style="margin-top:6px;">مستقل في كل شيء (الشاشة، السجل والذاكرة، المفاتيح، النموذج، والتعليمات) عن باقي ميزات الـ AI في التطبيق.</p>
+              <div style="margin-top:8px;">
+                <button type="button" class="settings-mini-btn" onclick="closeSettingsModal(); if(window.VienixStandaloneAI){VienixStandaloneAI.open(); VienixStandaloneAI.openSettings();}"
+                  style="color:#4f46e5; font-weight:700;">⚙️ فتح إعدادات وسجل «إسأل AI» المستقل</button>
+              </div>
+            </div>
+
+            <!-- Toggle Contextual AI -->
             <div class="settings-group">
               <div class="settings-toggle-row">
-                <label class="settings-label" style="flex:1; margin:0;">تفعيل ميزة الذكاء الاصطناعي</label>
-                <label class="ai-toggle-switch" title="تشغيل / إيقاف AI">
+                <label class="settings-label" style="flex:1; margin:0;">📄 تفعيل الذكاء الاصطناعي السياقي (المستند، الكلمات، العبارات)</label>
+                <label class="ai-toggle-switch" title="تشغيل / إيقاف AI السياقي في المحرر">
                   <input type="checkbox" id="s-ai-enabled" onchange="toggleAiFeature(this.checked)">
                   <span class="ai-toggle-slider"></span>
                 </label>
               </div>
-              <p class="settings-hint">عند التفعيل يظهر زر "إسأل AI" في شريط الأدوات العلوي.</p>
+              <p class="settings-hint">خاص بزر «اسأل AI عن هذا الملف» وشرح الكلمات والعبارات أثناء القراءة، ولا يؤثر على «إسأل AI» المستقل في الشريط العلوي.</p>
             </div>
 
             <!-- Model Selection -->
@@ -4683,7 +4700,7 @@
   <script src="app/js/vienix-idb.js?v=2.5"></script>
 
   <!-- Application Main Script -->
-  <script src="app/js/rtlmd.js?v=obsidian146"></script>
+  <script src="app/js/rtlmd.js?v=obsidian147"></script>
 
   <!-- Storage Health Monitor & Full Workspace Backup Module (Phase 0) -->
   <script src="app/js/storage-backup.js?v=2.6"></script>
@@ -5205,8 +5222,8 @@
       }
 
       function updateAiButtonVisibility() {
-        var btn = document.getElementById('btn-ask-ai');
-        if (btn) btn.style.display = isAiEnabled() ? 'inline-flex' : 'none';
+        var ctxBtn = document.getElementById('btn-ai-context');
+        if (ctxBtn) ctxBtn.style.display = isAiEnabled() ? 'inline-flex' : 'none';
       }
 
       window.clearAiChat = function () {
@@ -5247,6 +5264,9 @@
         renderAiKeysList();
         if (window.VienixAudioAI && typeof window.VienixAudioAI.syncAudioSettingsUI === 'function') {
           window.VienixAudioAI.syncAudioSettingsUI();
+        }
+        if (window.VienixStandaloneAI && typeof window.VienixStandaloneAI.syncSettingsUI === 'function') {
+          window.VienixStandaloneAI.syncSettingsUI();
         }
       }
 
@@ -5616,14 +5636,7 @@
         showAiToast('تم تطبيق التعديلات على المحرر بنجاح ✓');
       };
 
-      // Update visibility to also show/hide context button
-      var _origUpdateVis = updateAiButtonVisibility;
-      updateAiButtonVisibility = function () {
-        _origUpdateVis();
-        var ctxBtn = document.getElementById('btn-ai-context');
-        if (ctxBtn) ctxBtn.style.display = isAiEnabled() ? 'inline-flex' : 'none';
-      };
-      // Re-run to apply
+      // Refresh contextual AI preview button visibility cleanly
       updateAiButtonVisibility();
 
       // ───── Layer 8: Ask AI About Phrase (من لوحة كارت الترجمة) ─────
@@ -6057,8 +6070,11 @@
   <!-- Audio AI Studio & Isolated Audio Vault Module -->
   <script src="app/js/vienix-audio-ai.js?v=1.1"></script>
 
+  <!-- Standalone Header Ask AI Module (Completely Isolated) -->
+  <script src="app/js/vienix-standalone-ai.js?v=1.1"></script>
+
   <!-- Mobile & SPA Back Navigation History Manager -->
-  <script src="app/js/vienix-nav-history.js?v=1.3"></script>
+  <script src="app/js/vienix-nav-history.js?v=1.4"></script>
 
   <!-- ═══════ PWA Service Worker & Install Prompt ═══════ -->
   <script>
