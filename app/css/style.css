@@ -5773,9 +5773,8 @@ body.wysiwyg-active .image-resizer-wrapper.active .resizer-handle {
   box-shadow: -2.5px -2.5px 6px rgba(255, 255, 255, 0.08), 2.5px 2.5px 9px rgba(52, 211, 153, 0.7) !important;
 }
 
-/* حالة التعطيل لزر Pron عند تفعيل وضع التحرير Edit */
-.pron-quick-toggle-btn.disabled,
-body.wysiwyg-active .pron-quick-toggle-btn {
+/* حالة التعطيل اختيارية لزر Pron فقط عند إضافة الصنف الصريح disabled */
+.pron-quick-toggle-btn.disabled {
   opacity: 0.45 !important;
   cursor: not-allowed !important;
   pointer-events: auto !important;

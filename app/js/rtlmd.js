@@ -279,6 +279,30 @@
         break;
 
       case 'pronunciationEnabled':
+        if (!window._inMutualEditPronSync) {
+          if (value === true && typeof isWysiwygActive !== 'undefined' && isWysiwygActive) {
+            window._editWasActiveBeforePron = true;
+            window._pronWasActiveBeforeEdit = false;
+            window._inMutualEditPronSync = true;
+            try {
+              if (typeof window.toggleWysiwygPreviewMode === 'function') {
+                window.toggleWysiwygPreviewMode();
+              }
+            } finally {
+              window._inMutualEditPronSync = false;
+            }
+          } else if (value === false && window._editWasActiveBeforePron && typeof isWysiwygActive !== 'undefined' && !isWysiwygActive) {
+            window._editWasActiveBeforePron = false;
+            window._inMutualEditPronSync = true;
+            try {
+              if (typeof window.toggleWysiwygPreviewMode === 'function') {
+                window.toggleWysiwygPreviewMode();
+              }
+            } finally {
+              window._inMutualEditPronSync = false;
+            }
+          }
+        }
         if (typeof updatePronunciationQuickButtons === 'function') {
           updatePronunciationQuickButtons();
         }
@@ -17067,14 +17091,20 @@ function exportDocument(format) {
     const panelEditor = document.getElementById('panel-editor');
 
     if (isWysiwygActive) {
+      window._editWasActiveBeforePron = false;
       // 1. إذا كان مساعد النطق مفعلاً، قم بإطفائه تلقائياً وحفظ حالته السابقة
       if (typeof vienixSettings !== 'undefined' && vienixSettings.pronunciationEnabled === true) {
         window._pronWasActiveBeforeEdit = true;
-        if (typeof window.applySetting === 'function') {
-          window.applySetting('pronunciationEnabled', false);
-        } else {
-          vienixSettings.pronunciationEnabled = false;
-          saveSettings();
+        window._inMutualEditPronSync = true;
+        try {
+          if (typeof window.applySetting === 'function') {
+            window.applySetting('pronunciationEnabled', false);
+          } else {
+            vienixSettings.pronunciationEnabled = false;
+            saveSettings();
+          }
+        } finally {
+          window._inMutualEditPronSync = false;
         }
       } else {
         window._pronWasActiveBeforeEdit = false;
@@ -17166,11 +17196,16 @@ function exportDocument(format) {
       // استعادة وضع النطق إذا كان مفعلاً قبل التعديل
       if (window._pronWasActiveBeforeEdit) {
         window._pronWasActiveBeforeEdit = false;
-        if (typeof window.applySetting === 'function') {
-          window.applySetting('pronunciationEnabled', true);
-        } else {
-          vienixSettings.pronunciationEnabled = true;
-          saveSettings();
+        window._inMutualEditPronSync = true;
+        try {
+          if (typeof window.applySetting === 'function') {
+            window.applySetting('pronunciationEnabled', true);
+          } else {
+            vienixSettings.pronunciationEnabled = true;
+            saveSettings();
+          }
+        } finally {
+          window._inMutualEditPronSync = false;
         }
       }
 
@@ -17198,9 +17233,9 @@ function exportDocument(format) {
     [btn1, btn2].forEach(btn => {
       if (!btn) return;
       btn.classList.toggle('active', isPronOn);
-      btn.classList.toggle('disabled', typeof isWysiwygActive !== 'undefined' && isWysiwygActive);
+      btn.classList.remove('disabled');
       if (typeof isWysiwygActive !== 'undefined' && isWysiwygActive) {
-        btn.title = 'مساعد النطق معطّل أثناء وضع التعديل (أوقف زر Edit أولاً)';
+        btn.title = 'تشغيل مساعد النطق الصوتي (سيُوقف وضع التعديل Edit مؤقتاً ويعيده عند الإطفاء)';
       } else {
         btn.title = isPronOn
           ? 'إيقاف مساعد النطق الصوتي (Pron: ON)'
@@ -17278,26 +17313,66 @@ function exportDocument(format) {
   };
 
   window.togglePronunciationQuick = function () {
-    // إذا كان وضع التعديل المباشر Edit مفعلاً، لا يمكن تشغيل النطق معاً
-    if (typeof isWysiwygActive !== 'undefined' && isWysiwygActive) {
-      if (typeof showToast === 'function') {
-        showToast('يرجى إنهاء وضع التحرير Edit أولاً لتفعيل مساعد النطق ⚠️', 'warning', 2500);
-      }
-      return;
-    }
-
     const current = typeof vienixSettings !== 'undefined' && vienixSettings.pronunciationEnabled === true;
     const next = !current;
-    if (typeof window.applySetting === 'function') {
-      window.applySetting('pronunciationEnabled', next);
+
+    if (next) {
+      const wasEditActive = typeof isWysiwygActive !== 'undefined' && isWysiwygActive;
+      window._editWasActiveBeforePron = wasEditActive;
+      window._inMutualEditPronSync = true;
+      try {
+        if (wasEditActive) {
+          window._pronWasActiveBeforeEdit = false;
+          if (typeof window.toggleWysiwygPreviewMode === 'function') {
+            window.toggleWysiwygPreviewMode();
+          }
+        }
+        if (typeof window.applySetting === 'function') {
+          window.applySetting('pronunciationEnabled', true);
+        } else {
+          vienixSettings.pronunciationEnabled = true;
+          saveSettings();
+          renderMarkdown();
+        }
+      } finally {
+        window._inMutualEditPronSync = false;
+      }
+      updatePronunciationQuickButtons();
+      if (typeof showToast === 'function') {
+        showToast(
+          wasEditActive
+            ? 'تم إيقاف Edit مؤقتاً وتفعيل مساعد النطق الصوتي 🔊'
+            : 'تم تفعيل مساعد النطق الصوتي 🔊',
+          'success'
+        );
+      }
     } else {
-      vienixSettings.pronunciationEnabled = next;
-      saveSettings();
-      renderMarkdown();
-    }
-    updatePronunciationQuickButtons();
-    if (typeof showToast === 'function') {
-      showToast(next ? 'تم تفعيل مساعد النطق الصوتي 🔊' : 'تم إيقاف مساعد النطق الصوتي 🔇', next ? 'success' : 'info');
+      const shouldRestoreEdit = !!window._editWasActiveBeforePron;
+      window._editWasActiveBeforePron = false;
+      window._inMutualEditPronSync = true;
+      try {
+        if (typeof window.applySetting === 'function') {
+          window.applySetting('pronunciationEnabled', false);
+        } else {
+          vienixSettings.pronunciationEnabled = false;
+          saveSettings();
+          renderMarkdown();
+        }
+        updatePronunciationQuickButtons();
+        if (shouldRestoreEdit && typeof isWysiwygActive !== 'undefined' && !isWysiwygActive && typeof window.toggleWysiwygPreviewMode === 'function') {
+          window.toggleWysiwygPreviewMode();
+        }
+      } finally {
+        window._inMutualEditPronSync = false;
+      }
+      if (typeof showToast === 'function') {
+        showToast(
+          shouldRestoreEdit
+            ? 'تم إيقاف مساعد النطق وإعادة تفعيل وضع التحرير Edit ✏️'
+            : 'تم إيقاف مساعد النطق الصوتي 🔇',
+          'info'
+        );
+      }
     }
   };
 
