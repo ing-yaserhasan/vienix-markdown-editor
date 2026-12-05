@@ -23132,31 +23132,36 @@ function exportDocument(format) {
       // جمع كل عبارات النطق الموجودة
       const allPhrases = Array.from(previewContent.querySelectorAll('.pronunciation-phrase'));
       if (allPhrases.length < 2) return;
-      
-      // دالة مساعدة: هل هذا العنصر/العقدة "جسر" بين عبارتين (عنصر inline أو مسافة بيضاء أو ترقيم بسيط)
-      function isBridgeNode(node) {
-        if (!node) return false;
-        // عقدة نصية فارغة أو مسافة فقط أو تحتوي فقط فواصل/نقاط ومسافات
-        if (node.nodeType === 3) {
-          const t = node.textContent.trim();
-          if (t === '') return true;
-          // السماح بالفواصل وعلامات الترقيم البسيطة كجسر (مثل ", " أو "; " أو ":")
-          if (/^[,;:\-–—·\s]+$/.test(t)) return true;
-          return false;
+
+      // إيجاد الغلاف الخارجي لعنصر عبارة واحد فقط (مثل <span style="color:..."> أو <strong>) دون ابتلاع نصوص شقيقة
+      function getSinglePhraseHost(phraseEl) {
+        let current = phraseEl;
+        while (
+          current.parentElement &&
+          INLINE_TAGS.has(current.parentElement.tagName) &&
+          current.parentElement.children.length === 1 &&
+          !Array.from(current.parentElement.childNodes).some(
+            (n) => n.nodeType === 3 && n.textContent.trim() !== ''
+          )
+        ) {
+          current = current.parentElement;
         }
-        if (node.nodeType !== 1) return false;
-        // عنصر inline يحتوي phrase بداخله
-        if (INLINE_TAGS.has(node.tagName) && node.querySelector && node.querySelector('.pronunciation-phrase')) return true;
-        return false;
+        return current;
+      }
+
+      // فك غلاف العبارة المؤقت كلياً مع الحفاظ على محتواه (يمنع بقاء dir="ltr" المعزول داخل الكلمات المدمجة)
+      function unwrapPhraseSpan(phraseEl) {
+        const parent = phraseEl.parentNode;
+        if (!parent) return;
+        while (phraseEl.firstChild) {
+          parent.insertBefore(phraseEl.firstChild, phraseEl);
+        }
+        parent.removeChild(phraseEl);
       }
       
       // دالة مساعدة: البحث عن العبارة التالية المجاورة (قد تكون أخت مباشرة أو داخل عنصر inline مجاور)
       function findNextAdjacentPhrase(phraseEl) {
-        let current = phraseEl;
-        // اصعد فوق عناصر inline التي تغلّف العبارة (مثل <strong><span class="pronunciation-phrase">...</span></strong>)
-        while (current.parentElement && INLINE_TAGS.has(current.parentElement.tagName) && current.parentElement.children.length === 1) {
-          current = current.parentElement;
-        }
+        const current = getSinglePhraseHost(phraseEl);
         
         // امشِ على الأشقاء التاليين
         let next = current.nextSibling;
@@ -23173,11 +23178,13 @@ function exportDocument(format) {
           if (next.nodeType === 1 && next.classList && next.classList.contains('pronunciation-phrase')) {
             return { phrase: next, wrapper: null };
           }
-          // إذا وصلنا لعنصر inline يحتوي عبارة بداخله
+          // إذا وصلنا لعنصر inline يحتوي عبارة واحدة بداخله
           if (next.nodeType === 1 && INLINE_TAGS.has(next.tagName)) {
-            const innerPhrase = next.querySelector('.pronunciation-phrase');
-            if (innerPhrase) return { phrase: innerPhrase, wrapper: next };
-            // عنصر inline بدون عبارة (مثل نص عادي داخل strong) - نتوقف
+            const innerPhrases = next.querySelectorAll('.pronunciation-phrase');
+            if (innerPhrases.length === 1 && getSinglePhraseHost(innerPhrases[0]) === next) {
+              return { phrase: innerPhrases[0], wrapper: next };
+            }
+            // عنصر inline بدون عبارة أو يحوي نصوصاً مختلطة - نتوقف
             break;
           }
           // أي شيء آخر (عقدة نصية بمحتوى، عنصر block) - نتوقف
@@ -23226,101 +23233,84 @@ function exportDocument(format) {
         
         // ═══ تنفيذ الدمج ═══
         const primaryPhrase = firstPhrase;
+        const primaryHost = getSinglePhraseHost(primaryPhrase);
         const primaryLang = primaryPhrase.getAttribute('data-lang');
         
         // جمع النص الكامل للعبارة المدمجة
         const allTexts = chain.map(c => extractPhraseText(c.phrase));
         const mergedText = allTexts.join(' ');
-        
-        // جمع trailingPunct من العبارة الأخيرة
-        const lastPhrase = chain[chain.length - 1].phrase;
-        const lastPhraseData = lastPhrase.getAttribute('data-phrase') || '';
-        const trailingMatch = lastPhraseData.match(/([.?!؟…]+)\s*$/);
-        const fullMergedText = trailingMatch ? mergedText : mergedText;
-        
-        // إزالة أزرار النطق والترجمة من العبارة الأولى (سنعيد إنشاءها)
-        const oldSpeaker = primaryPhrase.querySelector('.pronunciation-speaker-btn');
-        const oldTransBtn = primaryPhrase.querySelector('.pronunciation-trans-btn');
-        const oldOuterWrapper = primaryPhrase.querySelector('.itb-outer-wrapper');
-        if (oldSpeaker) oldSpeaker.remove();
-        if (oldTransBtn) oldTransBtn.remove();
-        if (oldOuterWrapper) oldOuterWrapper.remove();
-        
-        // نقل محتوى العبارات التالية إلى العبارة الأولى مع الحفاظ على المسافات
+        const fullMergedText = mergedText;
+
+        // حصر كل الأغلفة والعقد الوسيطة والترقيم الختامي قبل تعديل الـ DOM لضمان بقاء المسافات وعلامات الترقيم بمواضعها الصحيحة
+        const chainHosts = chain.map(c => c.wrapper || getSinglePhraseHost(c.phrase));
+        const betweenNodeGroups = [];
         for (let i = 1; i < chain.length; i++) {
-          const info = chain[i];
-          const srcPhrase = info.phrase;
-          
-          // إزالة أزرار النطق والترجمة من العبارة المصدرية
-          const sp = srcPhrase.querySelector('.pronunciation-speaker-btn');
-          const tb = srcPhrase.querySelector('.pronunciation-trans-btn');
-          const ow = srcPhrase.querySelector('.itb-outer-wrapper');
+          const nodesBetween = [];
+          let scanNode = chainHosts[i - 1].nextSibling;
+          while (scanNode && scanNode !== chainHosts[i]) {
+            nodesBetween.push(scanNode);
+            scanNode = scanNode.nextSibling;
+          }
+          betweenNodeGroups.push(nodesBetween);
+        }
+
+        const tailNodes = [];
+        let tailNode = chainHosts[chainHosts.length - 1].nextSibling;
+        while (tailNode) {
+          if (tailNode.nodeType === 1 && (tailNode.classList.contains('pronunciation-phrase') || !INLINE_TAGS.has(tailNode.tagName))) break;
+          if (tailNode.nodeType === 3 && /^[\s.?!؟…,;:]+$/.test(tailNode.textContent)) {
+            tailNodes.push(tailNode);
+          } else {
+            break;
+          }
+          tailNode = tailNode.nextSibling;
+        }
+        const hasTailPunct = tailNodes.some(n => /[.?!؟…,;:]/.test(n.textContent));
+        
+        // إزالة أزرار النطق والترجمة من جميع العبارات في السلسلة
+        chain.forEach(c => {
+          const sp = c.phrase.querySelector('.pronunciation-speaker-btn');
+          const tb = c.phrase.querySelector('.pronunciation-trans-btn');
+          const ow = c.phrase.querySelector('.itb-outer-wrapper');
           if (sp) sp.remove();
           if (tb) tb.remove();
           if (ow) ow.remove();
-          
-          // ═══ جمع العقد الوسيطة (مسافات، عناصر نصية) بين العبارة السابقة والحالية ═══
-          // نجد العنصر الفعلي في الـ DOM (قد يكون العبارة أو غلافها inline)
-          let prevDomNode = chain[i - 1].phrase;
-          while (prevDomNode.parentElement && INLINE_TAGS.has(prevDomNode.parentElement.tagName) && prevDomNode.parentElement.children.length === 1) {
-            prevDomNode = prevDomNode.parentElement;
+        });
+
+        // رفع primaryPhrase خارج غلاف الكلمة الأولى (مثل <span style="color:..."> أو <strong>) حتى لا تتسرب الألوان أو السماكة لبقية الكلمات أو الترقيم
+        if (primaryHost !== primaryPhrase && primaryHost.parentNode) {
+          const wrapParent = primaryPhrase.parentNode;
+          primaryHost.parentNode.insertBefore(primaryPhrase, primaryHost);
+          while (primaryPhrase.firstChild) {
+            wrapParent.appendChild(primaryPhrase.firstChild);
           }
-          let currDomNode = info.wrapper || srcPhrase;
-          
-          // نجمع كل العقد بين prevDomNode و currDomNode (مسافات وعقد نصية بينهما)
-          const betweenNodes = [];
-          let scanNode = prevDomNode.nextSibling;
-          while (scanNode && scanNode !== currDomNode) {
-            betweenNodes.push(scanNode);
-            scanNode = scanNode.nextSibling;
-          }
-          // ننقل العقد الوسيطة إلى العبارة الأولى (لحفظ المسافات)
+          primaryPhrase.appendChild(primaryHost);
+        }
+        
+        // نقل محتوى العبارات التالية إلى العبارة الأولى مع الحفاظ التام على المسافات والتنسيق
+        for (let i = 1; i < chain.length; i++) {
+          const srcPhrase = chain[i].phrase;
+          const srcHost = chainHosts[i];
+          const betweenNodes = betweenNodeGroups[i - 1];
+
           betweenNodes.forEach(bn => primaryPhrase.appendChild(bn));
-          
-          // إذا لم توجد مسافة بينهما، نضيف مسافة يدوياً
           if (betweenNodes.length === 0 || !betweenNodes.some(bn => bn.nodeType === 3 && /\s/.test(bn.textContent))) {
             primaryPhrase.appendChild(document.createTextNode(' '));
           }
           
-          // إذا كانت العبارة داخل عنصر inline (مثل <strong>)
-          if (info.wrapper) {
-            // نقل الغلاف كاملاً مع محتواه (بدون الأزرار)
-            // ونزيل من srcPhrase الـ class لأنها لم تعد عبارة مستقلة
-            srcPhrase.classList.remove('pronunciation-phrase');
-            srcPhrase.removeAttribute('data-phrase');
-            srcPhrase.removeAttribute('data-lang');
-            // ننقل الـ wrapper (مثل <strong>) بداخل primaryPhrase
-            primaryPhrase.appendChild(info.wrapper);
+          if (srcHost !== srcPhrase) {
+            unwrapPhraseSpan(srcPhrase);
+            primaryPhrase.appendChild(srcHost);
           } else {
-            // عبارة مباشرة بدون غلاف - ننقل أطفالها
             while (srcPhrase.firstChild) {
               primaryPhrase.appendChild(srcPhrase.firstChild);
             }
             srcPhrase.remove();
           }
-          
-          // جمع العقد بعد آخر عبارة مدمجة (مثل النقطة أو مسافة بعدها)
-          if (i === chain.length - 1) {
-            let tailDomNode = info.wrapper || srcPhrase;
-            if (!info.wrapper && !srcPhrase.parentNode) {
-              // srcPhrase was removed, skip tail collection
-            } else {
-              let tailNode = tailDomNode.nextSibling;
-              const tailNodes = [];
-              while (tailNode) {
-                // نتوقف عند أي عنصر block أو عبارة نطق أخرى
-                if (tailNode.nodeType === 1 && (tailNode.classList.contains('pronunciation-phrase') || !INLINE_TAGS.has(tailNode.tagName))) break;
-                // نص فقط إذا كان علامة ترقيم أو مسافة
-                if (tailNode.nodeType === 3 && /^[\s.?!؟…,;:]+$/.test(tailNode.textContent)) {
-                  tailNodes.push(tailNode);
-                } else {
-                  break;
-                }
-                tailNode = tailNode.nextSibling;
-              }
-              tailNodes.forEach(tn => primaryPhrase.appendChild(tn));
-            }
-          }
+        }
+
+        if (hasTailPunct) {
+          tailNodes.forEach(tn => primaryPhrase.appendChild(tn));
         }
         
         // تحديث بيانات العبارة المدمجة
@@ -23387,7 +23377,7 @@ function exportDocument(format) {
         transBox._lang = primaryLang;
         transBox._wrapper = primaryPhrase;
         
-        if (vienixSettings.translationEnabled !== false) {
+        if (vienixSettings.inlinePhraseTranslation !== false && vienixSettings.translationEnabled !== false) {
           const transBtn = document.createElement('button');
           transBtn.type = 'button';
           transBtn.className = 'pronunciation-trans-btn';
