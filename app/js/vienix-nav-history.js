@@ -171,6 +171,13 @@
       close: () => { if (typeof window.closeNewFileModal === 'function') window.closeNewFileModal(); }
     },
     {
+      key: 'rename-file-modal',
+      elId: 'rename-file-modal',
+      attrs: ['style'],
+      isOpen: isDisplayedFlexOrBlock,
+      close: () => { if (typeof window.closeRenameFileModal === 'function') window.closeRenameFileModal(); }
+    },
+    {
       key: 'new-chamber-modal',
       elId: 'new-chamber-modal',
       attrs: ['style'],

@@ -4999,6 +4999,14 @@ function exportDocument(format) {
       }
     });
 
+    const handleMenuViewportChange = () => {
+      reclampOpenExplorerContextMenu();
+    };
+    window.addEventListener('resize', handleMenuViewportChange, { passive: true });
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', handleMenuViewportChange, { passive: true });
+    }
+
     setupTouchLongPress();
   }
 
@@ -5370,14 +5378,145 @@ function exportDocument(format) {
     }, true);
   }
 
+  const EXPLORER_CONTEXT_MENU_IDS = ['chamber-context-menu', 'folder-context-menu', 'space-context-menu'];
+
+  function closeAllExplorerContextMenus(exceptId) {
+    EXPLORER_CONTEXT_MENU_IDS.forEach((id) => {
+      if (exceptId && id === exceptId) return;
+      const m = document.getElementById(id);
+      if (m) m.style.display = 'none';
+    });
+  }
+
+  function getContextMenuViewportBox() {
+    const vv = window.visualViewport;
+    const vw = Math.round(vv ? vv.width : (document.documentElement.clientWidth || window.innerWidth));
+    const vh = Math.round(vv ? vv.height : (document.documentElement.clientHeight || window.innerHeight));
+    const vLeft = Math.round(vv ? vv.offsetLeft : 0);
+    const vTop = Math.round(vv ? vv.offsetTop : 0);
+    const isNarrow = vw <= 640;
+    const padX = 10;
+    const padTop = 10;
+    const padBottom = isNarrow ? 16 : 12;
+    return {
+      vw,
+      vh,
+      vLeft,
+      vTop,
+      padX,
+      padTop,
+      padBottom,
+      availW: Math.max(180, vw - padX * 2),
+      availH: Math.max(160, vh - padTop - padBottom)
+    };
+  }
+
+  function extractContextMenuPoint(e, box) {
+    if (e) {
+      if (e.touches && e.touches[0]) {
+        return { x: e.touches[0].clientX, y: e.touches[0].clientY };
+      }
+      if (e.changedTouches && e.changedTouches[0]) {
+        return { x: e.changedTouches[0].clientX, y: e.changedTouches[0].clientY };
+      }
+      if (typeof e.clientX === 'number' && typeof e.clientY === 'number' && (e.clientX !== 0 || e.clientY !== 0)) {
+        return { x: e.clientX, y: e.clientY };
+      }
+      const anchor = (e.currentTarget && e.currentTarget.getBoundingClientRect)
+        ? e.currentTarget
+        : (e.target && e.target.getBoundingClientRect ? e.target : null);
+      if (anchor) {
+        const r = anchor.getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      }
+    }
+    return { x: box.vLeft + box.vw / 2, y: box.vTop + box.vh / 2 };
+  }
+
+  function clampContextMenuToBox(menu, pointX, pointY, box) {
+    menu.classList.remove('ctx-compact');
+    menu.style.maxHeight = 'none';
+    menu.style.maxWidth = box.availW + 'px';
+    menu.style.right = 'auto';
+    menu.style.bottom = 'auto';
+    menu.style.left = (box.vLeft + box.padX) + 'px';
+    menu.style.top = (box.vTop + box.padTop) + 'px';
+    menu.style.visibility = 'hidden';
+    menu.style.display = 'block';
+
+    if (Math.max(menu.offsetHeight, menu.scrollHeight) > box.availH) {
+      menu.classList.add('ctx-compact');
+    }
+    menu.style.maxHeight = box.availH + 'px';
+
+    const realW = Math.min(Math.ceil(menu.offsetWidth || 220), box.availW);
+    const realH = Math.min(Math.ceil(menu.offsetHeight || 340), box.availH);
+
+    const minX = box.vLeft + box.padX;
+    const rightLimit = box.vLeft + box.vw - box.padX;
+    const maxX = Math.max(minX, rightLimit - realW);
+    let x = pointX;
+    if (x + realW > rightLimit && (pointX - realW) >= minX) {
+      x = pointX - realW;
+    }
+    x = Math.max(minX, Math.min(x, maxX));
+
+    const minY = box.vTop + box.padTop;
+    const bottomLimit = box.vTop + box.vh - box.padBottom;
+    const maxY = Math.max(minY, bottomLimit - realH);
+    let y = pointY;
+    if (y + realH > bottomLimit) {
+      y = maxY;
+    }
+    y = Math.max(minY, Math.min(y, maxY));
+
+    menu.style.left = Math.round(x) + 'px';
+    menu.style.top = Math.round(y) + 'px';
+    menu.style.visibility = 'visible';
+
+    // Final subpixel/wrapping safety verification against rendered rect
+    const rect = menu.getBoundingClientRect();
+    if (rect.bottom > bottomLimit) {
+      const shiftedY = Math.max(minY, bottomLimit - rect.height);
+      menu.style.top = Math.round(shiftedY) + 'px';
+    }
+    if (rect.top < minY) {
+      menu.style.top = Math.round(minY) + 'px';
+    }
+    if (rect.right > rightLimit) {
+      const shiftedX = Math.max(minX, rightLimit - rect.width);
+      menu.style.left = Math.round(shiftedX) + 'px';
+    }
+    if (rect.left < minX) {
+      menu.style.left = Math.round(minX) + 'px';
+    }
+  }
+
+  function positionContextMenuWithinViewport(menu, e) {
+    if (!menu) return;
+    closeAllExplorerContextMenus(menu.id);
+    const box = getContextMenuViewportBox();
+    const pt = extractContextMenuPoint(e, box);
+    clampContextMenuToBox(menu, pt.x, pt.y, box);
+  }
+
+  function reclampOpenExplorerContextMenu() {
+    EXPLORER_CONTEXT_MENU_IDS.forEach((id) => {
+      const m = document.getElementById(id);
+      if (!m || m.style.display === 'none') return;
+      const rect = m.getBoundingClientRect();
+      const box = getContextMenuViewportBox();
+      clampContextMenuToBox(m, rect.left, rect.top, box);
+    });
+  }
+
   function openChamberContextMenu(e, chNum, folderFile) {
     if (e && e.preventDefault) e.preventDefault();
     contextTargetChamber = chNum || null;
     contextTargetFolderFile = folderFile || null;
 
     const menu = document.getElementById('chamber-context-menu');
-    const fMenu = document.getElementById('folder-context-menu');
-    if (fMenu) fMenu.style.display = 'none';
+    closeAllExplorerContextMenus('chamber-context-menu');
     if (!menu) return;
 
     lastContextMenuOpenTime = Date.now();
@@ -5402,38 +5541,14 @@ function exportDocument(format) {
       if (compareBtn) compareBtn.style.display = 'flex';
     }
 
-    menu.style.display = 'block';
-
-    const menuW = 205;
-    const menuH = 335;
-    let x = window.innerWidth / 2;
-    let y = window.innerHeight / 2;
-
-    if (e) {
-      if (typeof e.clientX === 'number') {
-        x = e.clientX;
-        y = e.clientY;
-      } else if (e.touches && e.touches[0]) {
-        x = e.touches[0].clientX;
-        y = e.touches[0].clientY;
-      }
-    }
-
-    if (x + menuW > window.innerWidth) x = window.innerWidth - menuW - 10;
-    if (y + menuH > window.innerHeight) y = window.innerHeight - menuH - 10;
-    if (x < 10) x = 10;
-    if (y < 10) y = 10;
-
-    menu.style.left = x + 'px';
-    menu.style.top = y + 'px';
+    positionContextMenuWithinViewport(menu, e);
   }
 
   window.handleFolderContextMenu = function (e, folderKey) {
     if (e && e.preventDefault) e.preventDefault();
     if (e && e.stopPropagation) e.stopPropagation();
     contextTargetFolderKey = folderKey;
-    const cMenu = document.getElementById('chamber-context-menu');
-    if (cMenu) cMenu.style.display = 'none';
+    closeAllExplorerContextMenus('folder-context-menu');
     const menu = document.getElementById('folder-context-menu');
     if (!menu) return;
 
@@ -5476,28 +5591,7 @@ function exportDocument(format) {
       migrateToRootBtn.style.display = 'none';
     }
 
-    menu.style.display = 'block';
-    const menuW = 205;
-    const menuH = 340;
-    let x = window.innerWidth / 2;
-    let y = window.innerHeight / 2;
-
-    if (e) {
-      if (typeof e.clientX === 'number') {
-        x = e.clientX;
-        y = e.clientY;
-      } else if (e.touches && e.touches[0]) {
-        x = e.touches[0].clientX;
-        y = e.touches[0].clientY;
-      }
-    }
-
-    if (x + menuW > window.innerWidth) x = window.innerWidth - menuW - 10;
-    if (y + menuH > window.innerHeight) y = window.innerHeight - menuH - 10;
-    if (x < 10) x = 10;
-    if (y < 10) y = 10;
-    menu.style.left = x + 'px';
-    menu.style.top = y + 'px';
+    positionContextMenuWithinViewport(menu, e);
   };
 
   // إنشاء ملف جديد داخل المجلد عبر نافذة احترافية منبثقة
@@ -7206,43 +7300,168 @@ function exportDocument(format) {
     showToast(`تم عرض "${file.title}" في حجرة الملفات 🟢`, 'info', 1400);
   };
 
-  window.startFolderFileRename = function (e, folderKey, fileId) {
-    if (e && e.stopPropagation) e.stopPropagation();
+  let pendingRenameTarget = null;
+
+  function applyFolderFileRename(folderKey, fileId, rawVal) {
+    const val = (rawVal || '').trim();
+    if (!val) {
+      showToast('يرجى إدخال اسم الملف!', 'warning', 1500);
+      return false;
+    }
     const files = getFolderFiles(folderKey);
     const file = files.find(f => f.id === fileId);
-    if (!file) return;
-
-    const titleRow = document.getElementById('tree-title-row-file-' + fileId);
-    if (!titleRow) return;
-
-    titleRow.innerHTML = `
-      <div class="obsidian-inline-edit-box" onclick="event.stopPropagation()">
-        <input type="text" class="obsidian-rename-input" id="file-rename-input-${fileId}" value="${escapeHtml(file.title)}" placeholder="اسم الملف..." />
-        <button type="button" class="obsidian-edit-save-btn" onclick="saveFolderFileInlineRename(event, '${folderKey}', '${fileId}')" title="حفظ الاسم">✓</button>
-        <button type="button" class="obsidian-edit-cancel-btn" onclick="cancelTreeInlineRename(event)" title="إلغاء">✕</button>
-      </div>
-    `;
-
-    if (typeof attachInlineRenameOutsideListener === 'function') {
-      attachInlineRenameOutsideListener(() => {
-        cancelTreeInlineRename();
-      });
-    }
-
-    const input = document.getElementById('file-rename-input-' + fileId);
-    if (input) {
-      input.focus();
-      input.select();
-      input.addEventListener('keydown', (ev) => {
-        if (ev.key === 'Enter') {
-          ev.preventDefault();
-          window.saveFolderFileInlineRename(ev, folderKey, fileId);
-        } else if (ev.key === 'Escape') {
-          ev.preventDefault();
-          window.cancelTreeInlineRename(ev);
+    if (file && val !== file.title) {
+      file.title = val;
+      file.updatedAt = Date.now();
+      saveFolderFiles(folderKey, files);
+      if (activeExplorerFile && activeExplorerFile.folderKey === folderKey && activeExplorerFile.fileId === fileId) {
+        activeExplorerFile.title = file.title;
+        try { safeSaveToStorage('vienix_active_explorer_file', JSON.stringify(activeExplorerFile)); } catch (err) {}
+        if (activeChamber >= 8) {
+          const meta = getChamberMeta(activeChamber);
+          meta.customTitle = file.title;
+          saveChamberMeta(activeChamber, meta);
         }
-      });
+      }
+      showToast(`تمت إعادة تسمية الملف إلى "${val}" ✏️`, 'success', 1400);
     }
+    renderChambersExplorerTree();
+    if (isSpacesPanelOpen && typeof renderExplorerSpacesGrid === 'function') {
+      renderExplorerSpacesGrid();
+    }
+    updateChambersUI();
+    return true;
+  }
+
+  window.openRenameFileModal = function (target) {
+    if (!target) return;
+    const modal = document.getElementById('rename-file-modal');
+    const heading = document.getElementById('rename-file-modal-heading');
+    const locationField = document.getElementById('rename-file-location-field');
+    const locationLabel = document.getElementById('rename-file-location-label');
+    const locationInput = document.getElementById('rename-file-target-location');
+    const nameLabel = document.getElementById('rename-file-name-label');
+    const nameInput = document.getElementById('rename-file-name-input');
+    const hintEl = document.getElementById('rename-file-modal-hint');
+
+    if (typeof cleanupInlineRenameOutsideListener === 'function') {
+      cleanupInlineRenameOutsideListener();
+    }
+    closeAllExplorerContextMenus();
+
+    const allFolders = getAppFolders();
+
+    if (target.type === 'folder-file') {
+      const files = getFolderFiles(target.folderKey);
+      const file = files.find(f => f.id === target.fileId);
+      if (!file) return;
+      const folder = allFolders.find(f => f.key === target.folderKey);
+      const folderName = folder ? folder.name : target.folderKey;
+
+      if (!modal || !nameInput) {
+        const promptName = prompt('أدخل الاسم الجديد للملف:', file.title || '');
+        if (promptName && promptName.trim()) {
+          applyFolderFileRename(target.folderKey, target.fileId, promptName);
+        }
+        return;
+      }
+
+      pendingRenameTarget = { type: 'folder-file', folderKey: target.folderKey, fileId: target.fileId };
+      if (heading) heading.textContent = 'إعادة تسمية الملف';
+      if (locationField) locationField.style.display = 'block';
+      if (locationLabel) locationLabel.textContent = 'المجلد الحاوي:';
+      if (locationInput) locationInput.value = `📁 ${folderName}`;
+      if (nameLabel) nameLabel.textContent = 'الاسم الجديد للملف:';
+      nameInput.value = file.title || '';
+      nameInput.placeholder = 'اكتب اسم الملف هنا...';
+      if (hintEl) hintEl.style.display = 'none';
+    } else if (target.type === 'chamber') {
+      const chNum = parseInt(target.chNum, 10);
+      if (isNaN(chNum) || chNum < 1) return;
+      const meta = getChamberMeta(chNum);
+      const chFolder = allFolders.find(f => f.key === (meta.folder || 'book'));
+      const folderName = chFolder ? chFolder.name : 'المجلد الرئيسي';
+      const currentTitle = getChamberTitle(chNum);
+      const initialVal = (currentTitle === 'فارغة' || currentTitle.startsWith('محتوى (')) ? '' : currentTitle;
+
+      if (!modal || !nameInput) {
+        const promptName = prompt('أدخل الاسم الجديد للملف:', initialVal);
+        if (promptName !== null) {
+          window.setChamberCustomTitle(chNum, promptName);
+          if (isSpacesPanelOpen && typeof renderExplorerSpacesGrid === 'function') {
+            renderExplorerSpacesGrid();
+          }
+        }
+        return;
+      }
+
+      pendingRenameTarget = { type: 'chamber', chNum };
+      if (heading) heading.textContent = 'تسمية / إعادة تسمية الملف';
+      if (locationField) locationField.style.display = 'block';
+      if (locationLabel) locationLabel.textContent = 'موقع الملف:';
+      if (locationInput) locationInput.value = `📁 ${folderName} — ملف ${String(chNum).padStart(2, '0')}`;
+      if (nameLabel) nameLabel.textContent = 'الاسم الجديد للملف:';
+      nameInput.value = initialVal;
+      nameInput.placeholder = 'مثال: الفصل الأول، أفكار سريعة...';
+      if (hintEl) {
+        hintEl.textContent = 'اترك الحقل فارغاً لاستعادة الاسم التلقائي من المحتوى.';
+        hintEl.style.display = 'block';
+      }
+    } else {
+      return;
+    }
+
+    modal.style.display = 'flex';
+    setTimeout(() => {
+      if (nameInput && modal.style.display !== 'none') {
+        nameInput.focus();
+        nameInput.select();
+      }
+    }, 80);
+  };
+
+  window.closeRenameFileModal = function (e) {
+    if (e && e.target && e.target.id !== 'rename-file-modal' && !e.target.classList.contains('diff-modal-close') && e.target.tagName !== 'BUTTON') {
+      return;
+    }
+    const modal = document.getElementById('rename-file-modal');
+    if (modal) modal.style.display = 'none';
+    pendingRenameTarget = null;
+  };
+
+  window.confirmRenameFileModal = function () {
+    const target = pendingRenameTarget;
+    if (!target) {
+      window.closeRenameFileModal();
+      return;
+    }
+    const modal = document.getElementById('rename-file-modal');
+    const nameInput = document.getElementById('rename-file-name-input');
+    const rawVal = nameInput ? nameInput.value : '';
+
+    if (target.type === 'folder-file') {
+      if (!applyFolderFileRename(target.folderKey, target.fileId, rawVal)) {
+        if (nameInput) nameInput.focus();
+        return;
+      }
+      if (modal) modal.style.display = 'none';
+      pendingRenameTarget = null;
+      return;
+    }
+
+    if (target.type === 'chamber') {
+      window.setChamberCustomTitle(target.chNum, rawVal.trim());
+      if (isSpacesPanelOpen && typeof renderExplorerSpacesGrid === 'function') {
+        renderExplorerSpacesGrid();
+      }
+      if (modal) modal.style.display = 'none';
+      pendingRenameTarget = null;
+    }
+  };
+
+  window.startFolderFileRename = function (e, folderKey, fileId) {
+    if (e && e.stopPropagation) e.stopPropagation();
+    window.openRenameFileModal({ type: 'folder-file', folderKey, fileId });
   };
 
   window.saveFolderFileInlineRename = function (e, folderKey, fileId) {
@@ -7256,23 +7475,7 @@ function exportDocument(format) {
       renderChambersExplorerTree();
       return;
     }
-    const files = getFolderFiles(folderKey);
-    const file = files.find(f => f.id === fileId);
-    if (file && val !== file.title) {
-      file.title = val;
-      file.updatedAt = Date.now();
-      saveFolderFiles(folderKey, files);
-      if (activeExplorerFile && activeExplorerFile.folderKey === folderKey && activeExplorerFile.fileId === fileId) {
-        activeExplorerFile.title = file.title;
-        try { safeSaveToStorage('vienix_active_explorer_file', JSON.stringify(activeExplorerFile)); } catch (err) {}
-        if (activeChamber >= 8) {
-          setChamberCustomTitle(activeChamber, file.title);
-        }
-      }
-      showToast(`تمت إعادة تسمية الملف إلى "${val}" ✏️`, 'success', 1200);
-    }
-    renderChambersExplorerTree();
-    updateChambersUI();
+    applyFolderFileRename(folderKey, fileId, val);
   };
 
   window.copyFolderFileContent = function (e, folderKey, fileId) {
@@ -8606,10 +8809,7 @@ function exportDocument(format) {
     const menu = document.getElementById('space-context-menu');
     if (!menu) return;
 
-    const cMenu = document.getElementById('chamber-context-menu');
-    if (cMenu) cMenu.style.display = 'none';
-    const fMenu = document.getElementById('folder-context-menu');
-    if (fMenu) fMenu.style.display = 'none';
+    closeAllExplorerContextMenus('space-context-menu');
 
     lastContextMenuOpenTime = Date.now();
     const isDefault = spaceId === DEFAULT_EXPLORER_SPACE_ID;
@@ -8623,21 +8823,7 @@ function exportDocument(format) {
     if (delBtn) delBtn.style.display = isDefault ? 'none' : 'flex';
     if (dangerDiv) dangerDiv.style.display = 'block';
 
-    menu.style.display = 'block';
-    const menuW = 225;
-    const menuH = 300;
-    let x = window.innerWidth / 2;
-    let y = window.innerHeight / 2;
-    if (e && typeof e.clientX === 'number') {
-      x = e.clientX;
-      y = e.clientY;
-    }
-    if (x + menuW > window.innerWidth) x = window.innerWidth - menuW - 10;
-    if (y + menuH > window.innerHeight) y = window.innerHeight - menuH - 10;
-    if (x < 10) x = 10;
-    if (y < 10) y = 10;
-    menu.style.left = x + 'px';
-    menu.style.top = y + 'px';
+    positionContextMenuWithinViewport(menu, e);
   };
 
   window.contextOpenTargetSpace = function () {
@@ -11188,38 +11374,7 @@ function exportDocument(format) {
 
   window.startTreeInlineRename = function (e, chNum) {
     if (e && e.stopPropagation) e.stopPropagation();
-    const titleRow = document.getElementById('tree-title-row-' + chNum);
-    if (!titleRow) return;
-
-    const currentTitle = getChamberTitle(chNum);
-    const initialVal = (currentTitle === 'فارغة' || currentTitle.startsWith('محتوى (')) ? '' : currentTitle;
-
-    titleRow.innerHTML = `
-      <div class="obsidian-inline-edit-box" onclick="event.stopPropagation()">
-        <input type="text" class="obsidian-rename-input" id="tree-rename-input-${chNum}" value="${escapeHtml(initialVal)}" placeholder="اسم الحجرة..." />
-        <button type="button" class="obsidian-edit-save-btn" onclick="saveTreeInlineRename(event, ${chNum})" title="حفظ الاسم">✓</button>
-        <button type="button" class="obsidian-edit-cancel-btn" onclick="cancelTreeInlineRename(event)" title="إلغاء">✕</button>
-      </div>
-    `;
-
-    attachInlineRenameOutsideListener(() => {
-      cancelTreeInlineRename();
-    });
-
-    const input = document.getElementById('tree-rename-input-' + chNum);
-    if (input) {
-      input.focus();
-      input.select();
-      input.addEventListener('keydown', (ev) => {
-        if (ev.key === 'Enter') {
-          ev.preventDefault();
-          window.saveTreeInlineRename(ev, chNum);
-        } else if (ev.key === 'Escape') {
-          ev.preventDefault();
-          window.cancelTreeInlineRename(ev);
-        }
-      });
-    }
+    window.openRenameFileModal({ type: 'chamber', chNum });
   };
 
   window.saveTreeInlineRename = function (e, chNum) {

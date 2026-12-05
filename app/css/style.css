@@ -3470,12 +3470,54 @@ body.wysiwyg-active .image-resizer-wrapper.active .resizer-handle {
   box-shadow: 0 10px 25px rgba(0, 0, 0, 0.15);
   padding: 4px;
   min-width: 175px;
-  max-height: 90vh;
+  max-width: calc(100vw - 20px);
+  max-height: calc(100vh - 24px);
+  max-height: calc(100dvh - 24px);
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   animation: contextFadeIn 0.12s ease-out;
   -webkit-touch-callout: none;
   user-select: none;
   -webkit-user-select: none;
+}
+
+.chamber-context-menu.ctx-compact .chamber-menu-item {
+  padding: 4px 9px;
+  font-size: 0.76rem;
+  line-height: 1.22;
+  min-height: 26px;
+}
+
+.chamber-context-menu.ctx-compact .context-divider {
+  margin: 1px 0;
+}
+
+@media (max-width: 640px) {
+  .chamber-context-menu {
+    min-width: 225px;
+    max-width: min(295px, calc(100vw - 20px));
+    padding: 5px;
+    border-radius: 10px;
+  }
+
+  .chamber-context-menu .chamber-menu-item {
+    padding: 6px 10px;
+    font-size: 0.8rem;
+    line-height: 1.28;
+    min-height: 30px;
+  }
+
+  .chamber-context-menu .context-divider {
+    margin: 2px 0;
+  }
+
+  .chamber-context-menu.ctx-compact .chamber-menu-item {
+    padding: 4px 9px;
+    font-size: 0.75rem;
+    line-height: 1.2;
+    min-height: 25px;
+  }
 }
 
 [data-theme="dark"] .chamber-context-menu {
@@ -4355,11 +4397,41 @@ body.wysiwyg-active .image-resizer-wrapper.active .resizer-handle {
   box-shadow: 0 15px 35px rgba(0, 0, 0, 0.2);
   width: 100%;
   max-width: 440px;
-  overflow: hidden;
+  max-height: calc(100vh - 28px);
+  max-height: calc(100dvh - 28px);
+  overflow-y: auto;
   direction: rtl;
   text-align: right;
   display: flex;
   flex-direction: column;
+}
+
+.chamber-modal-dialog .book-field input[readonly],
+.chamber-modal-dialog .modal-location-readonly {
+  opacity: 0.85;
+  background: rgba(15, 23, 42, 0.04) !important;
+  cursor: not-allowed;
+}
+
+[data-theme="dark"] .chamber-modal-dialog .book-field input[readonly],
+[data-theme="dark"] .chamber-modal-dialog .modal-location-readonly {
+  background: rgba(255, 255, 255, 0.05) !important;
+  color: #cbd5e1 !important;
+}
+
+.rename-file-modal-hint {
+  display: block;
+  margin-top: 6px;
+  font-size: 0.75rem;
+  color: var(--text-muted, #64748b);
+  line-height: 1.4;
+}
+
+@media (max-width: 640px) {
+  .chamber-modal-dialog .book-field input[type="text"],
+  .chamber-modal-dialog .book-field select {
+    font-size: 16px;
+  }
 }
 
 .chamber-modal-dialog.sm {
