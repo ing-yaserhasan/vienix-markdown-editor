@@ -976,7 +976,7 @@
       return orig.apply(this, arguments);
     });
 
-    ['openAiChatModal', 'openAiChatWithContext', 'openAiChatWithPhrase', 'openAiChatWithWord'].forEach((fnName) => {
+    ['openAiChatModal', 'openAiChatWithContext', 'openAiChatWithPhrase', 'openAiChatWithWord', 'openAiChatWithImage'].forEach((fnName) => {
       wrapGlobalFn(fnName, (orig) => function () {
         const overlay = document.getElementById('ai-chat-overlay');
         if (overlay) delete overlay.dataset.vnClosing;

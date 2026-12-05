@@ -673,6 +673,10 @@
       coreTask += '\n\nملاحظة/طلب إضافي من المستخدم:\n' + customQuestion;
     }
 
+    if (opts.hasImageContext) {
+      coreTask += '\n\nملاحظة هامة: يوجد صورة مرفقة مع هذا الطلب الصوتي من المستند؛ اربط الإجابة بما يظهر في الصورة مع طلب المستخدم الصوتي.';
+    }
+
     if (transcript) {
       return [
         'أنت مساعد ذكي خبير تدعم Markdown بالكامل وترد باللغة العربية بذكاء وإيجاز دقيق.',
@@ -873,6 +877,7 @@
         signal: opts.signal,
         temperature: opts.temperature || 0.4,
         maxTokens: opts.maxTokens || 8192,
+        imageParts: opts.imageParts || undefined,
         audioParts: [{ mimeType: meta.geminiMime, base64: b64 }]
       });
     }
@@ -893,6 +898,7 @@
           pinnedApiKey: apiKey,
           temperature: opts.temperature || 0.4,
           maxTokens: opts.maxTokens || 8192,
+          imageParts: opts.imageParts || undefined,
           audioParts: [{ mimeType: meta.geminiMime, fileUri: uploaded.fileUri }]
         });
         return reply;
@@ -970,10 +976,10 @@
       if (preset === 'timestamps') {
         return { text: whisperRes.timelineText || whisperRes.text, engineUsed: 'Groq Whisper [mm:ss]', transcript: whisperRes.timelineText || whisperRes.text };
       }
-      var postPrompt = buildAudioPrompt(preset, { question: question, transcript: whisperRes.timelineText || whisperRes.text });
+      var postPrompt = buildAudioPrompt(preset, { question: question, transcript: whisperRes.timelineText || whisperRes.text, hasImageContext: !!(params.imageParts && params.imageParts.length) });
       if (geminiKeys.length) {
         if (onProgress) onProgress('جاري التنسيق الذكي عبر Gemini...');
-        var formatted = await window.callGeminiAPI(postPrompt, { signal: signal, maxTokens: 8192 });
+        var formatted = await window.callGeminiAPI(postPrompt, { signal: signal, maxTokens: 8192, imageParts: params.imageParts || undefined });
         return { text: formatted, engineUsed: 'Groq + Gemini', transcript: whisperRes.timelineText || whisperRes.text };
       }
       var groqFormatted = await callGroqTextFallback(postPrompt, groqKey, signal, onProgress);
@@ -983,8 +989,8 @@
     if (resolved === 'hybrid') {
       if (!groqKey) {
         // Graceful fallback to Gemini if Groq key absent
-        var gemOnlyPrompt = buildAudioPrompt(preset, { question: question });
-        var gemOnlyReply = await callGeminiWithAudio(blob, meta, gemOnlyPrompt, { signal: signal, onProgress: onProgress });
+        var gemOnlyPrompt = buildAudioPrompt(preset, { question: question, hasImageContext: !!(params.imageParts && params.imageParts.length) });
+        var gemOnlyReply = await callGeminiWithAudio(blob, meta, gemOnlyPrompt, { signal: signal, onProgress: onProgress, imageParts: params.imageParts });
         return { text: gemOnlyReply, engineUsed: 'Gemini Audio', transcript: '' };
       }
       var wRes = await callGroqWhisper(blob, meta, groqKey, signal, onProgress);
@@ -995,10 +1001,10 @@
       if (preset === 'timestamps' && !question) {
         return { text: richTranscript, engineUsed: 'Groq Whisper [mm:ss]', transcript: richTranscript };
       }
-      var hybridPrompt = buildAudioPrompt(preset, { question: question, transcript: richTranscript });
+      var hybridPrompt = buildAudioPrompt(preset, { question: question, transcript: richTranscript, hasImageContext: !!(params.imageParts && params.imageParts.length) });
       if (geminiKeys.length) {
         if (onProgress) onProgress('تم التفريغ ✓ جاري المعالجة والتنسيق عبر Gemini...');
-        var hybridReply = await window.callGeminiAPI(hybridPrompt, { signal: signal, maxTokens: 8192 });
+        var hybridReply = await window.callGeminiAPI(hybridPrompt, { signal: signal, maxTokens: 8192, imageParts: params.imageParts || undefined });
         return { text: hybridReply, engineUsed: 'هجين (Groq + Gemini)', transcript: richTranscript };
       }
       var hybridFallback = await callGroqTextFallback(hybridPrompt, groqKey, signal, onProgress);
@@ -1006,8 +1012,8 @@
     }
 
     // Default: Gemini Direct Multimodal Audio
-    var directPrompt = buildAudioPrompt(preset, { question: question });
-    var directReply = await callGeminiWithAudio(blob, meta, directPrompt, { signal: signal, onProgress: onProgress });
+    var directPrompt = buildAudioPrompt(preset, { question: question, hasImageContext: !!(params.imageParts && params.imageParts.length) });
+    var directReply = await callGeminiWithAudio(blob, meta, directPrompt, { signal: signal, onProgress: onProgress, imageParts: params.imageParts });
     return { text: directReply, engineUsed: blob.size > GEMINI_INLINE_MAX_BYTES ? 'Gemini Files API' : 'Gemini Direct Audio', transcript: '' };
   }
 
@@ -1431,13 +1437,15 @@
         if (!attempt.isFirstUpload && sessionRec.transcript && attempt.engineMode !== 'gemini') {
           var followPrompt = buildAudioPrompt('free', {
             question: attempt.userPrompt,
-            transcript: sessionRec.transcript
+            transcript: sessionRec.transcript,
+            hasImageContext: !!(attempt.imageParts && attempt.imageParts.length)
           });
           var lbl = document.getElementById('ai-typing-label');
           if (lbl) lbl.textContent = 'جاري صياغة الإجابة من سياق الصوت...';
           var fReply = await window.callGeminiAPI(followPrompt, {
             signal: _abortController.signal,
-            maxTokens: 8192
+            maxTokens: 8192,
+            imageParts: attempt.imageParts || undefined
           });
           result = { text: fReply, engineUsed: 'سياق الصوت النشط', transcript: sessionRec.transcript };
         } else {
@@ -1447,6 +1455,7 @@
             preset: attempt.preset,
             question: attempt.userPrompt,
             engine: attempt.engineMode,
+            imageParts: attempt.imageParts || undefined,
             signal: _abortController.signal,
             onProgress: function (statusMsg) {
               var lbl = document.getElementById('ai-typing-label');
@@ -1567,6 +1576,10 @@
 
     var engineMode = (document.getElementById('vai-chat-engine-select') && document.getElementById('vai-chat-engine-select').value) || getAudioSettings().engineMode || 'auto';
 
+    var activeImageParts = (apiBridge && typeof apiBridge.getImageParts === 'function')
+      ? apiBridge.getImageParts()
+      : null;
+
     _executeAudioChatAttempt({
       clipId: clipId,
       isFirstUpload: !!staged,
@@ -1574,6 +1587,7 @@
       userPrompt: userPrompt,
       wantSaveVault: wantSaveVault,
       engineMode: engineMode,
+      imageParts: activeImageParts,
       audioMeta: audioMeta
     }, apiBridge);
 

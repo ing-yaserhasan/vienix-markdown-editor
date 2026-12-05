@@ -30,7 +30,7 @@
   <link rel="stylesheet"
     href="https://fonts.googleapis.com/css2?family=Almarai:wght@400;700&family=Cairo:wght@400;600;700&family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&family=Noto+Naskh+Arabic:wght@400;500;600;700&family=Noto+Sans+Arabic:wght@300;400;500;600;700&family=Tajawal:wght@400;500;700;800&family=JetBrains+Mono:wght@400;500;600&family=Fira+Code:wght@400;500&display=swap">
   <link rel="stylesheet" href="assets/fonts/tajawal.css">
-  <link rel="stylesheet" href="app/css/style.css?v=obsidian108">
+  <link rel="stylesheet" href="app/css/style.css?v=obsidian109">
   <link rel="stylesheet" href="app/css/classic.css?v=obsidian4">
   <link rel="stylesheet" href="app/css/vienix-audio-ai.css?v=1.1">
   <link rel="stylesheet" href="app/css/vienix-standalone-ai.css?v=1.3">
@@ -4561,6 +4561,18 @@
               <p class="settings-hint">خاص بزر «اسأل AI عن هذا الملف» وشرح الكلمات والعبارات أثناء القراءة، ولا يؤثر على «إسأل AI» المستقل في الشريط العلوي.</p>
             </div>
 
+            <!-- Toggle Small Silver AI Icon on Images -->
+            <div class="settings-group">
+              <div class="settings-toggle-row">
+                <label class="settings-label" style="flex:1; margin:0;">🖼️ إظهار أيقونة AI الفضية الصغيرة على الصور</label>
+                <label class="ai-toggle-switch" title="إظهار / إخفاء أيقونة ai الفضية الصغيرة على الصور">
+                  <input type="checkbox" id="s-image-ai-icon-visible" checked onchange="applySetting('imageAiIconVisible', this.checked)">
+                  <span class="ai-toggle-slider"></span>
+                </label>
+              </div>
+              <p class="settings-hint">تظهر افتراضياً بلون فضي فاتح هادئ على زاوية الصور دون تشتيت القراءة؛ انقر عليها لفتح دردشة AI مخصصة لتلك الصورة فقط.</p>
+            </div>
+
             <!-- Model Selection -->
             <div class="settings-group">
               <label class="settings-label">نموذج الذكاء الاصطناعي</label>
@@ -4758,6 +4770,12 @@
           <p>سأجيبك باقتضاب وسرعة على قدر سؤالك تماماً. يمكنك إدراج أي رد مباشرة في المحرر.</p>
         </div>
       </div>
+      <!-- Quick Image AI Actions (shown only in per-image AI chat) -->
+      <div class="ai-image-quick-bar" id="ai-image-quick-bar" style="display:none;">
+        <button type="button" class="ai-image-quick-chip" onclick="sendImageQuickPrompt('explain')" title="شرح محتوى هذه الصورة فقط">🔍 شرح الصورة</button>
+        <button type="button" class="ai-image-quick-chip" onclick="sendImageQuickPrompt('ocr_translate')" title="قراءة النص الموجود بالصورة وترجمته">📝 قراءة النص وترجمته</button>
+        <button type="button" class="ai-image-quick-chip is-color-chip" onclick="sendImageQuickPrompt('colorize_grammar')" title="تحليل وتلوين الأفعال والضمائر والأسماء لتنزل جاهزة">🎨 تلوين النحو والأهم</button>
+      </div>
       <!-- Input Bar -->
       <div class="ai-chat-input-bar">
         <input type="text" id="ai-chat-input" placeholder="اكتب سؤالك هنا..."
@@ -4790,7 +4808,7 @@
   <script src="app/js/vienix-idb.js?v=2.5"></script>
 
   <!-- Application Main Script -->
-  <script src="app/js/rtlmd.js?v=obsidian152"></script>
+  <script src="app/js/rtlmd.js?v=obsidian153"></script>
 
   <!-- Storage Health Monitor & Full Workspace Backup Module (Phase 0) -->
   <script src="app/js/storage-backup.js?v=2.7"></script>
@@ -4974,6 +4992,78 @@
 
       // ───── Layer 3: Chat Logic ─────
       var _aiMessages = [];
+      var _imageSessionChats = {};
+      var _defaultAiEmptyHtml = null;
+      window._currentAiImageContext = null;
+
+      function _stripOuterCodeFences(raw) {
+        var s = String(raw || '').trim();
+        var m = s.match(/^```(?:html|markdown|md)?\s*\r?\n([\s\S]*?)\r?\n```\s*$/i);
+        return m ? m[1].trim() : s;
+      }
+
+      function _restoreNonImageChatState() {
+        window._currentAiImageContext = null;
+        var qBar = document.getElementById('ai-image-quick-bar');
+        if (qBar) qBar.style.display = 'none';
+        var emptyEl = document.getElementById('ai-chat-empty');
+        if (emptyEl && _defaultAiEmptyHtml !== null) {
+          emptyEl.innerHTML = _defaultAiEmptyHtml;
+        }
+      }
+
+      function _syncChatModelLabel() {
+        var modelLabel = document.getElementById('ai-chat-model-label');
+        if (!modelLabel) return;
+        var m = loadAiModel();
+        var names = {
+          'gemini-2.5-flash': 'Gemini 2.5 Flash',
+          'gemini-2.0-flash-lite': 'Gemini 2.0 Flash Lite',
+          'gemini-2.0-flash': 'Gemini 2.0 Flash',
+          'gemini-3.8-flash': 'Gemini 3.8 Flash',
+          'gemini-3.5-flash-lite': 'Gemini 3.5 Flash Lite',
+          'gemini-2.5-flash-lite': 'Gemini 2.5 Flash Lite',
+          'gemini-1.5-flash': 'Gemini 1.5 Flash'
+        };
+        modelLabel.textContent = names[m] || m;
+      }
+
+      function _persistActiveChatMessages(msgs) {
+        if (window._currentAiImageContext && window._currentAiImageContext.imageKey) {
+          _imageSessionChats[window._currentAiImageContext.imageKey] = JSON.parse(JSON.stringify(msgs));
+        } else if (window._currentAiWordContext) {
+          var wKey = window._currentAiWordContext.word;
+          if (wKey && typeof _wordSessionChats !== 'undefined') {
+            _wordSessionChats[wKey] = JSON.parse(JSON.stringify(msgs));
+          }
+          var sb1 = document.getElementById('ai-chat-save-btn');
+          if (sb1) sb1.classList.remove('is-saved');
+        } else if (window._currentAiPhraseContext) {
+          var sb2 = document.getElementById('ai-chat-save-btn');
+          if (sb2) sb2.classList.remove('is-saved');
+        } else {
+          saveAiChatHistory(msgs);
+        }
+      }
+
+      function _buildImageStrictPrompt(imgCtx, messages, extraInstruction) {
+        var prompt = AI_SYSTEM_PROMPT + '\n\n' +
+          '══ نطاق هذه المحادثة (صارم وحصري بهذه الصورة فقط) ══\n' +
+          '- أنت في نافذة محادثة مرتبطة حصراً بهذه الصورة المرفقة فقط، وليس بأي نص خارجي أو صورة أخرى.\n' +
+          '- اعتمد في إجاباتك وشرحك وترجمتك وتحليلك على ما يظهر داخل هذه الصورة المرفقة فقط.\n';
+        if (imgCtx && imgCtx.alt && imgCtx.alt !== 'صورة') {
+          prompt += '- وصف الصورة المختصر (alt): «' + imgCtx.alt + '».\n';
+        }
+        if (extraInstruction) {
+          prompt += '\n' + extraInstruction + '\n';
+        }
+        prompt += '\n--- سجل المحادثة حول هذه الصورة فقط ---\n';
+        messages.forEach(function (m) {
+          prompt += '\n' + (m.role === 'user' ? 'المستخدم' : 'AI') + ': ' + m.content + '\n';
+        });
+        prompt += '\nAI:';
+        return prompt;
+      }
 
       var AI_SYSTEM_PROMPT = 'أنت مساعد ذكي وخبير. ترد باللغة العربية.\n' +
         'قواعد الرد الصارمة:\n' +
@@ -5133,8 +5223,28 @@
           if (m.role === 'model' && !m.isError) {
             var actions = document.createElement('div');
             actions.className = 'ai-bubble-actions';
-            actions.innerHTML = '<button class="ai-insert-btn" onclick="insertAiResponseToEditor(' + idx + ')" title="إدراج هذا الرد في المحرر عند موضع المؤشر"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg> إدراج في المحرر</button>' +
-              '<button class="ai-copy-btn" onclick="copyAiResponse(' + idx + ')" title="نسخ الرد"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg> نسخ</button>';
+            var isImageChatMode = !!window._currentAiImageContext;
+            var isColored = !!m.isColored;
+            var colorBtnHtml =
+              '<button type="button" class="ai-colorize-btn' + (isColored ? ' is-colored' : '') + '" id="ai-colorize-btn-' + idx + '" onclick="colorizeAiResponse(' + idx + ')" title="' +
+              (isColored ? 'استعادة النص الأصلي قبل التلوين' : 'تلوين الأفعال والضمائر والأسماء والعناصر المهمة لتنزل ملونة وجاهزة') + '">' +
+              (isColored ? '↩️ الأصلي' : '🎨 تلوين الأهم') + '</button>';
+            var copyBtnHtml =
+              '<button type="button" class="ai-copy-btn" onclick="copyAiResponse(' + idx + ')" title="نسخ الرد">' +
+              '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg> نسخ</button>';
+            var insertCursorHtml =
+              '<button type="button" class="ai-insert-btn" onclick="insertAiResponseToEditor(' + idx + ')" title="إدراج هذا الرد في المحرر عند موضع المؤشر">' +
+              '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg> ' +
+              (isImageChatMode ? 'عند المؤشر' : 'إدراج في المحرر') + '</button>';
+
+            if (isImageChatMode) {
+              var belowImgHtml =
+                '<button type="button" class="ai-insert-below-img-btn" onclick="insertAiResponseBelowImage(' + idx + ')" title="إدراج هذا الرد مباشرة أسفل هذه الصورة (ويدفع ما تحتها للأسفل)">' +
+                '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="11" rx="2"></rect><path d="M12 17v4"></path><path d="m9 19 3 2 3-2"></path></svg> إدراج أسفل الصورة</button>';
+              actions.innerHTML = belowImgHtml + colorBtnHtml + copyBtnHtml + insertCursorHtml;
+            } else {
+              actions.innerHTML = insertCursorHtml + colorBtnHtml + copyBtnHtml;
+            }
             bubble.appendChild(actions);
           } else if (m.role === 'model' && m.isError && idx === _aiMessages.length - 1) {
             var errActions = document.createElement('div');
@@ -5171,14 +5281,99 @@
         showAiToast('تم إدراج الرد في المحرر بنجاح ✓');
       };
 
+      window.insertAiResponseBelowImage = function (idx) {
+        if (idx < 0 || idx >= _aiMessages.length) return;
+        var content = _aiMessages[idx].content;
+        var imgCtx = window._currentAiImageContext;
+        if (imgCtx && typeof window.insertContentBelowTargetImage === 'function') {
+          var res = window.insertContentBelowTargetImage(imgCtx, content);
+          if (res && res.ok) {
+            showAiToast(res.mode === 'below-image' ? 'تم إدراج الرد أسفل الصورة بنجاح ✓' : 'تم إدراج الرد في المحرر بنجاح ✓');
+            return;
+          }
+        }
+        window.insertAiResponseToEditor(idx);
+      };
+
+      window.colorizeAiResponse = function (idx) {
+        if (idx < 0 || idx >= _aiMessages.length) return;
+        var msg = _aiMessages[idx];
+        if (!msg || msg.role !== 'model' || msg.isError) return;
+
+        if (msg.isColored && msg.rawUncoloredContent) {
+          msg.content = msg.rawUncoloredContent;
+          msg.isColored = false;
+          _persistActiveChatMessages(_aiMessages);
+          renderAiChat();
+          showAiToast('تمت استعادة النص الأصلي قبل التلوين ✓');
+          return;
+        }
+
+        var btn = document.getElementById('ai-colorize-btn-' + idx);
+        if (btn) {
+          if (btn.disabled) return;
+          btn.disabled = true;
+          btn.textContent = '⏳ جاري التلوين...';
+        }
+
+        var originalContent = msg.content;
+        var colorPrompt =
+          'قم بتلوين العناصر المهمة دلالياً ونحوياً في النص التالي فقط لتصبح جاهزة ومميزة للعرض المباشر، مع الحفاظ التام على المعنى وهيكل Markdown (العناوين والقوائم والجداول والأسطر):\n' +
+          '- الأفعال (Verbs): <span style="color:#ec4899;font-weight:600">الكلمة</span>\n' +
+          '- الضمائر وأدوات التعريف والربط: <span style="color:#16a34a;font-weight:600">الكلمة</span>\n' +
+          '- الأسماء والمصطلحات الرئيسية: <span style="color:#2563eb;font-weight:600">الكلمة</span>\n' +
+          '- الصفات وحروف الجر والأرقام المهمة: <span style="color:#d97706;font-weight:600">الكلمة</span>\n\n' +
+          'شروط صارمة:\n' +
+          '1. أعد النص الملون فقط بدون أي مقدمات أو شروحات أو خاتمة.\n' +
+          '2. لا تغلف الرد داخل كتلة كود (```html أو ```markdown).\n' +
+          '3. لا تضع ** داخل وسم <span> أبداً؛ ضعها خارج الوسم إن وجدت مثل **<span ...>كلمة</span>**.\n\n' +
+          '--- النص المراد تلوينه ---\n' + originalContent;
+
+        var apiOpts = { maxTokens: 4096 };
+        if (window._currentAiImageContext && window._currentAiImageContext.imagePart) {
+          apiOpts.imageParts = [window._currentAiImageContext.imagePart];
+        }
+
+        callGeminiAPI(colorPrompt, apiOpts).then(function (coloredReply) {
+          var cleanColored = _stripOuterCodeFences(coloredReply);
+          if (!cleanColored) throw new Error('استجابة تلوين فارغة');
+          msg.rawUncoloredContent = originalContent;
+          msg.content = cleanColored;
+          msg.isColored = true;
+          _persistActiveChatMessages(_aiMessages);
+          renderAiChat();
+          showAiToast('تم تلوين العناصر المهمة وأصبح الرد جاهزاً للإدراج 🎨✓');
+        }).catch(function (err) {
+          renderAiChat();
+          showAiToast('تعذر تلوين الرد: ' + (err && err.message ? err.message : 'خطأ غير متوقع'), true);
+        });
+      };
+
       window.copyAiResponse = function (idx) {
         if (idx < 0 || idx >= _aiMessages.length) return;
         var content = _aiMessages[idx].content;
-        navigator.clipboard.writeText(content).then(function () {
-          showAiToast('تم نسخ الرد ✓');
-        }).catch(function () {
-          showAiToast('تعذر النسخ', true);
-        });
+        var fallbackCopy = function () {
+          try {
+            var ta = document.createElement('textarea');
+            ta.value = content;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            var ok = document.execCommand('copy');
+            ta.remove();
+            showAiToast(ok ? 'تم نسخ الرد ✓' : 'تعذر النسخ', !ok);
+          } catch (_) {
+            showAiToast('تعذر النسخ', true);
+          }
+        };
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+          navigator.clipboard.writeText(content).then(function () {
+            showAiToast('تم نسخ الرد ✓');
+          }).catch(fallbackCopy);
+        } else {
+          fallbackCopy();
+        }
       };
 
       function showAiToast(msg, isErr) {
@@ -5194,9 +5389,20 @@
       }
 
       // ───── Layer 5: Modal Controls ─────
+      var _aiCloseTimer = null;
+      function _cancelPendingAiClose(overlay) {
+        if (_aiCloseTimer) {
+          clearTimeout(_aiCloseTimer);
+          _aiCloseTimer = null;
+        }
+        if (overlay && overlay.dataset) delete overlay.dataset.vnClosing;
+      }
+
       window.openAiChatModal = function () {
         var overlay = document.getElementById('ai-chat-overlay');
         if (!overlay) return;
+        _cancelPendingAiClose(overlay);
+        _restoreNonImageChatState();
         window._currentAiPhraseContext = null;
         window._currentAiWordContext = null;
         if (window.VienixAudioAI) {
@@ -5210,13 +5416,7 @@
         _aiMessages = loadAiChatHistory();
         overlay.style.display = 'flex';
         setTimeout(function () { overlay.classList.add('ai-chat-visible'); }, 10);
-        // Update model label
-        var modelLabel = document.getElementById('ai-chat-model-label');
-        if (modelLabel) {
-          var m = loadAiModel();
-          var names = { 'gemini-2.0-flash-lite': 'Gemini 2.0 Flash Lite', 'gemini-3.8-flash': 'Gemini 3.8 Flash', 'gemini-3.5-flash-lite': 'Gemini 3.5 Flash Lite', 'gemini-2.5-flash-lite': 'Gemini 2.5 Flash Lite', 'gemini-1.5-flash': 'Gemini 1.5 Flash' };
-          modelLabel.textContent = names[m] || m;
-        }
+        _syncChatModelLabel();
         renderAiChat();
         setTimeout(function () { var inp = document.getElementById('ai-chat-input'); if (inp) { inp.placeholder = 'اكتب سؤالك هنا...'; inp.focus(); } }, 200);
       };
@@ -5225,6 +5425,7 @@
         if (e && e.target && !e.target.classList.contains('ai-chat-overlay')) return;
         var overlay = document.getElementById('ai-chat-overlay');
         if (!overlay) return;
+        _cancelPendingAiClose();
         overlay.classList.remove('ai-chat-visible');
         _chatReqSeq++;
         if (_aiAbortCtrl) { _aiAbortCtrl.abort(); _aiAbortCtrl = null; }
@@ -5232,12 +5433,16 @@
           window.VienixAudioAI.onAskAiModalClose();
         }
         setAiLoading(false);
-        setTimeout(function () {
+        _aiCloseTimer = setTimeout(function () {
+          _aiCloseTimer = null;
           overlay.style.display = 'none';
           var ctxPill = document.getElementById('ai-chat-word-context-pill');
           if (ctxPill) ctxPill.style.display = 'none';
+          var qBar = document.getElementById('ai-image-quick-bar');
+          if (qBar) qBar.style.display = 'none';
           window._currentAiWordContext = null;
           window._currentAiPhraseContext = null;
+          window._currentAiImageContext = null;
         }, 300);
       };
 
@@ -5340,7 +5545,9 @@
 
       window.clearAiChat = function () {
         _aiMessages = [];
-        if (window._currentAiWordContext) {
+        if (window._currentAiImageContext && window._currentAiImageContext.imageKey) {
+          delete _imageSessionChats[window._currentAiImageContext.imageKey];
+        } else if (window._currentAiWordContext) {
           var wKey = window._currentAiWordContext.word;
           if (wKey && typeof _wordSessionChats !== 'undefined' && _wordSessionChats[wKey]) {
             delete _wordSessionChats[wKey];
@@ -5445,6 +5652,8 @@
         // Open modal
         var overlay = document.getElementById('ai-chat-overlay');
         if (!overlay) return;
+        _cancelPendingAiClose(overlay);
+        _restoreNonImageChatState();
         window._currentAiPhraseContext = null;
         window._currentAiWordContext = null;
         if (window.VienixAudioAI) {
@@ -5533,6 +5742,11 @@
       function _buildAudioChatBridge() {
         return {
           getMessages: function () { return _aiMessages; },
+          getImageParts: function () {
+            return (window._currentAiImageContext && window._currentAiImageContext.imagePart)
+              ? [window._currentAiImageContext.imagePart]
+              : null;
+          },
           renderChat: function () {
             renderAiChat();
             setTimeout(function () {
@@ -5542,19 +5756,7 @@
           },
           setLoading: setAiLoading,
           saveHistory: function (msgs) {
-            if (window._currentAiWordContext) {
-              var wKey = window._currentAiWordContext.word;
-              if (wKey && typeof _wordSessionChats !== 'undefined') {
-                _wordSessionChats[wKey] = JSON.parse(JSON.stringify(msgs));
-              }
-              var sb1 = document.getElementById('ai-chat-save-btn');
-              if (sb1) sb1.classList.remove('is-saved');
-            } else if (window._currentAiPhraseContext) {
-              var sb2 = document.getElementById('ai-chat-save-btn');
-              if (sb2) sb2.classList.remove('is-saved');
-            } else {
-              saveAiChatHistory(msgs);
-            }
+            _persistActiveChatMessages(msgs);
           }
         };
       }
@@ -5572,10 +5774,20 @@
 
         callGeminiAPI(payload.fullPrompt, apiOpts).then(function (reply) {
           if (mySeq !== _chatReqSeq) return;
-          var aiMsg = { role: 'model', content: reply, time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) };
+          var finalReply = payload.stripOuterFence ? _stripOuterCodeFences(reply) : reply;
+          var aiMsg = {
+            role: 'model',
+            content: finalReply,
+            time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+          };
+          if (payload.markColored) {
+            aiMsg.isColored = true;
+          }
           _aiMessages.push(aiMsg);
 
-          if (window._currentAiWordContext) {
+          if (window._currentAiImageContext && window._currentAiImageContext.imageKey) {
+            _imageSessionChats[window._currentAiImageContext.imageKey] = JSON.parse(JSON.stringify(_aiMessages));
+          } else if (window._currentAiWordContext) {
             var wKey = window._currentAiWordContext.word;
             if (wKey && typeof _wordSessionChats !== 'undefined') {
               _wordSessionChats[wKey] = JSON.parse(JSON.stringify(_aiMessages));
@@ -5598,7 +5810,7 @@
           setAiLoading(false);
           renderAiChat();
 
-          if (_aiFileContextAbsorbed) {
+          if (_aiFileContextAbsorbed && !window._currentAiImageContext) {
             var bubbles = document.querySelectorAll('.ai-bubble-bot');
             var lastBubble = bubbles[bubbles.length - 1];
             if (lastBubble) {
@@ -5688,7 +5900,9 @@
 
         var userMsg = { role: 'user', content: text, time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) };
         _aiMessages.push(userMsg);
-        if (window._currentAiWordContext) {
+        if (window._currentAiImageContext && window._currentAiImageContext.imageKey) {
+          _imageSessionChats[window._currentAiImageContext.imageKey] = JSON.parse(JSON.stringify(_aiMessages));
+        } else if (window._currentAiWordContext) {
           var wKey = window._currentAiWordContext.word;
           if (wKey && typeof _wordSessionChats !== 'undefined') {
             _wordSessionChats[wKey] = JSON.parse(JSON.stringify(_aiMessages));
@@ -5700,6 +5914,17 @@
           }
         }
         renderAiChat();
+
+        if (window._currentAiImageContext) {
+          var imgCtx = window._currentAiImageContext;
+          var imgPrompt = _buildImageStrictPrompt(imgCtx, _aiMessages, '');
+          var imgApiOpts = { maxTokens: 4096 };
+          if (imgCtx.imagePart && imgCtx.imagePart.base64) {
+            imgApiOpts.imageParts = [imgCtx.imagePart];
+          }
+          _executeTextAiAttempt({ fullPrompt: imgPrompt, apiOpts: imgApiOpts });
+          return;
+        }
 
         // Build prompt — include file context if absorbed, or word/sentence context if active
         var fullPrompt = AI_SYSTEM_PROMPT;
@@ -5735,6 +5960,155 @@
         }
 
         _executeTextAiAttempt({ fullPrompt: fullPrompt, apiOpts: apiOpts });
+      };
+
+      window.openAiChatWithImage = function (imgCtx) {
+        var overlay = document.getElementById('ai-chat-overlay');
+        if (!overlay || !imgCtx) return;
+        _cancelPendingAiClose(overlay);
+
+        window._currentAiImageContext = imgCtx;
+        window._currentAiWordContext = null;
+        window._currentAiPhraseContext = null;
+        _aiFileContextAbsorbed = false;
+        _aiFileContextContent = '';
+        _aiFileContextImages = [];
+
+        if (window.VienixAudioAI) {
+          if (typeof window.VienixAudioAI.ensureAskAiModalDOM === 'function') window.VienixAudioAI.ensureAskAiModalDOM();
+          if (typeof window.VienixAudioAI.onAskAiModalContextSwitch === 'function') window.VienixAudioAI.onAskAiModalContextSwitch(false);
+        }
+
+        var saveBtn = document.getElementById('ai-chat-save-btn');
+        if (saveBtn) saveBtn.style.display = 'none';
+
+        var qBar = document.getElementById('ai-image-quick-bar');
+        if (qBar) qBar.style.display = 'flex';
+
+        var ctxPill = document.getElementById('ai-chat-word-context-pill');
+        if (ctxPill) {
+          var esc = function (s) {
+            return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+          };
+          var altText = (imgCtx.alt && imgCtx.alt !== 'صورة') ? imgCtx.alt : ('الصورة رقم ' + ((imgCtx.globalIdx || 0) + 1));
+          var thumbHtml = imgCtx.thumbUrl
+            ? '<img class="ai-ctx-img-thumb" src="' + esc(imgCtx.thumbUrl) + '" alt="' + esc(altText) + '">'
+            : '';
+          ctxPill.innerHTML =
+            thumbHtml +
+            '<div class="ai-ctx-content">' +
+              '<span class="ai-ctx-tag">🖼️ محادثة خاصة بهذه الصورة فقط</span>' +
+              '<span class="ai-ctx-sentence">' + esc(altText) + '</span>' +
+            '</div>';
+          ctxPill.style.display = 'flex';
+        }
+
+        var hasKey = false;
+        try {
+          var keys = loadAiKeys();
+          hasKey = Array.isArray(keys) && keys.length > 0;
+        } catch (_) {}
+
+        var emptyEl = document.getElementById('ai-chat-empty');
+        if (emptyEl) {
+          if (_defaultAiEmptyHtml === null) {
+            _defaultAiEmptyHtml = emptyEl.innerHTML;
+          }
+          var warnHtml = '';
+          if (!hasKey) {
+            warnHtml =
+              '<div class="ai-key-warning-inline">' +
+                '<span>🔑 يلزم إضافة مفتاح Gemini API أولاً لتشغيل الدردشة وتحليل الصور.</span>' +
+                '<button type="button" class="settings-mini-btn" onclick="closeAiChatModal(); if(typeof openSettingsModal===\'function\'){ openSettingsModal(); if(typeof switchSettingsTab===\'function\') switchSettingsTab(\'ai\'); }">⚙️ فتح إعدادات مفاتيح AI</button>' +
+              '</div>';
+          } else if (!imgCtx.imagePart) {
+            warnHtml =
+              '<div class="ai-key-warning-inline">' +
+                '<span>ℹ️ تعذر سحب بيانات هذه الصورة مباشرة (قد تكون من رابط خارجي محمي CORS)، يمكنك وصف سؤالك وسأجيبك بما يتوفر.</span>' +
+              '</div>';
+          }
+          emptyEl.innerHTML =
+            '<div class="ai-chat-empty-icon">🖼️</div>' +
+            '<h4>دردشة مخصصة لهذه الصورة</h4>' +
+            '<p>اكتب سؤالك أو استخدم التسجيل الصوتي حول هذه الصورة فقط، ثم اضغط «🖼️ إدراج أسفل الصورة» لوضع الإجابة تحتها مباشرة أو «🎨 تلوين الأهم» لتجهيز الأفعال والضمائر والأسماء ملونة.</p>' +
+            warnHtml;
+        }
+
+        if (imgCtx.imageKey && _imageSessionChats[imgCtx.imageKey] && Array.isArray(_imageSessionChats[imgCtx.imageKey])) {
+          _aiMessages = JSON.parse(JSON.stringify(_imageSessionChats[imgCtx.imageKey]));
+        } else {
+          _aiMessages = [];
+        }
+
+        overlay.style.display = 'flex';
+        setTimeout(function () { overlay.classList.add('ai-chat-visible'); }, 10);
+        _syncChatModelLabel();
+        renderAiChat();
+
+        setTimeout(function () {
+          var inp = document.getElementById('ai-chat-input');
+          if (inp) {
+            inp.placeholder = 'اسأل أو سجل صوتياً عن هذه الصورة فقط...';
+            inp.focus();
+          }
+        }, 200);
+      };
+
+      window.sendImageQuickPrompt = function (kind) {
+        var imgCtx = window._currentAiImageContext;
+        if (!imgCtx) return;
+
+        var presets = {
+          explain: {
+            display: '🔍 اشرح لي محتوى هذه الصورة بإيجاز ووضوح.',
+            extra: 'اشرح محتوى هذه الصورة المرفقة فقط بدقة ووضوح وباختصار مفيد باللغة العربية.',
+            stripOuterFence: false,
+            markColored: false
+          },
+          ocr_translate: {
+            display: '📝 استخرج النص الموجود في هذه الصورة وترجمه بدقة.',
+            extra: 'استخرج النص الظاهر في هذه الصورة المرفقة فقط، ثم قدم ترجمته الواضحة للعربية مع شرح أي مفردات أساسية باختصار.',
+            stripOuterFence: false,
+            markColored: false
+          },
+          colorize_grammar: {
+            display: '🎨 حلّل محتوى هذه الصورة ولوّن الأفعال والضمائر والأسماء المهمة لتكون جاهزة للإدراج.',
+            extra:
+              'استخرج/اشرح محتوى هذه الصورة المرفقة فقط مع تلوين العناصر المهمة دلالياً ونحوياً مباشرة باستخدام وسوم HTML التالية جاهزة للإدراج:\n' +
+              '- الأفعال (Verbs): <span style="color:#ec4899;font-weight:600">الكلمة</span>\n' +
+              '- الضمائر والأدوات: <span style="color:#16a34a;font-weight:600">الكلمة</span>\n' +
+              '- الأسماء والمصطلحات الرئيسية: <span style="color:#2563eb;font-weight:600">الكلمة</span>\n' +
+              '- الصفات وحروف الجر والعناصر المهمة: <span style="color:#d97706;font-weight:600">الكلمة</span>\n' +
+              'قواعد مهمة: لا تغلف الرد في كتلة كود (```html أو ```markdown)، ولا تضع علامات ** داخل وسم <span>.',
+            stripOuterFence: true,
+            markColored: true
+          }
+        };
+
+        var cfg = presets[kind];
+        if (!cfg) return;
+
+        _aiMessages.push({
+          role: 'user',
+          content: cfg.display,
+          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        });
+        if (imgCtx.imageKey) {
+          _imageSessionChats[imgCtx.imageKey] = JSON.parse(JSON.stringify(_aiMessages));
+        }
+        renderAiChat();
+
+        var imgPrompt = _buildImageStrictPrompt(imgCtx, _aiMessages, cfg.extra);
+        var imgApiOpts = { maxTokens: 4096 };
+        if (imgCtx.imagePart && imgCtx.imagePart.base64) {
+          imgApiOpts.imageParts = [imgCtx.imagePart];
+        }
+        _executeTextAiAttempt({
+          fullPrompt: imgPrompt,
+          apiOpts: imgApiOpts,
+          stripOuterFence: cfg.stripOuterFence,
+          markColored: cfg.markColored
+        });
       };
 
       // Apply AI content to editor (full replacement)
@@ -5845,7 +6219,9 @@
         // ── حالة 2: AI مفعّل — افتح المحادثة مع نص العبارة مُحمَّل مسبقاً ──
         var overlay = document.getElementById('ai-chat-overlay');
         if (!overlay) return;
+        _cancelPendingAiClose(overlay);
 
+        _restoreNonImageChatState();
         var normPhrase = (phraseText || '').trim();
         window._currentAiPhraseContext = normPhrase;
         window._currentAiWordContext = null;
@@ -6000,6 +6376,7 @@
 
         var overlay = document.getElementById('ai-chat-overlay');
         if (!overlay) return;
+        _cancelPendingAiClose(overlay);
 
         var cleanWord = (wordText || '').trim();
         var cleanSentence = (sentenceText || '').trim();
@@ -6007,6 +6384,7 @@
         var wordKey = cleanWord;
 
         // ضبط سياق الكلمة الحالي وعزل أي سياق آخر
+        _restoreNonImageChatState();
         window._currentAiWordContext = {
           word: cleanWord,
           sentence: cleanSentence
@@ -6181,13 +6559,13 @@
   </script>
 
   <!-- Audio AI Studio & Isolated Audio Vault Module -->
-  <script src="app/js/vienix-audio-ai.js?v=1.3"></script>
+  <script src="app/js/vienix-audio-ai.js?v=1.4"></script>
 
   <!-- Standalone Header Ask AI Module (Completely Isolated) -->
   <script src="app/js/vienix-standalone-ai.js?v=1.5"></script>
 
   <!-- Mobile & SPA Back Navigation History Manager -->
-  <script src="app/js/vienix-nav-history.js?v=1.5"></script>
+  <script src="app/js/vienix-nav-history.js?v=1.6"></script>
 
   <!-- ═══════ PWA Service Worker & Install Prompt ═══════ -->
   <script>

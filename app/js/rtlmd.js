@@ -86,6 +86,8 @@
     // Quick Preview System
     quickPreviewEnabled: true,
     quickPreviewSize: 'medium',
+    // Image AI Badge (أيقونة ai الفضية الصغيرة على الصور - مفعلة افتراضياً)
+    imageAiIconVisible: true,
     // Explorer Typography & Colors (خطوط وألوان مستكشف الملفات)
     explorerFontFamily: "'Noto Naskh Arabic', serif",
     explorerFolderTextColor: '#383838',
@@ -392,6 +394,10 @@
         if (typeof updateQuickPreviewSizeUI === 'function') {
           updateQuickPreviewSizeUI(value || 'medium');
         }
+        break;
+
+      case 'imageAiIconVisible':
+        document.body.classList.toggle('hide-image-ai-badge', value === false);
         break;
 
       case 'explorerFontFamily':
@@ -1127,6 +1133,7 @@
     if (typeof updateQuickPreviewSizeUI === 'function') {
       updateQuickPreviewSizeUI(vienixSettings.quickPreviewSize || 'medium');
     }
+    document.body.classList.toggle('hide-image-ai-badge', vienixSettings.imageAiIconVisible === false);
   }
 
   // Theme & Settings
@@ -2234,7 +2241,7 @@
       } catch (_) {}
     }
 
-    if (typeof isWysiwygActive !== 'undefined' && isWysiwygActive && typeof syncPreviewToMarkdown === 'function') {
+    if ((typeof isClassicMode === 'undefined' || !isClassicMode) && typeof isWysiwygActive !== 'undefined' && isWysiwygActive && typeof syncPreviewToMarkdown === 'function') {
       syncPreviewToMarkdown(true);
     }
     if (!activeEl) return;
@@ -4091,7 +4098,7 @@ function exportDocument(format) {
 
     // 3. معالجة وتطهير حاويات الصور ومقابض التحجيم لإنتاج كود نظيف وأبعاد دقيقة
     clone.querySelectorAll('.image-resizer-wrapper').forEach((wrapper) => {
-      wrapper.querySelectorAll('.image-resizer-toolbar, .resizer-handle').forEach((el) => el.remove());
+      wrapper.querySelectorAll('.image-resizer-toolbar, .resizer-handle, .resizer-corner-rotate-handle, .image-ai-trigger-btn').forEach((el) => el.remove());
 
       const img = wrapper.querySelector('img');
       if (img) {
@@ -14730,6 +14737,27 @@ function exportDocument(format) {
       wrapper.appendChild(img);
       wrapper.insertAdjacentHTML('beforeend', handlesHtml);
 
+      if (!isEmojiOrSticker) {
+        const aiBtn = document.createElement('button');
+        aiBtn.type = 'button';
+        aiBtn.className = 'image-ai-trigger-btn';
+        aiBtn.setAttribute('contenteditable', 'false');
+        aiBtn.title = 'محادثة AI مخصصة لهذه الصورة';
+        aiBtn.setAttribute('aria-label', 'اسأل AI عن هذه الصورة');
+        aiBtn.innerHTML = `<svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 4.7L18.5 9.5l-4.6 1.8L12 16l-1.9-4.7L5.5 9.5l4.6-1.8L12 3z"/></svg><span>ai</span>`;
+        ['mousedown', 'touchstart', 'pointerdown'].forEach((evtName) => {
+          aiBtn.addEventListener(evtName, (ev) => { ev.stopPropagation(); }, { passive: true });
+        });
+        aiBtn.addEventListener('click', (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          if (typeof window.triggerImageAiChatFromElement === 'function') {
+            window.triggerImageAiChatFromElement(img, container);
+          }
+        });
+        wrapper.appendChild(aiBtn);
+      }
+
       const sizeBadge = toolbar.querySelector('.resizer-size-badge');
       let currentRotation = parseInt(wrapper.getAttribute('data-rotation') || '0', 10);
 
@@ -14831,6 +14859,7 @@ function exportDocument(format) {
 
       // Select / Activate — حصرياً عند تفعيل وضع التحرير Edit Mode
       wrapper.addEventListener('click', (e) => {
+        if (e.target && e.target.closest && e.target.closest('.image-ai-trigger-btn')) return;
         if (!isWysiwygActive) return;
         e.stopPropagation();
         document.querySelectorAll('.image-resizer-wrapper.active').forEach((w) => {
@@ -14870,7 +14899,7 @@ function exportDocument(format) {
       // سحب الصورة أو الإيموجي بالماوس واللمس عندما يكون التحريك الحر مفعلاً
       const startFloatDrag = (e) => {
         if (!isWysiwygActive || !isFloatingMode) return;
-        if (e.target.closest('.image-resizer-toolbar, .resizer-handle, .resizer-rotate-handle, .resizer-corner-rotate-handle')) return;
+        if (e.target.closest('.image-resizer-toolbar, .resizer-handle, .resizer-rotate-handle, .resizer-corner-rotate-handle, .image-ai-trigger-btn')) return;
         e.preventDefault();
         e.stopPropagation();
 
@@ -15104,6 +15133,306 @@ function exportDocument(format) {
       recordHistorySnapshot(true);
     }
   }
+
+  function normalizeImageMatchUrl(rawUrl) {
+    let s = String(rawUrl || '').trim();
+    if (!s) return '';
+    if (s.startsWith('<') && s.endsWith('>')) {
+      s = s.slice(1, -1).trim();
+    }
+    // Remove markdown optional title or dimension suffix e.g. 'url "title"' or 'url =300x'
+    s = s.replace(/\s+(?:"[^"]*"|'[^']*'|=\d+x\d*|\d+%|\d+px)\s*$/i, '').trim();
+    s = s.replace(/^vienix-image:\/\//i, 'vienix-img://');
+    return s;
+  }
+
+  function buildFenceRanges(text) {
+    const ranges = [];
+    const lines = String(text || '').split('\n');
+    let offset = 0;
+    let activeFenceChar = null;
+    let fenceStart = -1;
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      const m = line.match(/^\s*(`{3,}|~{3,})/);
+      if (m) {
+        const ch = m[1][0];
+        if (!activeFenceChar) {
+          activeFenceChar = ch;
+          fenceStart = offset;
+        } else if (activeFenceChar === ch && line.trim().length <= m[1].length + 2) {
+          ranges.push([fenceStart, offset + line.length]);
+          activeFenceChar = null;
+          fenceStart = -1;
+        }
+      }
+      offset += line.length + 1;
+    }
+    if (activeFenceChar && fenceStart !== -1) {
+      ranges.push([fenceStart, offset]);
+    }
+    return ranges;
+  }
+
+  function isOffsetInsideRanges(offset, ranges) {
+    for (let i = 0; i < ranges.length; i++) {
+      if (offset >= ranges[i][0] && offset <= ranges[i][1]) return true;
+    }
+    return false;
+  }
+
+  function isEmojiOrStickerElement(imgEl) {
+    if (!imgEl) return true;
+    if (imgEl.closest('.mermaid') || imgEl.closest('.diagram-zoom-controls')) return true;
+    const src = imgEl.getAttribute('src') || '';
+    return imgEl.classList.contains('inline-emoji') ||
+      !!imgEl.closest('.is-emoji-wrapper') ||
+      src.includes('assets/icons/emojis/') ||
+      src.includes('assets/icons/twemoji/');
+  }
+
+  async function resolveImagePartForAi(imgEl, rawSrc, attachmentId) {
+    const parseDataUrl = (dUrl) => {
+      if (!dUrl || !dUrl.startsWith('data:image/')) return null;
+      const mm = dUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+      if (!mm) return null;
+      return { mimeType: mm[1], base64: mm[2], dataUrl: dUrl };
+    };
+
+    if (attachmentId && window.VienixImages && typeof window.VienixImages.getImage === 'function') {
+      const stored = window.VienixImages.getImage(attachmentId);
+      const parsed = parseDataUrl(stored);
+      if (parsed && parsed.mimeType !== 'image/svg+xml') {
+        return { part: { mimeType: parsed.mimeType, base64: parsed.base64 }, thumbUrl: parsed.dataUrl };
+      }
+    }
+
+    if (rawSrc && rawSrc.startsWith('data:image/')) {
+      const parsedInline = parseDataUrl(rawSrc);
+      if (parsedInline && parsedInline.mimeType !== 'image/svg+xml') {
+        return { part: { mimeType: parsedInline.mimeType, base64: parsedInline.base64 }, thumbUrl: parsedInline.dataUrl };
+      }
+    }
+
+    // Fallback: capture rendered pixels from <img> via canvas (scaled <= 1600px)
+    try {
+      if (imgEl && (imgEl.naturalWidth > 0 || imgEl.width > 0)) {
+        let w = imgEl.naturalWidth || imgEl.width;
+        let h = imgEl.naturalHeight || imgEl.height;
+        const maxSide = 1600;
+        if (w > maxSide || h > maxSide) {
+          const ratio = Math.min(maxSide / w, maxSide / h);
+          w = Math.max(1, Math.round(w * ratio));
+          h = Math.max(1, Math.round(h * ratio));
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(imgEl, 0, 0, w, h);
+          const jpegUrl = canvas.toDataURL('image/jpeg', 0.88);
+          const parsedCanvas = parseDataUrl(jpegUrl);
+          if (parsedCanvas) {
+            return { part: { mimeType: parsedCanvas.mimeType, base64: parsedCanvas.base64 }, thumbUrl: parsedCanvas.dataUrl };
+          }
+        }
+      }
+    } catch (_) {}
+
+    // Fallback 2: fetch blob directly if accessible
+    if (rawSrc && (rawSrc.startsWith('blob:') || /^https?:\/\//i.test(rawSrc) || rawSrc.startsWith('./') || rawSrc.startsWith('/'))) {
+      try {
+        const res = await fetch(rawSrc);
+        if (res.ok) {
+          const blob = await res.blob();
+          const dataUrl = await new Promise((resolve, reject) => {
+            const r = new FileReader();
+            r.onload = () => resolve(String(r.result || ''));
+            r.onerror = reject;
+            r.readAsDataURL(blob);
+          });
+          const parsedFetched = parseDataUrl(dataUrl);
+          if (parsedFetched && parsedFetched.mimeType !== 'image/svg+xml') {
+            return { part: { mimeType: parsedFetched.mimeType, base64: parsedFetched.base64 }, thumbUrl: parsedFetched.dataUrl };
+          }
+        }
+      } catch (_) {}
+    }
+
+    return { part: null, thumbUrl: rawSrc || '' };
+  }
+
+  window.triggerImageAiChatFromElement = async function (imgEl, containerRoot) {
+    if (!imgEl) return;
+    const root = containerRoot || (isClassicMode ? classicOutput : previewContent) || document;
+    const contentImgs = Array.from(root.querySelectorAll('img')).filter((el) => !isEmojiOrStickerElement(el));
+    const globalIdx = Math.max(0, contentImgs.indexOf(imgEl));
+
+    const attachmentId = imgEl.getAttribute('data-attachment-id') || '';
+    const attachmentUrl = imgEl.getAttribute('data-attachment-url') || (attachmentId ? `vienix-img://${attachmentId}` : '');
+    const rawSrc = imgEl.getAttribute('src') || '';
+    const canonicalUrl = attachmentUrl || rawSrc;
+    const normTarget = normalizeImageMatchUrl(canonicalUrl);
+
+    let sameUrlIdx = 0;
+    for (let i = 0; i < globalIdx; i++) {
+      const other = contentImgs[i];
+      const oAtt = other.getAttribute('data-attachment-url') || (other.getAttribute('data-attachment-id') ? `vienix-img://${other.getAttribute('data-attachment-id')}` : '');
+      const oNorm = normalizeImageMatchUrl(oAtt || other.getAttribute('src') || '');
+      if (oNorm && oNorm === normTarget) sameUrlIdx++;
+    }
+
+    const resolved = await resolveImagePartForAi(imgEl, rawSrc, attachmentId);
+    const keySource = attachmentId ? `id:${attachmentId}#${sameUrlIdx}` : `url:${normTarget.slice(0, 120)}#${sameUrlIdx}`;
+
+    if (typeof window.openAiChatWithImage === 'function') {
+      window.openAiChatWithImage({
+        imageKey: keySource,
+        attachmentId,
+        attachmentUrl,
+        rawSrc,
+        matchUrl: normTarget,
+        alt: (imgEl.getAttribute('alt') || 'صورة').trim(),
+        globalIdx,
+        sameUrlIdx,
+        thumbUrl: resolved.thumbUrl || rawSrc,
+        imagePart: resolved.part
+      });
+    }
+  };
+
+  window.insertContentBelowTargetImage = function (target, replyContent) {
+    const cleanContent = String(replyContent || '').trim();
+    if (!cleanContent) return { ok: false, reason: 'empty' };
+
+    if ((typeof isClassicMode === 'undefined' || !isClassicMode) && typeof isWysiwygActive !== 'undefined' && isWysiwygActive && typeof syncPreviewToMarkdown === 'function') {
+      syncPreviewToMarkdown(true);
+    }
+
+    const activeEd = (typeof isClassicMode !== 'undefined' && isClassicMode) ? (classicEditor || editor) : editor;
+    if (!activeEd) return { ok: false, reason: 'no-editor' };
+
+    const text = activeEd.value || '';
+    const fenceRanges = buildFenceRanges(text);
+    const imgTokenRegex = /!\[([^\]]*)\]\(([^\)\r\n]+)\)|<img\b([^>]*)>/gi;
+
+    const targetUrl = normalizeImageMatchUrl(target && (target.matchUrl || target.attachmentUrl || target.rawSrc));
+    const targetSameIdx = (target && typeof target.sameUrlIdx === 'number') ? target.sameUrlIdx : 0;
+    const targetGlobalIdx = (target && typeof target.globalIdx === 'number') ? target.globalIdx : -1;
+
+    const perUrlCount = {};
+    let globalCounter = 0;
+    let exactMatch = null;
+    let firstUrlMatch = null;
+    let globalIdxMatch = null;
+
+    let m;
+    while ((m = imgTokenRegex.exec(text)) !== null) {
+      if (isOffsetInsideRanges(m.index, fenceRanges)) continue;
+
+      let tokenUrl = '';
+      if (m[2] !== undefined) {
+        tokenUrl = normalizeImageMatchUrl(m[2]);
+      } else if (m[3] !== undefined) {
+        const attrsStr = m[3];
+        const attUrlMatch = attrsStr.match(/data-attachment-url=["']([^"']+)["']/i);
+        const attIdMatch = attrsStr.match(/data-attachment-id=["']([^"']+)["']/i);
+        const srcMatch = attrsStr.match(/\bsrc=["']([^"']+)["']/i);
+        tokenUrl = normalizeImageMatchUrl(
+          (attUrlMatch && attUrlMatch[1]) ||
+          (attIdMatch && ('vienix-img://' + attIdMatch[1])) ||
+          (srcMatch && srcMatch[1]) ||
+          ''
+        );
+      }
+
+      const curTokenUrlLower = tokenUrl.toLowerCase();
+      if (
+        curTokenUrlLower.includes('assets/icons/emojis/') ||
+        curTokenUrlLower.includes('assets/icons/twemoji/') ||
+        curTokenUrlLower.startsWith('vienix-arrow:') ||
+        curTokenUrlLower.startsWith('arrow:') ||
+        (m[3] && /class=["'][^"']*inline-emoji/i.test(m[3]))
+      ) {
+        continue;
+      }
+
+      const tokenEnd = m.index + m[0].length;
+      const curSameIdx = perUrlCount[tokenUrl] || 0;
+      if (tokenUrl) perUrlCount[tokenUrl] = curSameIdx + 1;
+
+      const isUrlMatched = !!(targetUrl && tokenUrl && tokenUrl === targetUrl);
+      if (isUrlMatched) {
+        if (!firstUrlMatch) firstUrlMatch = { start: m.index, end: tokenEnd };
+        if (curSameIdx === targetSameIdx && !exactMatch) {
+          exactMatch = { start: m.index, end: tokenEnd };
+        }
+      }
+      if (globalCounter === targetGlobalIdx && !globalIdxMatch) {
+        globalIdxMatch = { start: m.index, end: tokenEnd };
+      }
+      globalCounter++;
+    }
+
+    const chosen = exactMatch || firstUrlMatch || globalIdxMatch;
+    let newText = '';
+    let insertMode = 'below-image';
+
+    if (chosen) {
+      const nextNl = text.indexOf('\n', chosen.end);
+      const lineEnd = nextNl === -1 ? text.length : nextNl;
+      const sameLineTail = text.slice(chosen.end, lineEnd);
+      const isWrapperOnlyTail = /^(?:\s|<\/(?:div|p|figure|span|center|a)\s*>|\)|\]\([^\)\r\n]*\)|<!--[^>]*-->)*$/i.test(sameLineTail);
+      let insertPos = isWrapperOnlyTail ? lineEnd : chosen.end;
+      if (isWrapperOnlyTail) {
+        while (insertPos < text.length) {
+          const nextCloseLine = text.slice(insertPos).match(/^[ \t]*\r?\n[ \t]*<\/(?:div|figure|center|p)>[ \t]*(?=\r?\n|$)/i);
+          if (!nextCloseLine) break;
+          insertPos += nextCloseLine[0].length;
+        }
+      }
+
+      const before = text.slice(0, insertPos);
+      const rawAfter = text.slice(insertPos);
+      const after = isWrapperOnlyTail ? rawAfter : rawAfter.replace(/^[ \t]+/, '');
+
+      const prevNls = (before.match(/\n*$/) || [''])[0].length;
+      const sepBefore = prevNls >= 2 ? '' : (prevNls === 1 ? '\n' : '\n\n');
+
+      const hasAfterContent = after.replace(/^\s+/, '').length > 0;
+      let sepAfter = '';
+      if (hasAfterContent) {
+        const nextNls = (after.match(/^\n*/) || [''])[0].length;
+        sepAfter = nextNls >= 2 ? '' : (nextNls === 1 ? '\n' : '\n\n');
+      }
+
+      newText = before + sepBefore + cleanContent + sepAfter + after;
+    } else {
+      insertMode = 'fallback-cursor';
+      const start = activeEd.selectionStart || text.length;
+      const end = activeEd.selectionEnd || text.length;
+      const before = text.substring(0, start);
+      const after = text.substring(end);
+      const sepBefore = (before.length > 0 && !before.endsWith('\n')) ? '\n\n' : '';
+      const sepAfter = after.length > 0 && !after.startsWith('\n') ? '\n\n' : '';
+      newText = before + sepBefore + cleanContent + sepAfter + after;
+    }
+
+    if (typeof recordHistorySnapshot === 'function') recordHistorySnapshot(true);
+    if (editor) editor.value = newText;
+    if (typeof classicEditor !== 'undefined' && classicEditor) classicEditor.value = newText;
+    if (typeof setChamberContent === 'function') setChamberContent(activeChamber, newText);
+    if (typeof recordHistorySnapshot === 'function') recordHistorySnapshot(true);
+
+    if (typeof renderMarkdown === 'function') renderMarkdown();
+    if (typeof isClassicMode !== 'undefined' && isClassicMode && typeof renderClassicMarkdown === 'function') {
+      renderClassicMarkdown();
+    }
+    if (typeof updateChambersUI === 'function') updateChambersUI();
+
+    return { ok: true, mode: insertMode };
+  };
 
   function escapeHtml(text) {
     if (!text) return '';
@@ -15826,6 +16155,7 @@ function exportDocument(format) {
             node.classList.contains('img-resize-handle') ||
             node.classList.contains('image-action-overlay') ||
             node.classList.contains('image-resizer-toolbar') ||
+            node.classList.contains('image-ai-trigger-btn') ||
             node.classList.contains('arrow-resizer-toolbar') ||
             node.classList.contains('table-resizer-toolbar') ||
             node.classList.contains('resizer-handle') ||
@@ -16321,7 +16651,7 @@ function exportDocument(format) {
         clone.querySelectorAll(
           '.image-resizer-toolbar, .arrow-resizer-toolbar, .table-resizer-toolbar, [data-vienix-table-toolbar], ' +
           '.resizer-handle, .resizer-corner-rotate-handle, .resizer-size-badge, .resizer-btn, .resizer-divider, ' +
-          '.wysiwyg-floating-toolbar, .diagram-zoom-controls, .code-copy-btn, .img-resize-handle, .image-action-overlay, .vienix-link-embed-btn, ' +
+          '.wysiwyg-floating-toolbar, .diagram-zoom-controls, .code-copy-btn, .img-resize-handle, .image-action-overlay, .image-ai-trigger-btn, .vienix-link-embed-btn, ' +
           '.pronunciation-speaker-btn, .pronunciation-trans-btn, .inline-translation-box, ' +
           '.pronunciation-floating-pill, .word-trans-bubble, .itb-loading, .itb-text, .bilingual-trans-tag'
         ).forEach(el => el.remove());
@@ -20596,6 +20926,7 @@ function exportDocument(format) {
         'globalBilingualTranslation', 'voiceName', 'ghostIcons', 'pronIconsVisible', 'pronIconsOpacity', 'pronIconsOffsetY'
       ]);
     } else if (tab === 'ai') {
+      resetKeys(['imageAiIconVisible']);
       window.stageSettingsStorageWrite('vienix_ai_enabled', 'true');
       window.stageSettingsStorageWrite('vienix_ai_model', 'gemini-2.5-flash');
       window.stageSettingsStorageWrite('vienix_standalone_ai_enabled', 'true');
@@ -20929,6 +21260,9 @@ function exportDocument(format) {
     if (googleKey) googleKey.value = s.googleTtsKey || '';
     const groqKey = document.getElementById('s-groq-key');
     if (groqKey) groqKey.value = s.groqKey || '';
+
+    const imgAiBadgeChk = document.getElementById('s-image-ai-icon-visible');
+    if (imgAiBadgeChk) imgAiBadgeChk.checked = s.imageAiIconVisible !== false;
   }
 
   window.exportSettings = function () {

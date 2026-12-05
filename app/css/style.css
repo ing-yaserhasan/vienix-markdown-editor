@@ -9143,7 +9143,84 @@ body.wysiwyg-active .image-resizer-wrapper.active .image-resizer-toolbar {
   cursor: grabbing !important;
 }
 
-/* Ù…Ù‚Ø¨Ø¶ ØªØ¯ÙˆÙŠØ± Ø¨Ø¬Ø§Ù†Ø¨ Ø§Ù„Ø²Ø§ÙˆÙŠØ© Ù„ØªØ¯ÙˆÙŠØ± ÙŠØ¯ÙˆÙŠ Ø­Ø± Ø¹Ù„Ù‰ Ù…Ø²Ø§Ø¬ Ø§Ù„Ù…Ø³ØªØ®Ø¯Ù… */
+/* أيقونة ai الفضية الصغيرة الهادئة على زاوية الصورة */
+.image-ai-trigger-btn {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 25;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 20px;
+  min-width: 26px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: rgba(241, 245, 249, 0.78);
+  border: 1px solid rgba(203, 213, 225, 0.85);
+  color: #94a3b8;
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  line-height: 1;
+  text-transform: lowercase;
+  cursor: pointer;
+  opacity: 0.76;
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+  transition: opacity 0.16s ease, background 0.16s ease, color 0.16s ease, border-color 0.16s ease, transform 0.14s ease;
+  pointer-events: auto;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.image-ai-trigger-btn svg {
+  width: 10px;
+  height: 10px;
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+
+.image-ai-trigger-btn:hover,
+.image-ai-trigger-btn:focus-visible {
+  opacity: 1;
+  background: rgba(226, 232, 240, 0.96);
+  color: #475569;
+  border-color: #94a3b8;
+  transform: scale(1.04);
+}
+
+[data-theme="dark"] .image-ai-trigger-btn {
+  background: rgba(30, 41, 59, 0.66);
+  border-color: rgba(148, 163, 184, 0.34);
+  color: #94a3b8;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
+}
+
+[data-theme="dark"] .image-ai-trigger-btn:hover,
+[data-theme="dark"] .image-ai-trigger-btn:focus-visible {
+  opacity: 1;
+  background: rgba(51, 65, 85, 0.92);
+  color: #e2e8f0;
+  border-color: rgba(203, 213, 225, 0.6);
+}
+
+body.hide-image-ai-badge .image-ai-trigger-btn,
+.image-resizer-wrapper.is-emoji-wrapper .image-ai-trigger-btn {
+  display: none !important;
+  pointer-events: none !important;
+}
+
+@media print {
+  .image-ai-trigger-btn {
+    display: none !important;
+  }
+}
+
+/* مقبض التدوير يدوي بجانب الزاوية لتدوير يدوي حر على مزاج المستخدم */
 .resizer-corner-rotate-handle {
   position: absolute;
   top: -16px;
@@ -10603,6 +10680,7 @@ body.wysiwyg-active .arrow-resizer-wrapper.active .resizer-corner-rotate-handle 
 /* Bubble Actions */
 .ai-bubble-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   margin-top: 8px;
   padding-top: 8px;
@@ -10610,11 +10688,13 @@ body.wysiwyg-active .arrow-resizer-wrapper.active .resizer-corner-rotate-handle 
 }
 
 .ai-insert-btn,
-.ai-copy-btn {
+.ai-copy-btn,
+.ai-insert-below-img-btn,
+.ai-colorize-btn {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 4px 10px;
+  padding: 5px 10px;
   border-radius: 8px;
   border: 1px solid var(--border-color, #e2e8f0);
   background: var(--bg-primary, #ffffff);
@@ -10624,6 +10704,42 @@ body.wysiwyg-active .arrow-resizer-wrapper.active .resizer-corner-rotate-handle 
   cursor: pointer;
   transition: all 0.15s;
   font-family: inherit;
+}
+
+.ai-insert-below-img-btn {
+  background: rgba(99, 102, 241, 0.1);
+  color: #4f46e5;
+  border-color: rgba(99, 102, 241, 0.34);
+  font-weight: 700;
+}
+
+.ai-insert-below-img-btn:hover {
+  background: #4f46e5;
+  color: #ffffff;
+  border-color: #4f46e5;
+}
+
+.ai-colorize-btn {
+  background: rgba(236, 72, 153, 0.08);
+  color: #db2777;
+  border-color: rgba(236, 72, 153, 0.28);
+}
+
+.ai-colorize-btn:hover:not(:disabled) {
+  background: rgba(236, 72, 153, 0.16);
+  color: #be185d;
+  border-color: rgba(236, 72, 153, 0.45);
+}
+
+.ai-colorize-btn.is-colored {
+  background: rgba(22, 163, 74, 0.1);
+  color: #15803d;
+  border-color: rgba(22, 163, 74, 0.35);
+}
+
+.ai-colorize-btn:disabled {
+  opacity: 0.65;
+  cursor: wait;
 }
 
 .ai-insert-btn:hover {
@@ -10639,10 +10755,101 @@ body.wysiwyg-active .arrow-resizer-wrapper.active .resizer-corner-rotate-handle 
 }
 
 .ai-insert-btn svg,
-.ai-copy-btn svg {
+.ai-copy-btn svg,
+.ai-insert-below-img-btn svg,
+.ai-colorize-btn svg {
   width: 13px;
   height: 13px;
   flex-shrink: 0;
+}
+
+/* Image Context Preview Pill & Quick Action Chips */
+.ai-ctx-img-thumb {
+  width: 38px;
+  height: 38px;
+  border-radius: 7px;
+  object-fit: cover;
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  background: #ffffff;
+  flex-shrink: 0;
+}
+
+.ai-image-quick-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--border-color, #e2e8f0);
+  background: rgba(248, 250, 252, 0.92);
+}
+
+.ai-image-quick-chip {
+  border: 1px solid var(--border-color, #cbd5e1);
+  background: #ffffff;
+  color: var(--text-primary, #334155);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ai-image-quick-chip:hover {
+  border-color: rgba(99, 102, 241, 0.45);
+  background: rgba(99, 102, 241, 0.08);
+  color: #4f46e5;
+}
+
+.ai-image-quick-chip.is-color-chip {
+  border-color: rgba(236, 72, 153, 0.35);
+  background: rgba(236, 72, 153, 0.06);
+  color: #be185d;
+}
+
+.ai-image-quick-chip.is-color-chip:hover {
+  background: rgba(236, 72, 153, 0.14);
+  border-color: rgba(236, 72, 153, 0.55);
+}
+
+.ai-key-warning-inline {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(245, 158, 11, 0.1);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  color: #92400e;
+  font-size: 12.5px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+[data-theme='dark'] .ai-key-warning-inline {
+  background: rgba(245, 158, 11, 0.15);
+  color: #fde68a;
+}
+
+[data-theme='dark'] .ai-image-quick-bar {
+  background: #131c2e;
+  border-top-color: #334155;
+}
+
+[data-theme='dark'] .ai-image-quick-chip {
+  background: #1e293b;
+  border-color: #334155;
+  color: #e2e8f0;
+}
+
+[data-theme='dark'] .ai-image-quick-chip.is-color-chip {
+  background: rgba(236, 72, 153, 0.14);
+  border-color: rgba(244, 114, 182, 0.4);
+  color: #f9a8d4;
 }
 
 /* Typing Indicator */
@@ -10959,10 +11166,30 @@ body.wysiwyg-active .arrow-resizer-wrapper.active .resizer-corner-rotate-handle 
 }
 
 [data-theme='dark'] .ai-insert-btn,
-[data-theme='dark'] .ai-copy-btn {
+[data-theme='dark'] .ai-copy-btn,
+[data-theme='dark'] .ai-insert-below-img-btn,
+[data-theme='dark'] .ai-colorize-btn {
   background: var(--bg-secondary, #1e293b);
   border-color: var(--border-color, #334155);
   color: var(--text-secondary, #94a3b8);
+}
+
+[data-theme='dark'] .ai-insert-below-img-btn {
+  background: rgba(99, 102, 241, 0.22);
+  border-color: rgba(129, 140, 248, 0.4);
+  color: #c7d2fe;
+}
+
+[data-theme='dark'] .ai-colorize-btn {
+  background: rgba(236, 72, 153, 0.16);
+  border-color: rgba(244, 114, 182, 0.35);
+  color: #f9a8d4;
+}
+
+[data-theme='dark'] .ai-colorize-btn.is-colored {
+  background: rgba(22, 163, 74, 0.18);
+  border-color: rgba(74, 222, 128, 0.35);
+  color: #86efac;
 }
 
 [data-theme='dark'] .ai-key-card {
@@ -13191,7 +13418,7 @@ body:not(.wysiwyg-active) .image-resizer-wrapper.is-emoji-wrapper img,
   }
 
   /* العناصر المضمنة داخل النصوص (منع قاعدة * من إرجاع خط Tajawal على span و strong و em وعبارات النطق) */
-  body.edgeever-preview-mode #preview-output .markdown-body :is(a, strong, b, em, i, u, s, del, ins, mark, small, sub, sup, span, li > span):not(.mermaid):not(.mermaid *):not(.mermaid-wrapper):not(.mermaid-wrapper *):not(pre):not(pre *):not(code):not(code *):not(kbd):not(samp):not(.vienix-arrow):not(.arrow-anchor):not(.arrow-resizer-wrapper):not(.arrow-resizer-wrapper *):not(.image-resizer-toolbar):not(.image-resizer-toolbar *):not(.resizer-size-badge):not(.itb-outer-wrapper):not(.itb-outer-wrapper *):not(.inline-translation-box):not(.inline-translation-box *):not(.pronunciation-speaker-btn):not(.pronunciation-speaker-btn *):not(.pronunciation-trans-btn):not(.pronunciation-trans-btn *):not(.diagram-zoom-controls):not(.diagram-zoom-controls *):not(.code-copy-btn):not(.code-copy-btn *) {
+  body.edgeever-preview-mode #preview-output .markdown-body :is(a, strong, b, em, i, u, s, del, ins, mark, small, sub, sup, span, li > span):not(.mermaid):not(.mermaid *):not(.mermaid-wrapper):not(.mermaid-wrapper *):not(pre):not(pre *):not(code):not(code *):not(kbd):not(samp):not(.vienix-arrow):not(.arrow-anchor):not(.arrow-resizer-wrapper):not(.arrow-resizer-wrapper *):not(.image-resizer-toolbar):not(.image-resizer-toolbar *):not(.image-ai-trigger-btn):not(.image-ai-trigger-btn *):not(.resizer-size-badge):not(.itb-outer-wrapper):not(.itb-outer-wrapper *):not(.inline-translation-box):not(.inline-translation-box *):not(.pronunciation-speaker-btn):not(.pronunciation-speaker-btn *):not(.pronunciation-trans-btn):not(.pronunciation-trans-btn *):not(.diagram-zoom-controls):not(.diagram-zoom-controls *):not(.code-copy-btn):not(.code-copy-btn *) {
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, ui-sans-serif, system-ui, sans-serif !important;
     font-variant: none;
     font-kerning: auto;
