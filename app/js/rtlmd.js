@@ -2817,6 +2817,7 @@ function exportDocument(format) {
 
   // Render Markdown with Mermaid & Syntax Highlighting
   function renderMarkdown() {
+    clearTimeout(wysiwygDebounceTimer);
     // تطهير فوري من أي أسطر أرقام أو مقاسات مسربة من أشرطة الأدوات
     if (editor && editor.value && typeof cleanToolbarResidue === 'function') {
       const sanitized = cleanToolbarResidue(editor.value);
@@ -2947,8 +2948,12 @@ function exportDocument(format) {
     }
 
     editorModifiedSinceWysiwygSync = false;
+    wysiwygDomDirty = false;
     lastWysiwygCaretRange = null;
     if (editor) lastSyncedWysiwygMd = editor.value;
+    if (typeof wysiwygMutationObserverRef !== 'undefined' && wysiwygMutationObserverRef) {
+      wysiwygMutationObserverRef.takeRecords();
+    }
   }
 
   // المحافظة الذكية على الأسطر والفواصل الفارغة في المعاينة كما يكتبها المستخدم في المحرر دون تخريب الأكواد
@@ -3756,7 +3761,7 @@ function exportDocument(format) {
     const previewSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>';
 
     if (mode === 'editor') {
-      if (typeof isWysiwygActive !== 'undefined' && isWysiwygActive && typeof syncPreviewToMarkdown === 'function') {
+      if (typeof isWysiwygActive !== 'undefined' && isWysiwygActive && !editorModifiedSinceWysiwygSync && typeof wysiwygDomDirty !== 'undefined' && wysiwygDomDirty && typeof syncPreviewToMarkdown === 'function') {
         syncPreviewToMarkdown(true);
       }
       const dock = document.getElementById('floating-dock-wrapper');
@@ -3788,7 +3793,7 @@ function exportDocument(format) {
       document.getElementById('mobile-tab-preview')?.classList.add('active');
       // في وضع التحرير المباشر: لا نُعيد تصيير المعاينة إذا لم يُعدّل المحرر، حتى لا تُمحى أي تغييرات حية
       if (typeof isWysiwygActive !== 'undefined' && isWysiwygActive && !editorModifiedSinceWysiwygSync && (lastSyncedWysiwygMd === null || (editor && editor.value === lastSyncedWysiwygMd))) {
-        if (typeof syncPreviewToMarkdown === 'function') syncPreviewToMarkdown(true);
+        if (typeof wysiwygDomDirty !== 'undefined' && wysiwygDomDirty && typeof syncPreviewToMarkdown === 'function') syncPreviewToMarkdown(true);
       } else {
         renderMarkdown();
       }
@@ -3806,7 +3811,7 @@ function exportDocument(format) {
       }
     } else {
       // Split mode (Default)
-      if (typeof isWysiwygActive !== 'undefined' && isWysiwygActive && typeof syncPreviewToMarkdown === 'function') {
+      if (typeof isWysiwygActive !== 'undefined' && isWysiwygActive && !editorModifiedSinceWysiwygSync && typeof wysiwygDomDirty !== 'undefined' && wysiwygDomDirty && typeof syncPreviewToMarkdown === 'function') {
         syncPreviewToMarkdown(true);
       }
       if (cycleBtn) {
@@ -16048,6 +16053,9 @@ function exportDocument(format) {
   let isWysiwygSyncing = false;
   let isWysiwygComposing = false;
   let editorModifiedSinceWysiwygSync = false;
+  let wysiwygDomDirty = false;
+  let wysiwygMutationObserverRef = null;
+  let _isInternalMobileKbFocusSwap = false;
   let lastSyncedWysiwygMd = null;
   let lastWysiwygCaretRange = null;
   let _isFixingTaskCaret = false;
@@ -16803,6 +16811,7 @@ function exportDocument(format) {
         if (classicEditor) classicEditor.value = md;
         lastSyncedWysiwygMd = md;
         editorModifiedSinceWysiwygSync = false;
+        wysiwygDomDirty = false;
 
         // تحديث الإحصائيات والحجرة النشطة
         updateStats(md);
@@ -17829,13 +17838,167 @@ function exportDocument(format) {
 
     // ── نظام التحكم الذكي بلوحة مفاتيح الموبايل في وضع Edit ──
     // الكيبورد تظهر فقط عند النقر القصير (وضع المؤشر) ولا تظهر عند تحديد النص للتنسيق
-    if ('ontouchstart' in window || navigator.maxTouchPoints > 0) {
+    // مع تمرير تلقائي ذكي يكشف المؤشر فقط إذا غطته الكيبورد المنبثقة دون تحريكه إن كان ظاهراً
+    const isTouchEnv = ('ontouchstart' in window || navigator.maxTouchPoints > 0);
+    let _kbBaselineWidth = window.innerWidth;
+    let _kbBaselineHeight = (window.visualViewport ? window.visualViewport.height : window.innerHeight) || window.innerHeight;
+    let _pendingCaretRevealDeadline = 0;
+    let _tapUserScrolled = false;
+    let _isAutoKeyboardScrolling = false;
+
+    const setPreviewKeyboardClearance = (px) => {
+      if (!previewContent) return;
+      const val = px > 0 ? Math.round(px) + 'px' : '0px';
+      previewContent.style.setProperty('--kb-bottom-clearance', val);
+    };
+
+    const getCaretViewportRect = () => {
+      const sel = window.getSelection();
+      if (!sel || sel.rangeCount === 0) return null;
+      const range = sel.getRangeAt(0);
+      if (!previewContent || !previewContent.contains(range.commonAncestorContainer)) return null;
+
+      const probe = range.cloneRange();
+      probe.collapse(true);
+
+      const rects = probe.getClientRects ? probe.getClientRects() : [];
+      for (let i = 0; i < rects.length; i++) {
+        const r = rects[i];
+        if (r && (r.height > 0 || r.width > 0) && (r.top !== 0 || r.bottom !== 0)) {
+          return { top: r.top, bottom: r.bottom || (r.top + 24), height: r.height || 24 };
+        }
+      }
+      const direct = probe.getBoundingClientRect ? probe.getBoundingClientRect() : null;
+      if (direct && (direct.height > 0 || direct.width > 0) && (direct.top !== 0 || direct.bottom !== 0)) {
+        return { top: direct.top, bottom: direct.bottom || (direct.top + 24), height: direct.height || 24 };
+      }
+
+      const sc = probe.startContainer;
+      const so = probe.startOffset;
+      if (sc && sc.nodeType === 3 && sc.textContent && sc.textContent.length > 0) {
+        try {
+          const charRange = document.createRange();
+          const from = so > 0 ? so - 1 : 0;
+          const to = Math.min(sc.textContent.length, from + 1);
+          charRange.setStart(sc, from);
+          charRange.setEnd(sc, to);
+          const cr = charRange.getBoundingClientRect();
+          if (cr && cr.height > 0 && (cr.top !== 0 || cr.bottom !== 0)) {
+            return { top: cr.top, bottom: cr.bottom, height: cr.height };
+          }
+        } catch (_) {}
+      }
+
+      const anchorEl = (sc && sc.nodeType === 1) ? sc : (sc ? sc.parentElement : null);
+      const targetEl = (anchorEl && anchorEl.closest)
+        ? (anchorEl.closest('p, li, h1, h2, h3, h4, h5, h6, blockquote, td, th, div') || anchorEl)
+        : null;
+      if (targetEl && previewContent.contains(targetEl)) {
+        const er = targetEl.getBoundingClientRect();
+        if (er && (er.height > 0 || er.top !== 0)) {
+          const lineH = Math.min(er.height || 28, 34);
+          return { top: er.top, bottom: er.top + lineH, height: lineH };
+        }
+      }
+      return null;
+    };
+
+    const syncPreviewKeyboardClearanceAndReveal = (allowTypingReveal = false) => {
+      if (!isTouchEnv || !isWysiwygActive || !preview || !previewContent) {
+        setPreviewKeyboardClearance(0);
+        return;
+      }
+      const curW = window.innerWidth;
+      const vv = window.visualViewport;
+      const vvTop = vv ? (vv.offsetTop || 0) : 0;
+      const vvHeight = vv ? vv.height : window.innerHeight;
+      const vvBottom = vvTop + vvHeight;
+
+      if (Math.abs(curW - _kbBaselineWidth) > 20) {
+        _kbBaselineWidth = curW;
+        _kbBaselineHeight = vvHeight;
+      }
+
+      const previewRect = preview.getBoundingClientRect();
+      if (previewRect.height <= 0 || previewRect.width <= 0) return;
+
+      const vvOverlayGap = Math.max(0, previewRect.bottom - vvBottom);
+      const layoutShrunkPx = Math.max(0, _kbBaselineHeight - vvHeight);
+      const isKeyboardOpen = (vvOverlayGap > 60) || (layoutShrunkPx > 90);
+
+      if (!isKeyboardOpen && document.activeElement !== previewContent) {
+        _kbBaselineHeight = Math.max(_kbBaselineHeight, vvHeight);
+      }
+
+      setPreviewKeyboardClearance(vvOverlayGap > 48 ? (vvOverlayGap + 48) : 0);
+
+      const isFocusedInPreview = document.activeElement === previewContent;
+      if (!isKeyboardOpen || !isFocusedInPreview) return;
+
+      const shouldReveal = allowTypingReveal || (Date.now() <= _pendingCaretRevealDeadline && !_tapUserScrolled);
+      if (!shouldReveal) return;
+
+      const sel = window.getSelection();
+      if (!sel || !sel.isCollapsed || sel.rangeCount === 0) return;
+
+      const caret = getCaretViewportRect();
+      if (!caret) return;
+
+      const visibleTop = Math.max(previewRect.top, vvTop) + 12;
+      const visibleBottom = Math.min(previewRect.bottom, vvBottom) - 28;
+      if (visibleBottom <= visibleTop) return;
+
+      if (caret.bottom > visibleBottom) {
+        let delta = Math.ceil(caret.bottom - visibleBottom);
+        const maxWithoutClippingTop = Math.floor(caret.top - visibleTop);
+        if (delta > maxWithoutClippingTop && maxWithoutClippingTop > 0 && caret.height > (visibleBottom - visibleTop)) {
+          delta = maxWithoutClippingTop;
+        }
+        if (delta > 0) {
+          _isAutoKeyboardScrolling = true;
+          preview.scrollTop += delta;
+          requestAnimationFrame(() => { _isAutoKeyboardScrolling = false; });
+        }
+      } else if (caret.top < visibleTop) {
+        const upDelta = Math.ceil(visibleTop - caret.top);
+        if (upDelta > 0) {
+          _isAutoKeyboardScrolling = true;
+          preview.scrollTop = Math.max(0, preview.scrollTop - upDelta);
+          requestAnimationFrame(() => { _isAutoKeyboardScrolling = false; });
+        }
+      }
+    };
+    window._syncPreviewKeyboardClearanceAndReveal = syncPreviewKeyboardClearanceAndReveal;
+
+    if (isTouchEnv) {
       let _kbTouchStartT = 0;
       let _kbTouchStartX = 0;
       let _kbTouchStartY = 0;
 
+      if (preview) {
+        preview.addEventListener('scroll', () => {
+          if (!_isAutoKeyboardScrolling && _pendingCaretRevealDeadline > Date.now()) {
+            _tapUserScrolled = true;
+          }
+        }, { passive: true });
+      }
+
+      const onViewportKbChange = () => {
+        if (!isWysiwygActive) {
+          setPreviewKeyboardClearance(0);
+          return;
+        }
+        syncPreviewKeyboardClearanceAndReveal(false);
+      };
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', onViewportKbChange, { passive: true });
+        window.visualViewport.addEventListener('scroll', onViewportKbChange, { passive: true });
+      }
+      window.addEventListener('resize', onViewportKbChange, { passive: true });
+
       previewContent.addEventListener('touchstart', function (e) {
         if (!isWysiwygActive) return;
+        _tapUserScrolled = false;
         const interactiveTarget = e.target && e.target.closest && e.target.closest(
           'input, button, a, select, textarea, .task-checkbox, .vienix-embed-wrapper, .diagram-zoom-controls, .code-copy-btn, .pronunciation-speaker-btn, .pronunciation-trans-btn'
         );
@@ -17845,6 +18008,12 @@ function exportDocument(format) {
           }
           _kbTouchStartT = 0;
           return;
+        }
+        // تحديث خط الأساس قبل انبثاق الكيبورد
+        if (previewContent.hasAttribute('inputmode') || document.activeElement !== previewContent) {
+          const vvNow = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+          _kbBaselineWidth = window.innerWidth;
+          _kbBaselineHeight = Math.max(_kbBaselineHeight, vvNow);
         }
         _kbTouchStartT = Date.now();
         _kbTouchStartX = e.touches[0].clientX;
@@ -17864,7 +18033,7 @@ function exportDocument(format) {
         const dy = e.changedTouches[0].clientY - _kbTouchStartY;
         const dist = Math.sqrt(dx * dx + dy * dy);
 
-        // نقرة قصيرة (< 350ms) بدون حركة (< 12px) = وضع المؤشر → نُظهر الكيبورد مع الحفاظ على موضع التمرير
+        // نقرة قصيرة (< 350ms) بدون حركة (< 12px) = وضع المؤشر → نُظهر الكيبورد ونكشف المؤشر فقط إن غطته الكيبورد
         if (dt < 350 && dist < 12) {
           setTimeout(function () {
             if (Date.now() - _lastTaskCheckboxTouchTime < 450) return;
@@ -17874,18 +18043,40 @@ function exportDocument(format) {
               const range = sel.getRangeAt(0).cloneRange();
               const prevContainerScroll = preview ? preview.scrollTop : 0;
               const prevWinY = window.scrollY || 0;
+              const hadInputModeNone = previewContent.hasAttribute('inputmode');
+              _pendingCaretRevealDeadline = Date.now() + 1000;
+              _tapUserScrolled = false;
               previewContent.removeAttribute('inputmode');
-              previewContent.blur();
-              if (preview) preview.scrollTop = prevContainerScroll;
-              setTimeout(function () {
+
+              if (hadInputModeNone) {
+                _isInternalMobileKbFocusSwap = true;
+                try { previewContent.blur(); } finally { _isInternalMobileKbFocusSwap = false; }
+                if (preview) {
+                  _isAutoKeyboardScrolling = true;
+                  preview.scrollTop = prevContainerScroll;
+                  requestAnimationFrame(() => { _isAutoKeyboardScrolling = false; });
+                }
+                setTimeout(function () {
+                  try { previewContent.focus({ preventScroll: true }); } catch (_) { previewContent.focus(); }
+                  try {
+                    sel.removeAllRanges();
+                    sel.addRange(range);
+                  } catch (_) {}
+                  if (preview) {
+                    _isAutoKeyboardScrolling = true;
+                    preview.scrollTop = prevContainerScroll;
+                    requestAnimationFrame(() => { _isAutoKeyboardScrolling = false; });
+                  }
+                  if (Math.abs((window.scrollY || 0) - prevWinY) > 1) window.scrollTo(0, prevWinY);
+                  syncPreviewKeyboardClearanceAndReveal(false);
+                  setTimeout(() => syncPreviewKeyboardClearanceAndReveal(false), 220);
+                  setTimeout(() => syncPreviewKeyboardClearanceAndReveal(false), 450);
+                }, 60);
+              } else {
                 try { previewContent.focus({ preventScroll: true }); } catch (_) { previewContent.focus(); }
-                try {
-                  sel.removeAllRanges();
-                  sel.addRange(range);
-                } catch (_) {}
-                if (preview) preview.scrollTop = prevContainerScroll;
-                if (Math.abs((window.scrollY || 0) - prevWinY) > 1) window.scrollTo(0, prevWinY);
-              }, 60);
+                syncPreviewKeyboardClearanceAndReveal(false);
+                setTimeout(() => syncPreviewKeyboardClearanceAndReveal(false), 180);
+              }
             }
           }, 80);
         }
@@ -17965,7 +18156,11 @@ function exportDocument(format) {
       // تمييز ترويسة المعاينة
       updatePreviewHeaderIndicator(true);
       editorModifiedSinceWysiwygSync = false;
+      wysiwygDomDirty = false;
       lastSyncedWysiwygMd = editor ? editor.value : null;
+      if (typeof wysiwygMutationObserverRef !== 'undefined' && wysiwygMutationObserverRef) {
+        wysiwygMutationObserverRef.takeRecords();
+      }
       try {
         document.execCommand('styleWithCSS', false, false);
       } catch (_) {}
@@ -17977,6 +18172,7 @@ function exportDocument(format) {
     } else {
       isWysiwygComposing = false;
       lastWysiwygCaretRange = null;
+      if (previewContent) previewContent.style.setProperty('--kb-bottom-clearance', '0px');
       document.body.classList.remove('wysiwyg-active');
       // إيقاف وضع التحرير المباشر
       if (btn) {
@@ -18012,8 +18208,10 @@ function exportDocument(format) {
         document.querySelectorAll('.table-resizer-toolbar, [data-vienix-table-toolbar]').forEach(el => el.remove());
       }
 
-      // مزامنة أخيرة للمحتوى المعدل
-      syncPreviewToMarkdown(true);
+      // مزامنة أخيرة للمحتوى المعدل (فقط إذا لم يكن المحرر النصي قد عُدِّل بعد آخر مزامنة أو حدث تحرير فعلي في المعاينة)
+      if (!editorModifiedSinceWysiwygSync && (wysiwygDomDirty || (previewContent && previewContent.contains(document.activeElement)))) {
+        syncPreviewToMarkdown(true);
+      }
 
       // استعادة وضع النطق إذا كان مفعلاً قبل التعديل
       if (window._pronWasActiveBeforeEdit) {
@@ -18550,6 +18748,7 @@ function exportDocument(format) {
 
       previewContent.addEventListener('input', (e) => {
         if (!isWysiwygActive) return;
+        wysiwygDomDirty = true;
 
         // رصد فوري لأي صور يتم إدراجها بمسارات blob عبر لوحة المفاتيح وتحويلها فوراً إلى مخزن VienixImages
         const blobImgs = previewContent.querySelectorAll('img[src^="blob:"]');
@@ -18589,6 +18788,9 @@ function exportDocument(format) {
         }
         if (!isWysiwygComposing) {
           syncPreviewToMarkdown(true);
+          if (typeof window._syncPreviewKeyboardClearanceAndReveal === 'function') {
+            requestAnimationFrame(() => window._syncPreviewKeyboardClearanceAndReveal(true));
+          }
         }
       });
 
@@ -18599,12 +18801,18 @@ function exportDocument(format) {
       previewContent.addEventListener('compositionend', () => {
         isWysiwygComposing = false;
         if (!isWysiwygActive) return;
+        wysiwygDomDirty = true;
         syncPreviewToMarkdown(true);
+        if (typeof window._syncPreviewKeyboardClearanceAndReveal === 'function') {
+          requestAnimationFrame(() => window._syncPreviewKeyboardClearanceAndReveal(true));
+        }
       });
 
       previewContent.addEventListener('blur', () => {
         isWysiwygComposing = false;
-        if (!isWysiwygActive) return;
+        if (_isInternalMobileKbFocusSwap) return;
+        if (previewContent) previewContent.style.setProperty('--kb-bottom-clearance', '0px');
+        if (!isWysiwygActive || !wysiwygDomDirty || editorModifiedSinceWysiwygSync) return;
         syncPreviewToMarkdown(true);
       });
 
@@ -18616,8 +18824,8 @@ function exportDocument(format) {
           '.wysiwyg-floating-toolbar, #wysiwyg-link-modal, #wysiwyg-color-popover, ' +
           '.image-resizer-toolbar, .arrow-resizer-toolbar, .table-resizer-toolbar, [data-vienix-table-toolbar], ' +
           '.resizer-handle, .resizer-corner-rotate-handle, .resizer-size-badge, .resizer-btn, .resizer-divider, ' +
-          '.diagram-zoom-controls, .code-copy-btn, .img-resize-handle, .image-action-overlay, .vienix-link-embed-btn, .vienix-embed-wrapper, ' +
-          '.word-trans-bubble, .pronunciation-floating-pill, .inline-translation-box, .vai-saved-audio-card'
+          '.diagram-zoom-controls, .code-copy-btn, .img-resize-handle, .image-action-overlay, .image-ai-trigger-btn, .vienix-link-embed-btn, .vienix-embed-wrapper, ' +
+          '.mermaid, .mermaid-wrapper, .word-trans-bubble, .pronunciation-floating-pill, .inline-translation-box, .vai-saved-audio-card'
         );
       };
 
@@ -18625,6 +18833,9 @@ function exportDocument(format) {
       if (typeof MutationObserver !== 'undefined') {
         const wysiwygMutationObserver = new MutationObserver((mutations) => {
           if (!isWysiwygActive || isWysiwygSyncing || isWysiwygComposing) return;
+          if (typeof isClassicMode !== 'undefined' && isClassicMode) return;
+          const activeEl = document.activeElement;
+          if ((editor && activeEl === editor) || (classicEditor && activeEl === classicEditor) || editorModifiedSinceWysiwygSync) return;
           const hasContentMutation = mutations.some((m) => {
             if (isInternalWysiwygUiNode(m.target)) return false;
             if (m.type === 'attributes' && ['class', 'contenteditable', 'inputmode', 'tabindex'].includes(m.attributeName)) {
@@ -18637,14 +18848,18 @@ function exportDocument(format) {
             return true;
           });
           if (!hasContentMutation || _wysiwygMutationQueued) return;
+          wysiwygDomDirty = true;
           _wysiwygMutationQueued = true;
           Promise.resolve().then(() => {
             _wysiwygMutationQueued = false;
-            if (isWysiwygActive && !isWysiwygSyncing && !isWysiwygComposing) {
+            const curActive = document.activeElement;
+            if ((editor && curActive === editor) || (classicEditor && curActive === classicEditor) || editorModifiedSinceWysiwygSync) return;
+            if (isWysiwygActive && !isWysiwygSyncing && !isWysiwygComposing && wysiwygDomDirty) {
               syncPreviewToMarkdown(true);
             }
           });
         });
+        wysiwygMutationObserverRef = wysiwygMutationObserver;
         wysiwygMutationObserver.observe(previewContent, {
           childList: true,
           subtree: true,
@@ -18655,14 +18870,14 @@ function exportDocument(format) {
       }
 
       document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'hidden' && isWysiwygActive) {
+        if (document.visibilityState === 'hidden' && isWysiwygActive && wysiwygDomDirty && !editorModifiedSinceWysiwygSync) {
           isWysiwygComposing = false;
           syncPreviewToMarkdown(true);
         }
       });
 
       window.addEventListener('pagehide', () => {
-        if (isWysiwygActive) {
+        if (isWysiwygActive && wysiwygDomDirty && !editorModifiedSinceWysiwygSync) {
           isWysiwygComposing = false;
           syncPreviewToMarkdown(true);
         }

@@ -5929,6 +5929,7 @@ body.hide-pron-phrase-icons .pronunciation-trans-btn {
   cursor: text;
   caret-color: var(--accent-color, #2563eb);
   min-height: 100%;
+  padding-bottom: var(--kb-bottom-clearance, 0px);
 }
 
 #preview-content.preview-editable>p:hover,
