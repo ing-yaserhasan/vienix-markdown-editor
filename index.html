@@ -30,7 +30,7 @@
   <link rel="stylesheet"
     href="https://fonts.googleapis.com/css2?family=Almarai:wght@400;700&family=Cairo:wght@400;600;700&family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&family=Noto+Naskh+Arabic:wght@400;500;600;700&family=Noto+Sans+Arabic:wght@300;400;500;600;700&family=Tajawal:wght@400;500;700;800&family=JetBrains+Mono:wght@400;500;600&family=Fira+Code:wght@400;500&display=swap">
   <link rel="stylesheet" href="assets/fonts/tajawal.css">
-  <link rel="stylesheet" href="app/css/style.css?v=obsidian114">
+  <link rel="stylesheet" href="app/css/style.css?v=obsidian115">
   <link rel="stylesheet" href="app/css/classic.css?v=obsidian4">
   <link rel="stylesheet" href="app/css/vienix-audio-ai.css?v=1.1">
   <link rel="stylesheet" href="app/css/vienix-standalone-ai.css?v=1.4">
@@ -5322,7 +5322,7 @@
         } else if (window._currentAiWordPinContext) {
           var pCtx = window._currentAiWordPinContext;
           if (window.VienixWordAiPins && typeof window.VienixWordAiPins.setSessionDraft === 'function') {
-            window.VienixWordAiPins.setSessionDraft(pCtx.fileKey, pCtx.normKey, msgs);
+            window.VienixWordAiPins.setSessionDraft(pCtx.fileKey, pCtx.pinId, msgs, pCtx);
           }
           var sbPin = document.getElementById('ai-chat-save-btn');
           if (sbPin) sbPin.classList.remove('is-saved');
@@ -5862,7 +5862,7 @@
         } else if (window._currentAiWordPinContext) {
           var pinCtx = window._currentAiWordPinContext;
           if (window.VienixWordAiPins && typeof window.VienixWordAiPins.setSessionDraft === 'function') {
-            window.VienixWordAiPins.setSessionDraft(pinCtx.fileKey, pinCtx.normKey, null);
+            window.VienixWordAiPins.setSessionDraft(pinCtx.fileKey, pinCtx.pinId, null);
           }
           var saveBtnPin = document.getElementById('ai-chat-save-btn');
           if (saveBtnPin) {
@@ -6123,7 +6123,7 @@
           } else if (window._currentAiWordPinContext) {
             var pCtx = window._currentAiWordPinContext;
             if (window.VienixWordAiPins && typeof window.VienixWordAiPins.setSessionDraft === 'function') {
-              window.VienixWordAiPins.setSessionDraft(pCtx.fileKey, pCtx.normKey, _aiMessages);
+              window.VienixWordAiPins.setSessionDraft(pCtx.fileKey, pCtx.pinId, _aiMessages, pCtx);
             }
             var sbPin = document.getElementById('ai-chat-save-btn');
             if (sbPin) {
@@ -6364,7 +6364,7 @@
         } else if (window._currentAiWordPinContext) {
           var pCtx = window._currentAiWordPinContext;
           if (window.VienixWordAiPins && typeof window.VienixWordAiPins.setSessionDraft === 'function') {
-            window.VienixWordAiPins.setSessionDraft(pCtx.fileKey, pCtx.normKey, _aiMessages);
+            window.VienixWordAiPins.setSessionDraft(pCtx.fileKey, pCtx.pinId, _aiMessages, pCtx);
           }
           var sbPin = document.getElementById('ai-chat-save-btn');
           if (sbPin) {
@@ -6898,8 +6898,12 @@
 
         window._currentAiWordPinContext = {
           fileKey: pinCtx.fileKey,
+          pinId: pinCtx.pinId || ('wp_' + pinCtx.normKey),
           word: (pinCtx.word || pinCtx.normKey).trim(),
           normKey: pinCtx.normKey,
+          occIndex: typeof pinCtx.occIndex === 'number' ? pinCtx.occIndex : 0,
+          prefix: typeof pinCtx.prefix === 'string' ? pinCtx.prefix : '',
+          suffix: typeof pinCtx.suffix === 'string' ? pinCtx.suffix : '',
           tempPinId: pinCtx.tempPinId || null
         };
 
@@ -6909,11 +6913,11 @@
         }
 
         var pinApi = window.VienixWordAiPins;
-        var savedEntry = (pinApi && typeof pinApi.getSavedPin === 'function')
-          ? pinApi.getSavedPin(pinCtx.fileKey, pinCtx.normKey)
+        var savedEntry = (pinApi && typeof pinApi.getSavedPinById === 'function')
+          ? pinApi.getSavedPinById(pinCtx.fileKey, window._currentAiWordPinContext.pinId)
           : null;
         var draftMsgs = (pinApi && typeof pinApi.getSessionDraft === 'function')
-          ? pinApi.getSessionDraft(pinCtx.fileKey, pinCtx.normKey)
+          ? pinApi.getSessionDraft(pinCtx.fileKey, window._currentAiWordPinContext.pinId)
           : null;
 
         var saveBtn = document.getElementById('ai-chat-save-btn');
@@ -7017,8 +7021,9 @@
           showAiToast('تعذر الوصول لوحدة حفظ الإشارات ⚠️', true);
           return;
         }
-        var res = window.VienixWordAiPins.savePinChat(pinCtx.fileKey, pinCtx.word, pinCtx.normKey, _aiMessages);
+        var res = window.VienixWordAiPins.savePinChat(pinCtx, _aiMessages);
         if (res && res.ok) {
+          if (res.pinId) pinCtx.pinId = res.pinId;
           var saveBtn = document.getElementById('ai-chat-save-btn');
           if (saveBtn) {
             saveBtn.classList.add('is-saved');
@@ -7035,7 +7040,7 @@
       window.handleAiChatPinDeleteClick = function () {
         var pinCtx = window._currentAiWordPinContext;
         if (!pinCtx || !window.VienixWordAiPins || typeof window.VienixWordAiPins.deletePinChat !== 'function') return;
-        window.VienixWordAiPins.deletePinChat(pinCtx.fileKey, pinCtx.normKey);
+        window.VienixWordAiPins.deletePinChat(pinCtx.fileKey, pinCtx.pinId);
         var saveBtn = document.getElementById('ai-chat-save-btn');
         if (saveBtn) {
           saveBtn.classList.remove('is-saved');
@@ -7109,7 +7114,7 @@
   <script src="app/js/vienix-standalone-ai.js?v=1.8"></script>
 
   <!-- Word AI Pin & Cream Highlights Module (Completely Isolated) -->
-  <script src="app/js/vienix-word-ai-pins.js?v=1.0"></script>
+  <script src="app/js/vienix-word-ai-pins.js?v=1.1"></script>
 
   <!-- Mobile & SPA Back Navigation History Manager -->
   <script src="app/js/vienix-nav-history.js?v=1.7"></script>

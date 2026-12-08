@@ -3,19 +3,16 @@
  * Vienix Markdown Editor - Word AI Pin & Cream Highlights (Completely Isolated)
  * ============================================================================
  * Two non-invasive Preview modes:
- *  1) Word Pin Mode (Phosphor Glow):
- *     Tap any word (any language) in Live Preview -> visually marks the word
- *     and opens a dedicated AI chat anchored to that word for the user's own
+ *  1) Word Pin Mode (Fresh Green Glow):
+ *     Tap ANY single word occurrence (any language) in Live Preview ->
+ *     anchors strictly to THAT exact occurrence (not other repeated instances
+ *     of the same word) and opens a dedicated AI chat for the user's own
  *     reference (NEVER sends/injects the word into the AI prompt).
  *     Persists to the current file ONLY when the user clicks Save inside AI modal.
  *  2) Saved Highlights Mode (Purple Glow):
- *     Highlights all words saved for the CURRENT file in warm cream (#fef3c7)
- *     without modifying raw Markdown or interfering with Edit/WYSIWYG.
- *     Tapping any highlighted word opens its saved AI chat.
- *
- * Mutual exclusion guarantee:
- *  Activating either mode temporarily suspends both Edit (WYSIWYG) and Pron,
- *  restoring them cleanly once both pin modes are turned off.
+ *     Highlights ONLY the pinned word occurrences saved for the CURRENT file in
+ *     warm cream (#fef7dc / #f7e6b7) without modifying raw Markdown or Edit/WYSIWYG.
+ *     Tapping a highlighted word opens its own saved AI chat.
  * ============================================================================
  */
 (function () {
@@ -23,33 +20,34 @@
 
   var PINS_STORAGE_KEY = 'vienix_ai_word_pins_v1';
   var LOCAL_MIRROR_CHAR_LIMIT = 250000;
+  var CONTEXT_WINDOW_CHARS = 28;
 
   var _pinModeActive = false;
   var _highlightModeActive = false;
   var _suspended = { edit: false, pron: false };
   var _pinsStoreCache = null;
-  var _sessionDrafts = Object.create(null);
+  var _sessionDrafts = Object.create(null); // { [pinId]: { fileKey, pinId, word, normKey, occIndex, prefix, suffix, messages } }
   var _tempPinCounter = 0;
-  var _activeTempPin = null; // { id, fileKey, word, normKey }
+  var _activeTempPin = null;
   var _touchState = null;
   var _lastHandledTouchTs = 0;
   var _previewBound = false;
 
-  // Safe Unicode character classifiers (with ES5 fallback if ever needed)
+  // Safe Unicode character classifiers (keep source + flags separate to avoid shared lastIndex collisions)
   var _wordCharRe = null;
-  var _wordTokenRe = null;
   var _wordTokenSource = '[\\p{L}\\p{N}\\p{M}]+';
   var _wordTokenFlags = 'gu';
+  var _wordTokenExtractRe = null;
   var _hasLetterOrDigitRe = null;
   try {
     _wordCharRe = new RegExp('[\\p{L}\\p{N}\\p{M}]', 'u');
-    _wordTokenRe = new RegExp('(' + _wordTokenSource + ')', _wordTokenFlags);
+    _wordTokenExtractRe = new RegExp('(' + _wordTokenSource + ')', _wordTokenFlags);
     _hasLetterOrDigitRe = new RegExp('[\\p{L}\\p{N}]', 'u');
   } catch (_) {
     _wordCharRe = /[A-Za-z0-9\u00C0-\u024F\u0600-\u06FF_]/;
     _wordTokenSource = '[A-Za-z0-9\\u00C0-\\u024F\\u0600-\\u06FF_]+';
     _wordTokenFlags = 'g';
-    _wordTokenRe = /([A-Za-z0-9\u00C0-\u024F\u0600-\u06FF_]+)/g;
+    _wordTokenExtractRe = /([A-Za-z0-9\u00C0-\u024F\u0600-\u06FF_]+)/g;
     _hasLetterOrDigitRe = /[A-Za-z0-9\u00C0-\u024F\u0600-\u06FF]/;
   }
 
@@ -63,6 +61,8 @@
     '.zen-mode-floating-btn, .ai-context-pill-btn, .wysiwyg-floating-toolbar, ' +
     '.mermaid, .mermaid-wrapper, [contenteditable="false"]';
 
+  var BLOCK_SELECTOR = 'p, li, h1, h2, h3, h4, h5, h6, td, th, blockquote, figcaption, pre, div';
+
   function notifyToast(msg, type, duration) {
     if (typeof window.showToast === 'function') {
       window.showToast(msg, type || 'info', duration || 2200);
@@ -74,6 +74,10 @@
     return _wordCharRe.test(ch);
   }
 
+  function normalizeContextChunk(str) {
+    return String(str || '').replace(/[\u200B-\u200D\uFEFF]/g, '').replace(/\s+/g, ' ');
+  }
+
   function normalizeWordKey(rawWord) {
     if (!rawWord || typeof rawWord !== 'string') return '';
     var s = rawWord.trim();
@@ -82,10 +86,9 @@
     } catch (_) {}
     // Strip Arabic tashkeel / harakat and tatweel
     s = s.replace(/[\u064B-\u065F\u0670\u0640]/g, '');
-    // Extract inner contiguous word chars if accidental edge punctuation exists
-    var m = s.match(_wordTokenRe);
+    _wordTokenExtractRe.lastIndex = 0;
+    var m = s.match(_wordTokenExtractRe);
     if (!m || m.length === 0) return '';
-    // Use longest token when accidental hyphen/space sneaks in
     var best = m[0];
     for (var i = 1; i < m.length; i++) {
       if (m[i].length > best.length) best = m[i];
@@ -102,8 +105,13 @@
     return JSON.parse(JSON.stringify(val));
   }
 
+  function makePinId(normKey) {
+    var safePrefix = String(normKey || 'w').replace(/[^a-zA-Z0-9\u0600-\u06FF_-]/g, '').slice(0, 14) || 'w';
+    return 'wp_' + safePrefix + '_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
+  }
+
   function parseStoreRaw(raw) {
-    var base = { version: 1, files: {} };
+    var base = { version: 2, files: {} };
     if (!raw) return base;
     try {
       var parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
@@ -133,9 +141,9 @@
   }
 
   function persistStore(store, triggerDriveSync) {
-    var cleanStore = isPlainObject(store) ? store : { version: 1, files: {} };
+    var cleanStore = isPlainObject(store) ? store : { version: 2, files: {} };
     if (!isPlainObject(cleanStore.files)) cleanStore.files = {};
-    cleanStore.version = 1;
+    cleanStore.version = 2;
     _pinsStoreCache = cleanStore;
 
     var serialized = JSON.stringify(cleanStore);
@@ -162,33 +170,51 @@
     }
   }
 
+  function normalizePinEntry(rawKey, entry) {
+    if (!isPlainObject(entry) || !Array.isArray(entry.messages) || entry.messages.length === 0) return null;
+    var norm = normalizeWordKey(entry.normKey || entry.word || rawKey);
+    if (!norm) return null;
+    var pinId = entry.pinId || rawKey;
+    return {
+      pinId: pinId,
+      word: (entry.word || norm).trim(),
+      normKey: norm,
+      occIndex: typeof entry.occIndex === 'number' ? entry.occIndex : 0,
+      prefix: typeof entry.prefix === 'string' ? entry.prefix : '',
+      suffix: typeof entry.suffix === 'string' ? entry.suffix : '',
+      hasAnchorMeta: typeof entry.occIndex === 'number',
+      savedAt: entry.savedAt || new Date().toISOString(),
+      updatedAt: typeof entry.updatedAt === 'number'
+        ? entry.updatedAt
+        : (entry.savedAt ? Date.parse(entry.savedAt) || 0 : 0),
+      messages: cloneJson(entry.messages)
+    };
+  }
+
   function mergeStorePayloads(localRaw, incomingRaw) {
     var localStore = parseStoreRaw(localRaw);
     var cloudStore = parseStoreRaw(incomingRaw);
-    var merged = { version: 1, files: {} };
+    var merged = { version: 2, files: {} };
 
     var copyFileBucket = function (fileKey, bucket) {
       if (!isPlainObject(bucket)) return;
       if (!isPlainObject(merged.files[fileKey])) merged.files[fileKey] = {};
-      Object.keys(bucket).forEach(function (wk) {
-        var entry = bucket[wk];
-        if (!isPlainObject(entry) || !Array.isArray(entry.messages) || entry.messages.length === 0) return;
-        var norm = normalizeWordKey(entry.normKey || wk);
-        if (!norm) return;
-        var prev = merged.files[fileKey][norm];
-        var nextTs = typeof entry.updatedAt === 'number'
-          ? entry.updatedAt
-          : (entry.savedAt ? Date.parse(entry.savedAt) || 0 : 0);
-        var prevTs = prev
-          ? (typeof prev.updatedAt === 'number' ? prev.updatedAt : (prev.savedAt ? Date.parse(prev.savedAt) || 0 : 0))
-          : -1;
-        if (!prev || nextTs >= prevTs) {
-          merged.files[fileKey][norm] = {
-            word: entry.word || wk,
-            normKey: norm,
-            savedAt: entry.savedAt || new Date().toISOString(),
-            updatedAt: nextTs || Date.now(),
-            messages: cloneJson(entry.messages)
+      Object.keys(bucket).forEach(function (entryKey) {
+        var normEntry = normalizePinEntry(entryKey, bucket[entryKey]);
+        if (!normEntry) return;
+        var pid = normEntry.pinId;
+        var prev = merged.files[fileKey][pid];
+        if (!prev || normEntry.updatedAt >= prev.updatedAt) {
+          merged.files[fileKey][pid] = {
+            pinId: pid,
+            word: normEntry.word,
+            normKey: normEntry.normKey,
+            occIndex: normEntry.occIndex,
+            prefix: normEntry.prefix,
+            suffix: normEntry.suffix,
+            savedAt: normEntry.savedAt,
+            updatedAt: normEntry.updatedAt || Date.now(),
+            messages: normEntry.messages
           };
         }
       });
@@ -234,34 +260,251 @@
     return isPlainObject(map) ? map : {};
   }
 
-  function getSavedPin(fileKey, wordOrNorm) {
-    var norm = normalizeWordKey(wordOrNorm);
-    if (!norm) return null;
+  function getFilePinEntries(fileKey) {
     var map = getFilePinsMap(fileKey);
-    var item = map[norm];
-    if (item && Array.isArray(item.messages) && item.messages.length > 0) {
-      return item;
+    var entries = [];
+    Object.keys(map).forEach(function (entryKey) {
+      var normEntry = normalizePinEntry(entryKey, map[entryKey]);
+      if (normEntry) entries.push(normEntry);
+    });
+    return entries;
+  }
+
+  function getSavedPinById(fileKey, pinId) {
+    if (!pinId) return null;
+    var map = getFilePinsMap(fileKey);
+    if (map[pinId]) {
+      return normalizePinEntry(pinId, map[pinId]);
+    }
+    // Fallback lookup by matching pinId field
+    var keys = Object.keys(map);
+    for (var i = 0; i < keys.length; i++) {
+      var item = map[keys[i]];
+      if (item && item.pinId === pinId) {
+        return normalizePinEntry(keys[i], item);
+      }
     }
     return null;
   }
 
-  function buildDraftKey(fileKey, normKey) {
-    return (fileKey || '') + '::' + (normKey || '');
+  function buildDraftKey(fileKey, pinId) {
+    return (fileKey || '') + '::' + (pinId || '');
   }
 
-  function getSessionDraft(fileKey, normKey) {
-    var dk = buildDraftKey(fileKey, normKey);
-    return Array.isArray(_sessionDrafts[dk]) ? _sessionDrafts[dk] : null;
+  function getSessionDraft(fileKey, pinId) {
+    var dk = buildDraftKey(fileKey, pinId);
+    var d = _sessionDrafts[dk];
+    return (d && Array.isArray(d.messages)) ? d.messages : null;
   }
 
-  function setSessionDraft(fileKey, normKey, msgs) {
-    if (!fileKey || !normKey) return;
-    var dk = buildDraftKey(fileKey, normKey);
+  function setSessionDraft(fileKey, pinId, msgs, meta) {
+    if (!fileKey || !pinId) return;
+    var dk = buildDraftKey(fileKey, pinId);
     if (Array.isArray(msgs) && msgs.length > 0) {
-      _sessionDrafts[dk] = cloneJson(msgs);
+      var prev = _sessionDrafts[dk] || {};
+      _sessionDrafts[dk] = {
+        fileKey: fileKey,
+        pinId: pinId,
+        word: (meta && meta.word) || prev.word || '',
+        normKey: (meta && meta.normKey) || prev.normKey || '',
+        occIndex: (meta && typeof meta.occIndex === 'number') ? meta.occIndex : (typeof prev.occIndex === 'number' ? prev.occIndex : 0),
+        prefix: (meta && typeof meta.prefix === 'string') ? meta.prefix : (prev.prefix || ''),
+        suffix: (meta && typeof meta.suffix === 'string') ? meta.suffix : (prev.suffix || ''),
+        messages: cloneJson(msgs)
+      };
     } else {
       delete _sessionDrafts[dk];
     }
+  }
+
+  function commonSuffixLength(a, b) {
+    var max = Math.min(a.length, b.length, CONTEXT_WINDOW_CHARS);
+    var count = 0;
+    while (count < max && a.charCodeAt(a.length - 1 - count) === b.charCodeAt(b.length - 1 - count)) {
+      count++;
+    }
+    return count;
+  }
+
+  function commonPrefixLength(a, b) {
+    var max = Math.min(a.length, b.length, CONTEXT_WINDOW_CHARS);
+    var count = 0;
+    while (count < max && a.charCodeAt(count) === b.charCodeAt(count)) {
+      count++;
+    }
+    return count;
+  }
+
+  /**
+   * Walks text nodes in container and builds exact per-occurrence candidate descriptors
+   * ONLY for the specified target normKeys (or for a single target occurrence query).
+   */
+  function collectWordOccurrences(container, targetNormKeysSet) {
+    if (!container) return [];
+    var walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, null);
+    var nodesInfo = [];
+    var node;
+    while ((node = walker.nextNode())) {
+      if (!node.nodeValue) continue;
+      var parentEl = node.parentElement;
+      if (!parentEl) continue;
+      if (parentEl.closest(EXCLUDED_ANCESTOR_SELECTOR)) continue;
+      var blockEl = parentEl.closest(BLOCK_SELECTOR) || container;
+      nodesInfo.push({ node: node, text: node.nodeValue, blockEl: blockEl });
+    }
+
+    var scanRe = new RegExp('(' + _wordTokenSource + ')', _wordTokenFlags);
+    var occCounters = Object.create(null);
+    var results = [];
+
+    for (var i = 0; i < nodesInfo.length; i++) {
+      var info = nodesInfo[i];
+      var txt = info.text;
+      scanRe.lastIndex = 0;
+      var match;
+      while ((match = scanRe.exec(txt)) !== null) {
+        var token = match[1];
+        var norm = normalizeWordKey(token);
+        if (!norm) continue;
+        if (targetNormKeysSet && !targetNormKeysSet.has(norm)) continue;
+
+        var start = match.index;
+        var end = start + token.length;
+        var occIdx = occCounters[norm] || 0;
+        occCounters[norm] = occIdx + 1;
+
+        // Build clean prefix (last N chars inside same block) & suffix (first N chars inside same block)
+        var rawBefore = txt.slice(0, start);
+        for (var b = i - 1; b >= 0 && rawBefore.length < CONTEXT_WINDOW_CHARS + 12; b--) {
+          if (nodesInfo[b].blockEl !== info.blockEl) break;
+          rawBefore = nodesInfo[b].text + rawBefore;
+        }
+        var normBefore = normalizeContextChunk(rawBefore);
+        var prefix = normBefore.slice(-CONTEXT_WINDOW_CHARS);
+
+        var rawAfter = txt.slice(end);
+        for (var a = i + 1; a < nodesInfo.length && rawAfter.length < CONTEXT_WINDOW_CHARS + 12; a++) {
+          if (nodesInfo[a].blockEl !== info.blockEl) break;
+          rawAfter = rawAfter + nodesInfo[a].text;
+        }
+        var normAfter = normalizeContextChunk(rawAfter);
+        var suffix = normAfter.slice(0, CONTEXT_WINDOW_CHARS);
+
+        results.push({
+          idx: results.length,
+          node: info.node,
+          start: start,
+          end: end,
+          token: token,
+          normKey: norm,
+          occIndex: occIdx,
+          prefix: prefix,
+          suffix: suffix,
+          totalForNorm: 0 // filled below
+        });
+      }
+    }
+
+    for (var r = 0; r < results.length; r++) {
+      results[r].totalForNorm = occCounters[results[r].normKey] || 1;
+    }
+    return results;
+  }
+
+  /**
+   * 1-to-1 greedy best-match assignment from saved entries to document word candidates.
+   * Ensures EVERY saved pin attaches strictly to ONLY its own exact single occurrence!
+   */
+  function assignPinsToOccurrences(entries, candidates) {
+    var candByNorm = Object.create(null);
+    for (var i = 0; i < candidates.length; i++) {
+      var c = candidates[i];
+      if (!candByNorm[c.normKey]) candByNorm[c.normKey] = [];
+      candByNorm[c.normKey].push(c);
+    }
+
+    var pairs = [];
+    for (var e = 0; e < entries.length; e++) {
+      var entry = entries[e];
+      var pool = candByNorm[entry.normKey];
+      if (!pool || pool.length === 0) continue;
+
+      for (var p = 0; p < pool.length; p++) {
+        var cand = pool[p];
+        var prefLen = commonSuffixLength(entry.prefix || '', cand.prefix || '');
+        var suffLen = commonPrefixLength(entry.suffix || '', cand.suffix || '');
+        var exactWord = cand.token === entry.word ? 1 : 0;
+        var exactOcc = cand.occIndex === entry.occIndex ? 1 : 0;
+        var bothEmpty = !entry.prefix && !entry.suffix && !cand.prefix && !cand.suffix;
+
+        // Require evidence of true occurrence identity when multiple occurrences or context exist
+        var acceptable =
+          !entry.hasAnchorMeta ||
+          (prefLen >= 2) ||
+          (suffLen >= 2) ||
+          ((prefLen + suffLen) >= 2) ||
+          bothEmpty ||
+          (exactOcc === 1 && cand.totalForNorm === 1) ||
+          (!entry.prefix && !entry.suffix && exactOcc === 1);
+
+        if (!acceptable) continue;
+
+        var score =
+          (prefLen * 120) +
+          (suffLen * 120) +
+          (exactWord * 40) +
+          (exactOcc * 35) -
+          (Math.abs(cand.occIndex - (entry.occIndex || 0)) * 0.5);
+
+        pairs.push({
+          entryIdx: e,
+          candIdx: cand.idx,
+          entry: entry,
+          cand: cand,
+          score: score
+        });
+      }
+    }
+
+    pairs.sort(function (a, b) {
+      if (b.score !== a.score) return b.score - a.score;
+      return a.candIdx - b.candIdx;
+    });
+
+    var usedEntries = Object.create(null);
+    var usedCands = Object.create(null);
+    var assignments = []; // { entry, cand }
+    for (var k = 0; k < pairs.length; k++) {
+      var pair = pairs[k];
+      if (usedEntries[pair.entryIdx] || usedCands[pair.candIdx]) continue;
+      usedEntries[pair.entryIdx] = true;
+      usedCands[pair.candIdx] = true;
+      assignments.push({ entry: pair.entry, cand: pair.cand });
+    }
+    return assignments;
+  }
+
+  function findMatchingDraftForCandidate(fileKey, cand) {
+    if (!fileKey || !cand) return null;
+    var best = null;
+    var bestScore = -1;
+    var keys = Object.keys(_sessionDrafts);
+    for (var i = 0; i < keys.length; i++) {
+      var d = _sessionDrafts[keys[i]];
+      if (!d || d.fileKey !== fileKey || d.normKey !== cand.normKey || !d.messages || d.messages.length === 0) continue;
+      var prefLen = commonSuffixLength(d.prefix || '', cand.prefix || '');
+      var suffLen = commonPrefixLength(d.suffix || '', cand.suffix || '');
+      var exactOcc = d.occIndex === cand.occIndex ? 1 : 0;
+      var bothEmpty = !d.prefix && !d.suffix && !cand.prefix && !cand.suffix;
+      if (prefLen >= 2 || suffLen >= 2 || bothEmpty || exactOcc === 1) {
+        var score = (prefLen * 120) + (suffLen * 120) + (exactOcc * 35);
+        if (score > bestScore) {
+          bestScore = score;
+          best = d;
+        }
+      }
+    }
+    return best;
   }
 
   function isHostEditActive() {
@@ -392,65 +635,68 @@
     }
 
     var fileKey = getActiveFileKey();
-    var savedMap = getFilePinsMap(fileKey);
-    var savedKeys = Object.keys(savedMap);
-    if (savedKeys.length === 0) return;
+    var entries = getFilePinEntries(fileKey);
+    if (entries.length === 0) return;
 
-    var walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, null);
-    var textNodes = [];
-    var node;
-    while ((node = walker.nextNode())) {
-      if (!node.nodeValue || !node.nodeValue.trim()) continue;
-      var parentEl = node.parentElement;
-      if (!parentEl) continue;
-      if (parentEl.closest(EXCLUDED_ANCESTOR_SELECTOR)) continue;
-      if (parentEl.closest('.vienix-word-pin-mark, .vienix-word-pin-temp')) continue;
-      textNodes.push(node);
+    var targetNorms = new Set();
+    for (var e = 0; e < entries.length; e++) {
+      targetNorms.add(entries[e].normKey);
     }
 
-    var scanRe = new RegExp('(' + _wordTokenSource + ')', _wordTokenFlags);
-    for (var i = 0; i < textNodes.length; i++) {
-      var tn = textNodes[i];
-      var txt = tn.nodeValue;
-      scanRe.lastIndex = 0;
-      var match;
+    var candidates = collectWordOccurrences(container, targetNorms);
+    if (candidates.length === 0) return;
+
+    var assignments = assignPinsToOccurrences(entries, candidates);
+    if (assignments.length === 0) return;
+
+    // Group assigned occurrences by textNode (ascending offset order) for safe replacement
+    var byNode = new Map();
+    for (var a = 0; a < assignments.length; a++) {
+      var item = assignments[a];
+      var tn = item.cand.node;
+      if (!tn || !tn.parentNode) continue;
+      if (tn.parentElement && tn.parentElement.closest('.vienix-word-pin-temp')) continue;
+      if (!byNode.has(tn)) byNode.set(tn, []);
+      byNode.get(tn).push(item);
+    }
+
+    byNode.forEach(function (nodeAssignments, tn) {
+      nodeAssignments.sort(function (x, y) { return x.cand.start - y.cand.start; });
+      var txt = tn.nodeValue || '';
       var lastIdx = 0;
-      var frag = null;
+      var frag = document.createDocumentFragment();
 
-      while ((match = scanRe.exec(txt)) !== null) {
-        var token = match[1];
-        var norm = normalizeWordKey(token);
-        if (!norm || !Object.prototype.hasOwnProperty.call(savedMap, norm)) continue;
-        var savedEntry = savedMap[norm];
-        if (!savedEntry || !Array.isArray(savedEntry.messages) || savedEntry.messages.length === 0) continue;
+      for (var j = 0; j < nodeAssignments.length; j++) {
+        var asg = nodeAssignments[j];
+        var start = asg.cand.start;
+        var end = asg.cand.end;
+        if (start < lastIdx || end > txt.length) continue;
 
-        if (!frag) frag = document.createDocumentFragment();
-        if (match.index > lastIdx) {
-          frag.appendChild(document.createTextNode(txt.slice(lastIdx, match.index)));
+        if (start > lastIdx) {
+          frag.appendChild(document.createTextNode(txt.slice(lastIdx, start)));
         }
 
         var mark = document.createElement('span');
         mark.className = 'vienix-word-pin-mark';
-        mark.setAttribute('data-pin-key', norm);
-        mark.setAttribute('data-pin-word', token);
+        mark.setAttribute('data-pin-id', asg.entry.pinId);
+        mark.setAttribute('data-pin-key', asg.entry.normKey);
+        mark.setAttribute('data-pin-word', asg.cand.token);
         mark.setAttribute('role', 'button');
         mark.setAttribute('tabindex', '0');
-        mark.title = 'فتح محادثة الـ AI المحفوظة لكلمة «' + token + '»';
-        mark.textContent = token;
+        mark.title = 'فتح محادثة الـ AI المحفوظة لكلمة «' + asg.cand.token + '»';
+        mark.textContent = txt.slice(start, end);
         frag.appendChild(mark);
 
-        lastIdx = match.index + token.length;
+        lastIdx = end;
       }
 
-      if (frag) {
-        if (lastIdx < txt.length) {
-          frag.appendChild(document.createTextNode(txt.slice(lastIdx)));
-        }
-        if (tn.parentNode) {
-          tn.parentNode.replaceChild(frag, tn);
-        }
+      if (lastIdx < txt.length) {
+        frag.appendChild(document.createTextNode(txt.slice(lastIdx)));
       }
-    }
+      if (tn.parentNode) {
+        tn.parentNode.replaceChild(frag, tn);
+      }
+    });
   }
 
   function extractWordAtPoint(clientX, clientY, targetEl) {
@@ -530,12 +776,29 @@
     }
     if (!hitRect) return null;
 
+    // Resolve this clicked slot's exact occurrence index & prefix/suffix context across container
+    var targetSet = new Set([normKey]);
+    var candidates = collectWordOccurrences(container, targetSet);
+    var matchedCand = null;
+    for (var c = 0; c < candidates.length; c++) {
+      var item = candidates[c];
+      if (item.node === textNode && item.start === start && item.end === end) {
+        matchedCand = item;
+        break;
+      }
+    }
+
     return {
       node: textNode,
       start: start,
       end: end,
       word: word,
       normKey: normKey,
+      occIndex: matchedCand ? matchedCand.occIndex : 0,
+      prefix: matchedCand ? matchedCand.prefix : '',
+      suffix: matchedCand ? matchedCand.suffix : '',
+      candidate: matchedCand,
+      allCandidatesForNorm: candidates,
       range: range
     };
   }
@@ -576,14 +839,20 @@
     var fileKey = getActiveFileKey();
     var existingMark = targetEl && targetEl.closest ? targetEl.closest('.vienix-word-pin-mark') : null;
     if (existingMark) {
+      var pinIdAttr = existingMark.getAttribute('data-pin-id') || '';
       var markKey = existingMark.getAttribute('data-pin-key') || '';
       var markWord = existingMark.getAttribute('data-pin-word') || existingMark.textContent || markKey;
+      var savedById = pinIdAttr ? getSavedPinById(fileKey, pinIdAttr) : null;
       var normMark = normalizeWordKey(markKey || markWord);
       if (normMark) {
         openPinnedWordChat({
           fileKey: fileKey,
+          pinId: savedById ? savedById.pinId : (pinIdAttr || makePinId(normMark)),
           word: markWord,
           normKey: normMark,
+          occIndex: savedById ? savedById.occIndex : 0,
+          prefix: savedById ? savedById.prefix : '',
+          suffix: savedById ? savedById.suffix : '',
           fromSavedHighlight: true
         });
         return true;
@@ -592,23 +861,57 @@
 
     if (!_pinModeActive) return false;
 
+    clearTempPinMark();
+
     var extracted = extractWordAtPoint(clientX, clientY, targetEl);
     if (!extracted) return false;
+
+    // Check if THIS exact clicked occurrence already belongs to a saved pin in current file!
+    var matchedPinId = null;
+    var entries = getFilePinEntries(fileKey).filter(function (en) {
+      return en.normKey === extracted.normKey;
+    });
+    if (entries.length > 0 && extracted.allCandidatesForNorm && extracted.allCandidatesForNorm.length > 0 && extracted.candidate) {
+      var assignments = assignPinsToOccurrences(entries, extracted.allCandidatesForNorm);
+      for (var i = 0; i < assignments.length; i++) {
+        if (assignments[i].cand.idx === extracted.candidate.idx) {
+          matchedPinId = assignments[i].entry.pinId;
+          break;
+        }
+      }
+    }
+
+    // If no saved pin owns this exact occurrence, reuse matching session draft (if any) or allocate new pinId
+    if (!matchedPinId && extracted.candidate) {
+      var draftMatch = findMatchingDraftForCandidate(fileKey, extracted.candidate);
+      if (draftMatch) {
+        matchedPinId = draftMatch.pinId;
+      }
+    }
+    var resolvedPinId = matchedPinId || makePinId(extracted.normKey);
 
     var tempId = placeTemporaryPinMark(extracted);
     _activeTempPin = {
       id: tempId,
+      pinId: resolvedPinId,
       fileKey: fileKey,
       word: extracted.word,
-      normKey: extracted.normKey
+      normKey: extracted.normKey,
+      occIndex: extracted.occIndex,
+      prefix: extracted.prefix,
+      suffix: extracted.suffix
     };
 
     openPinnedWordChat({
       fileKey: fileKey,
+      pinId: resolvedPinId,
       word: extracted.word,
       normKey: extracted.normKey,
+      occIndex: extracted.occIndex,
+      prefix: extracted.prefix,
+      suffix: extracted.suffix,
       tempPinId: tempId,
-      fromSavedHighlight: false
+      fromSavedHighlight: !!matchedPinId
     });
     return true;
   }
@@ -708,7 +1011,7 @@
       if (_highlightModeActive) {
         applySavedPinHighlights();
       }
-      notifyToast('وضع ربط الكلمات بـ AI مفعّل — انقر على أي كلمة لربطها بمحادثة ✨', 'success', 2400);
+      notifyToast('وضع ربط الكلمات بـ AI مفعّل — انقر على الكلمة المحددة لربطها بمحادثة ✨', 'success', 2400);
     } else {
       _pinModeActive = false;
       clearTempPinMark();
@@ -732,11 +1035,11 @@
       syncButtons();
       applySavedPinHighlights();
 
-      var count = Object.keys(getFilePinsMap(getActiveFileKey())).length;
+      var count = getFilePinEntries(getActiveFileKey()).length;
       if (count > 0) {
         notifyToast('تم تمييز الكلمات المحفوظة في هذا الملف باللون السمني (' + count + ') ✨', 'success', 2300);
       } else {
-        notifyToast('لا توجد كلمات محفوظة في هذا الملف بعد — استخدم زر الربط الفوسفوري لحفظ أول كلمة', 'info', 2600);
+        notifyToast('لا توجد كلمات محفوظة في هذا الملف بعد — استخدم زر ربط الكلمات الأخضر لحفظ أول كلمة', 'info', 2600);
       }
     } else {
       _highlightModeActive = false;
@@ -750,48 +1053,63 @@
     }
   }
 
-  function savePinChat(fileKey, word, normKey, messages) {
-    var cleanNorm = normalizeWordKey(normKey || word);
-    if (!fileKey || !cleanNorm) {
+  function savePinChat(pinCtx, messages) {
+    var ctx = isPlainObject(pinCtx) ? pinCtx : {};
+    var cleanNorm = normalizeWordKey(ctx.normKey || ctx.word);
+    if (!ctx.fileKey || !cleanNorm) {
       return { ok: false, reason: 'invalid-key' };
     }
     if (!Array.isArray(messages) || messages.length === 0) {
       return { ok: false, reason: 'empty' };
     }
 
+    var resolvedPinId = ctx.pinId || makePinId(cleanNorm);
     var store = loadStore(true);
-    if (!isPlainObject(store.files[fileKey])) {
-      store.files[fileKey] = {};
+    if (!isPlainObject(store.files[ctx.fileKey])) {
+      store.files[ctx.fileKey] = {};
     }
     var nowIso = new Date().toISOString();
-    store.files[fileKey][cleanNorm] = {
-      word: (word || cleanNorm).trim(),
+    var entryObj = {
+      pinId: resolvedPinId,
+      word: (ctx.word || cleanNorm).trim(),
       normKey: cleanNorm,
+      occIndex: typeof ctx.occIndex === 'number' ? ctx.occIndex : 0,
+      prefix: typeof ctx.prefix === 'string' ? ctx.prefix : '',
+      suffix: typeof ctx.suffix === 'string' ? ctx.suffix : '',
       savedAt: nowIso,
       updatedAt: Date.now(),
       messages: cloneJson(messages)
     };
+    store.files[ctx.fileKey][resolvedPinId] = entryObj;
     persistStore(store, true);
-    setSessionDraft(fileKey, cleanNorm, messages);
+    setSessionDraft(ctx.fileKey, resolvedPinId, messages, entryObj);
 
     if (_highlightModeActive) {
       applySavedPinHighlights();
     }
-    return { ok: true, normKey: cleanNorm, fileKey: fileKey };
+    return { ok: true, pinId: resolvedPinId, normKey: cleanNorm, fileKey: ctx.fileKey };
   }
 
-  function deletePinChat(fileKey, normKey) {
-    var cleanNorm = normalizeWordKey(normKey);
-    if (!fileKey || !cleanNorm) return false;
+  function deletePinChat(fileKey, pinId) {
+    if (!fileKey || !pinId) return false;
     var store = loadStore(true);
-    if (isPlainObject(store.files[fileKey]) && store.files[fileKey][cleanNorm]) {
-      delete store.files[fileKey][cleanNorm];
-      if (Object.keys(store.files[fileKey]).length === 0) {
+    var bucket = store.files[fileKey];
+    if (isPlainObject(bucket)) {
+      if (bucket[pinId]) {
+        delete bucket[pinId];
+      } else {
+        Object.keys(bucket).forEach(function (k) {
+          if (bucket[k] && bucket[k].pinId === pinId) {
+            delete bucket[k];
+          }
+        });
+      }
+      if (Object.keys(bucket).length === 0) {
         delete store.files[fileKey];
       }
       persistStore(store, true);
     }
-    setSessionDraft(fileKey, cleanNorm, null);
+    setSessionDraft(fileKey, pinId, null);
     if (_highlightModeActive) {
       applySavedPinHighlights();
     }
@@ -863,8 +1181,9 @@
     STORAGE_KEY: PINS_STORAGE_KEY,
     normalizeWordKey: normalizeWordKey,
     getActiveFileKey: getActiveFileKey,
-    getSavedPin: getSavedPin,
+    getSavedPinById: getSavedPinById,
     getFilePinsMap: getFilePinsMap,
+    getFilePinEntries: getFilePinEntries,
     getSessionDraft: getSessionDraft,
     setSessionDraft: setSessionDraft,
     savePinChat: savePinChat,

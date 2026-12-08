@@ -15923,37 +15923,37 @@ body:not(.zen-reading-mode) .preview-container.has-pinned-embed .zen-mode-floati
   }
 }
 
-/* 1. توهج فوسفوري للزر الأول (وضع ربط الكلمات بالـ AI) */
+/* 1. توهج أخضر منعش ومريح للعين للزر الأول (وضع ربط الكلمات بالـ AI) */
 .word-ai-pin-toggle-btn.active {
-  background: #f2ffe6 !important;
-  color: #3f9c00 !important;
+  background: #e8fced !important;
+  color: #16a34a !important;
   box-shadow: -2.5px -2.5px 6px rgba(255, 255, 255, 0.95),
-    2.5px 2.5px 8px rgba(101, 230, 0, 0.58),
-    0 0 11px rgba(118, 255, 3, 0.5) !important;
+    2.5px 2.5px 8px rgba(34, 197, 94, 0.36),
+    0 0 9px rgba(74, 222, 128, 0.30) !important;
 }
 
 .word-ai-pin-toggle-btn.active:hover {
-  background: #ebffd6 !important;
-  color: #338000 !important;
+  background: #dcfce7 !important;
+  color: #15803d !important;
   box-shadow: -3px -3px 7px rgba(255, 255, 255, 1),
-    3px 3px 9px rgba(101, 230, 0, 0.72),
-    0 0 14px rgba(118, 255, 3, 0.65) !important;
+    3px 3px 9px rgba(34, 197, 94, 0.46),
+    0 0 11px rgba(74, 222, 128, 0.40) !important;
 }
 
 [data-theme="dark"] .word-ai-pin-toggle-btn.active {
-  background: #232f1e !important;
-  color: #84ff2e !important;
+  background: #1b2e24 !important;
+  color: #4ade80 !important;
   box-shadow: -2px -2px 5px rgba(255, 255, 255, 0.05),
-    2px 2px 9px rgba(132, 255, 46, 0.65),
-    0 0 12px rgba(132, 255, 46, 0.5) !important;
+    2px 2px 8px rgba(74, 222, 128, 0.45),
+    0 0 10px rgba(74, 222, 128, 0.35) !important;
 }
 
 [data-theme="dark"] .word-ai-pin-toggle-btn.active:hover {
-  background: #293823 !important;
-  color: #a6ff5c !important;
+  background: #20382b !important;
+  color: #86efac !important;
   box-shadow: -2.5px -2.5px 6px rgba(255, 255, 255, 0.08),
-    2.5px 2.5px 10px rgba(132, 255, 46, 0.8),
-    0 0 15px rgba(132, 255, 46, 0.65) !important;
+    2.5px 2.5px 9px rgba(74, 222, 128, 0.58),
+    0 0 12px rgba(74, 222, 128, 0.48) !important;
 }
 
 /* 2. توهج بنفسجي للزر الثاني (وضع تلوين الكلمات المحفوظة) */
@@ -15997,16 +15997,16 @@ body.word-ai-pin-active #preview-content {
 /* الإشارة المؤقتة على الكلمة بمجرد النقر عليها */
 .vienix-word-pin-temp {
   display: inline;
-  background: rgba(132, 204, 22, 0.24);
-  border-bottom: 2px solid #4d9e00;
+  background: rgba(34, 197, 94, 0.16);
+  border-bottom: 2px solid #16a34a;
   border-radius: 4px;
   padding: 0 2px;
-  box-shadow: 0 0 0 2px rgba(132, 204, 22, 0.16);
+  box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.14);
 }
 
 [data-theme="dark"] .vienix-word-pin-temp {
-  background: rgba(132, 255, 46, 0.2);
-  border-bottom-color: #84ff2e;
+  background: rgba(74, 222, 128, 0.18);
+  border-bottom-color: #4ade80;
 }
 
 /* تلوين خلفية الكلمات المرتبطة بمحادثات AI باللون السمني الدافئ */
