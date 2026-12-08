@@ -20,7 +20,7 @@
     PREFS: 'vienix_standalone_ai_prefs',
     SESSIONS: 'vienix_standalone_ai_sessions',
     ACTIVE_ID: 'vienix_standalone_ai_active_id',
-    DISCOVERED_MODELS: 'vienix_standalone_ai_discovered_models_v1',
+    DISCOVERED_MODELS: 'vienix_standalone_ai_discovered_models_v2',
     BOOTSTRAPPED: 'vienix_standalone_ai_bootstrapped_v1',
     AUDIO_BOOT: 'vienix_standalone_ai_audio_boot_v1'
   };
@@ -824,12 +824,22 @@
 
   async function _callGroqChatFallback(prompt, groqKey, signal, onProgress) {
     if (onProgress) onProgress('جاري التنسيق عبر Groq LLM...');
+    if (window.VienixAiModels && typeof window.VienixAiModels.callGroqTextWithFallback === 'function') {
+      return window.VienixAiModels.callGroqTextWithFallback({
+        apiKey: groqKey,
+        prompt: prompt,
+        systemPrompt: 'أنت مساعد ذكي تدعم Markdown بالكامل وترد بالعربية بدقة.',
+        temperature: 0.4,
+        maxTokens: 4096,
+        signal: signal
+      });
+    }
     var res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
       method: 'POST',
       signal: signal,
       headers: { 'Authorization': 'Bearer ' + groqKey, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        model: 'llama-3.3-70b-versatile',
+        model: 'openai/gpt-oss-20b',
         temperature: 0.4,
         max_tokens: 4096,
         messages: [
@@ -1018,7 +1028,13 @@
           temperature: typeof prefs.temperature === 'number' ? prefs.temperature : 0.65,
           maxTokens: prefs.maxTokens || 4096,
           signal: opts.signal,
-          requireImageSupport: true
+          requireImageSupport: true,
+          onModelUnavailable: function (rawUnavailable) {
+            if (typeof window.VienixAiModels.markGroqModelUnavailable === 'function') {
+              window.VienixAiModels.markGroqModelUnavailable(STORAGE_KEYS.DISCOVERED_MODELS, rawUnavailable);
+              _populateSaiModelSelect();
+            }
+          }
         });
       }
       return Promise.reject(new Error('محرك نماذج Groq غير متاح حالياً'));
@@ -1348,13 +1364,16 @@
       var overlayEl = document.getElementById('standalone-ai-overlay');
       var gKeys = loadKeys();
       var groqKey = getStandaloneGroqKey();
+      var cachedSai = _loadSaiDiscovered();
+      var isSaiGroqSynced = !!(groqKey && window.VienixAiModels.isGroqCacheValidForKey && window.VienixAiModels.isGroqCacheValidForKey(cachedSai, groqKey));
       window.VienixAiModels.openModelPopover({
         triggerEl: badgeBtn,
         hostOverlayEl: overlayEl || document.body,
         currentModel: loadModel(),
         hasGeminiKey: gKeys.length > 0,
         hasGroqKey: !!groqKey,
-        discovered: _loadSaiDiscovered(),
+        isGroqSyncedForKey: isSaiGroqSynced,
+        discovered: cachedSai,
         onSelect: function (chosenId) {
           saveModel(chosenId);
           var label = window.VienixAiModels.getDisplayName(chosenId, _loadSaiDiscovered());
@@ -1367,6 +1386,17 @@
           } else {
             showToast('تم التبديل إلى ' + label + ' ✓');
           }
+        },
+        onAutoSyncGroq: function (updateMenu, finishFail) {
+          window.VienixAiModels.refreshDiscoveredModels({
+            storageKey: STORAGE_KEYS.DISCOVERED_MODELS,
+            groqKey: groqKey || ''
+          }).then(function (next) {
+            _populateSaiModelSelect();
+            updateMenu(next);
+          }).catch(function () {
+            if (typeof finishFail === 'function') finishFail();
+          });
         },
         onRefresh: function (updateMenu, finishBusy) {
           window.VienixAiModels.refreshDiscoveredModels({

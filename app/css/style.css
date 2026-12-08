@@ -10688,6 +10688,18 @@ button.vx-ai-key-status.is-missing:hover {
   flex-shrink: 0;
 }
 
+.vx-ai-model-unavailable-note {
+  margin: 4px 4px 6px;
+  padding: 7px 9px;
+  border-radius: 9px;
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  background: rgba(245, 158, 11, 0.1);
+  color: #b45309;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
 .vx-ai-model-foot-btn {
   width: 100%;
   border: 1px solid var(--border-color, #cbd5e1);
@@ -11520,6 +11532,12 @@ button.vx-ai-key-status.is-missing:hover {
   background: rgba(245, 158, 11, 0.2);
   border-color: rgba(251, 191, 36, 0.35);
   color: #fcd34d;
+}
+
+[data-theme='dark'] .vx-ai-model-unavailable-note {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(251, 191, 36, 0.35);
+  color: #fde68a;
 }
 
 [data-theme='dark'] .vx-ai-model-foot-btn {

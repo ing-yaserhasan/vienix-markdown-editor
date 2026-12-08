@@ -831,6 +831,16 @@
 
   async function callGroqTextFallback(prompt, groqKey, signal, onProgress) {
     if (onProgress) onProgress('جاري تنسيق النص عبر Groq LLM...');
+    if (window.VienixAiModels && typeof window.VienixAiModels.callGroqTextWithFallback === 'function') {
+      return window.VienixAiModels.callGroqTextWithFallback({
+        apiKey: groqKey,
+        prompt: prompt,
+        systemPrompt: 'أنت مساعد ذكي تدعم Markdown بالكامل وترد بالعربية بدقة واحترافية.',
+        temperature: 0.4,
+        maxTokens: 4096,
+        signal: signal
+      });
+    }
     var res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
       method: 'POST',
       signal: signal,
@@ -839,7 +849,7 @@
         'Content-Type': 'application/json'
       },
       body: JSON.stringify({
-        model: 'llama-3.3-70b-versatile',
+        model: 'openai/gpt-oss-20b',
         temperature: 0.4,
         max_tokens: 4096,
         messages: [

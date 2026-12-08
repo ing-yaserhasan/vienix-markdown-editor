@@ -4604,14 +4604,9 @@
                   <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash Lite</option>
                 </optgroup>
                 <optgroup label="⚡ نماذج Groq">
-                  <option value="groq:llama-3.3-70b-versatile">Llama 3.3 70B Versatile — Groq</option>
-                  <option value="groq:openai/gpt-oss-120b">GPT-OSS 120B — Groq</option>
-                  <option value="groq:openai/gpt-oss-20b">GPT-OSS 20B — Groq</option>
-                  <option value="groq:meta-llama/llama-4-scout-17b-16e-instruct">Llama 4 Scout 17B (يدعم الصور) — Groq</option>
-                  <option value="groq:meta-llama/llama-4-maverick-17b-128e-instruct">Llama 4 Maverick 17B (يدعم الصور) — Groq</option>
-                  <option value="groq:qwen/qwen3-32b">Qwen 3 32B — Groq</option>
-                  <option value="groq:llama-3.1-8b-instant">Llama 3.1 8B Instant — Groq</option>
-                  <option value="groq:groq/compound">Groq Compound — Groq</option>
+                  <option value="groq:openai/gpt-oss-20b">GPT-OSS 20B (سريع) — Groq</option>
+                  <option value="groq:openai/gpt-oss-120b">GPT-OSS 120B (تحليل عميق) — Groq</option>
+                  <option value="groq:qwen/qwen3.8-27b">Qwen 3.8 27B (يدعم الصور) — Groq</option>
                 </optgroup>
               </select>
               <p class="settings-hint">النموذج الافتراضي Gemini 2.5 Flash، ويمكنك التبديل في أي وقت بين Gemini و Groq من هنا أو بالنقر مباشرة على اسم النموذج أعلى نافذة الدردشة.</p>
@@ -4867,7 +4862,7 @@
   <script src="app/js/vienix-drive.js?v=3.1"></script>
 
   <!-- Shared AI Models Catalog, Switcher & Groq Adapter -->
-  <script src="app/js/vienix-ai-models.js?v=1.0"></script>
+  <script src="app/js/vienix-ai-models.js?v=1.1"></script>
 
   <!-- ═══════ Vienix AI Engine (Gemini & Groq Integration) ═══════ -->
   <script>
@@ -4918,7 +4913,7 @@
       window.setAiKeyIndex = function (i) {
         localStorage.setItem(AI_KEY_INDEX_STORAGE, String(i));
       };
-      var AI_DISCOVERED_MODELS_STORAGE = 'vienix_ai_discovered_models_v1';
+      var AI_DISCOVERED_MODELS_STORAGE = 'vienix_ai_discovered_models_v2';
       function getMainGroqKey() {
         try {
           if (window.vienixSettings && window.vienixSettings.groqKey) {
@@ -5025,7 +5020,13 @@
               requireImageSupport: !!(opts.requireImageSupport || (window._currentAiImageContext && window._currentAiImageContext.imagePart)),
               temperature: opts.temperature || 0.65,
               maxTokens: opts.maxTokens || 3000,
-              signal: opts.signal
+              signal: opts.signal,
+              onModelUnavailable: function (rawUnavailable) {
+                if (typeof window.VienixAiModels.markGroqModelUnavailable === 'function') {
+                  window.VienixAiModels.markGroqModelUnavailable(AI_DISCOVERED_MODELS_STORAGE, rawUnavailable);
+                  _syncModelSelectDropdown();
+                }
+              }
             }).then(function (res) {
               return res.text;
             });
@@ -5212,13 +5213,16 @@
         var prevModel = loadAiModel();
         var gKeys = loadAiKeys();
         var groqKey = getMainGroqKey();
+        var cachedDiscovered = _loadMainDiscoveredModels();
+        var isGroqSyncedNow = !!(groqKey && window.VienixAiModels.isGroqCacheValidForKey && window.VienixAiModels.isGroqCacheValidForKey(cachedDiscovered, groqKey));
         window.VienixAiModels.openModelPopover({
           triggerEl: trigger,
           hostOverlayEl: overlay || document.body,
           currentModel: prevModel,
           hasGeminiKey: gKeys.length > 0,
           hasGroqKey: !!groqKey,
-          discovered: _loadMainDiscoveredModels(),
+          isGroqSyncedForKey: isGroqSyncedNow,
+          discovered: cachedDiscovered,
           onSelect: function (chosenId) {
             saveAiModel(chosenId, { immediate: true });
             if (chosenId !== prevModel) {
@@ -5234,6 +5238,17 @@
             } else {
               showAiToast('تم التبديل إلى ' + label + ' ✓');
             }
+          },
+          onAutoSyncGroq: function (updateMenu, finishFail) {
+            window.VienixAiModels.refreshDiscoveredModels({
+              storageKey: AI_DISCOVERED_MODELS_STORAGE,
+              groqKey: groqKey || ''
+            }).then(function (next) {
+              _syncModelSelectDropdown();
+              updateMenu(next);
+            }).catch(function () {
+              if (typeof finishFail === 'function') finishFail();
+            });
           },
           onRefresh: function (updateMenu, finishBusy) {
             window.VienixAiModels.refreshDiscoveredModels({
@@ -6823,10 +6838,10 @@
   </script>
 
   <!-- Audio AI Studio & Isolated Audio Vault Module -->
-  <script src="app/js/vienix-audio-ai.js?v=1.4"></script>
+  <script src="app/js/vienix-audio-ai.js?v=1.5"></script>
 
   <!-- Standalone Header Ask AI Module (Completely Isolated) -->
-  <script src="app/js/vienix-standalone-ai.js?v=1.6"></script>
+  <script src="app/js/vienix-standalone-ai.js?v=1.7"></script>
 
   <!-- Mobile & SPA Back Navigation History Manager -->
   <script src="app/js/vienix-nav-history.js?v=1.6"></script>

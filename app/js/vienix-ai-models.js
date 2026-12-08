@@ -33,16 +33,26 @@
     { id: 'gemini-1.5-flash', provider: 'gemini', label: 'Gemini 1.5 Flash', badge: '', vision: true },
     { id: 'gemini-3.8-flash', provider: 'gemini', label: 'Gemini 3.8 Flash', badge: '', vision: true },
     { id: 'gemini-3.5-flash-lite', provider: 'gemini', label: 'Gemini 3.5 Flash Lite', badge: '', vision: true },
-    // Groq
-    { id: 'groq:llama-3.3-70b-versatile', provider: 'groq', label: 'Llama 3.3 70B Versatile', badge: 'قوي ومتوازن', vision: false },
-    { id: 'groq:openai/gpt-oss-120b', provider: 'groq', label: 'GPT-OSS 120B', badge: 'تحليل عميق', vision: false },
+    // Groq active defaults (used only before live /openai/v1/models sync for user's key)
     { id: 'groq:openai/gpt-oss-20b', provider: 'groq', label: 'GPT-OSS 20B', badge: 'سريع', vision: false },
-    { id: 'groq:meta-llama/llama-4-scout-17b-16e-instruct', provider: 'groq', label: 'Llama 4 Scout 17B', badge: 'يدعم الصور', vision: true },
-    { id: 'groq:meta-llama/llama-4-maverick-17b-128e-instruct', provider: 'groq', label: 'Llama 4 Maverick 17B', badge: 'يدعم الصور', vision: true },
-    { id: 'groq:qwen/qwen3-32b', provider: 'groq', label: 'Qwen 3 32B', badge: 'متعدد اللغات', vision: false },
-    { id: 'groq:llama-3.1-8b-instant', provider: 'groq', label: 'Llama 3.1 8B Instant', badge: 'فائق السرعة', vision: false },
-    { id: 'groq:groq/compound', provider: 'groq', label: 'Groq Compound', badge: 'مركّب', vision: false }
+    { id: 'groq:openai/gpt-oss-120b', provider: 'groq', label: 'GPT-OSS 120B', badge: 'تحليل عميق', vision: false },
+    { id: 'groq:qwen/qwen3.8-27b', provider: 'groq', label: 'Qwen 3.8 27B', badge: 'يدعم الصور', vision: true }
   ];
+
+  // Friendly labels/badges applied to live-discovered models or legacy stored IDs
+  var KNOWN_GROQ_META = {
+    'openai/gpt-oss-20b': { label: 'GPT-OSS 20B', badge: 'سريع', vision: false },
+    'openai/gpt-oss-120b': { label: 'GPT-OSS 120B', badge: 'تحليل عميق', vision: false },
+    'qwen/qwen3.8-27b': { label: 'Qwen 3.8 27B', badge: 'يدعم الصور', vision: true },
+    'qwen/qwen3.6-27b': { label: 'Qwen 3.6 27B', badge: 'متوازن', vision: false },
+    'qwen/qwen3-32b': { label: 'Qwen 3 32B', badge: '', vision: false },
+    'meta-models/muse-spark-open': { label: 'Muse Spark Open', badge: 'يدعم الصور', vision: true },
+    'llama-3.3-70b-versatile': { label: 'Llama 3.3 70B Versatile', badge: '', vision: false },
+    'llama-3.1-8b-instant': { label: 'Llama 3.1 8B Instant', badge: '', vision: false },
+    'meta-llama/llama-4-scout-17b-16e-instruct': { label: 'Llama 4 Scout 17B', badge: 'يدعم الصور', vision: true },
+    'meta-llama/llama-4-maverick-17b-128e-instruct': { label: 'Llama 4 Maverick 17B', badge: 'يدعم الصور', vision: true },
+    'groq/compound': { label: 'Groq Compound', badge: '', vision: false }
+  };
 
   function isGroqModel(modelId) {
     return typeof modelId === 'string' && modelId.indexOf('groq:') === 0;
@@ -53,14 +63,18 @@
     return isGroqModel(str) ? str.slice(5) : str;
   }
 
+  function getKeySignature(key) {
+    var k = String(key || '').trim();
+    if (!k) return '';
+    return k.length + ':' + k.slice(-4);
+  }
+
   function isGroqVisionModel(modelId) {
     var raw = stripGroqPrefix(modelId);
-    for (var i = 0; i < BUILTIN_MODELS.length; i++) {
-      if (stripGroqPrefix(BUILTIN_MODELS[i].id) === raw) {
-        return !!BUILTIN_MODELS[i].vision;
-      }
+    if (KNOWN_GROQ_META[raw]) {
+      return !!KNOWN_GROQ_META[raw].vision;
     }
-    return /(?:vision|llama-4|scout|maverick|llava|pixtral|qwen.*vl)/i.test(raw);
+    return /(?:vision|llama-4|scout|maverick|llava|pixtral|qwen.*vl|qwen3\.8|muse-spark)/i.test(raw);
   }
 
   function _prettifyRawModelName(rawId) {
@@ -82,14 +96,18 @@
   function loadDiscoveredCache(storageKey) {
     try {
       var raw = localStorage.getItem(storageKey);
-      if (!raw) return { gemini: [], groq: [] };
+      if (!raw) return { gemini: [], groq: [], groqSynced: false, groqKeySig: '', geminiSynced: false, updatedAt: 0 };
       var parsed = JSON.parse(raw);
       return {
         gemini: Array.isArray(parsed && parsed.gemini) ? parsed.gemini : [],
-        groq: Array.isArray(parsed && parsed.groq) ? parsed.groq : []
+        groq: Array.isArray(parsed && parsed.groq) ? parsed.groq : [],
+        groqSynced: !!(parsed && parsed.groqSynced),
+        groqKeySig: String((parsed && parsed.groqKeySig) || ''),
+        geminiSynced: !!(parsed && parsed.geminiSynced),
+        updatedAt: Number((parsed && parsed.updatedAt) || 0)
       };
     } catch (_) {
-      return { gemini: [], groq: [] };
+      return { gemini: [], groq: [], groqSynced: false, groqKeySig: '', geminiSynced: false, updatedAt: 0 };
     }
   }
 
@@ -98,9 +116,30 @@
       localStorage.setItem(storageKey, JSON.stringify({
         gemini: Array.isArray(data && data.gemini) ? data.gemini : [],
         groq: Array.isArray(data && data.groq) ? data.groq : [],
+        groqSynced: !!(data && data.groqSynced),
+        groqKeySig: String((data && data.groqKeySig) || ''),
+        geminiSynced: !!(data && data.geminiSynced),
         updatedAt: Date.now()
       }));
     } catch (_) {}
+  }
+
+  function isGroqCacheValidForKey(discovered, groqKey) {
+    var sig = getKeySignature(groqKey);
+    if (!sig || !discovered || !discovered.groqSynced) return false;
+    return discovered.groqKeySig === sig;
+  }
+
+  function markGroqModelUnavailable(storageKey, rawOrPrefixedId) {
+    if (!storageKey) return;
+    var normId = isGroqModel(rawOrPrefixedId) ? rawOrPrefixedId : ('groq:' + stripGroqPrefix(rawOrPrefixedId));
+    var cur = loadDiscoveredCache(storageKey);
+    if (Array.isArray(cur.groq) && cur.groq.length > 0) {
+      cur.groq = cur.groq.filter(function (m) {
+        return m && m.id !== normId;
+      });
+      saveDiscoveredCache(storageKey, cur);
+    }
   }
 
   function getCatalog(discovered) {
@@ -113,8 +152,11 @@
       out.push(item);
     }
 
+    // Gemini defaults + discovered Gemini models
     BUILTIN_MODELS.forEach(function (m) {
-      pushItem(Object.assign({}, m));
+      if (m.provider === 'gemini') {
+        pushItem(Object.assign({}, m));
+      }
     });
 
     if (discovered && Array.isArray(discovered.gemini)) {
@@ -131,19 +173,44 @@
       });
     }
 
-    if (discovered && Array.isArray(discovered.groq)) {
+    // Groq: once synced from user's account (/openai/v1/models), show ONLY actually accessible models!
+    var hasSyncedGroq = !!(discovered && discovered.groqSynced && Array.isArray(discovered.groq));
+    if (hasSyncedGroq) {
       discovered.groq.forEach(function (m) {
         if (m && m.id) {
           var normId = isGroqModel(m.id) ? m.id : ('groq:' + m.id);
+          var rawId = stripGroqPrefix(normId);
+          var meta = KNOWN_GROQ_META[rawId] || {};
+          var vis = typeof m.vision === 'boolean' ? m.vision : (typeof meta.vision === 'boolean' ? meta.vision : isGroqVisionModel(normId));
           pushItem({
             id: normId,
             provider: 'groq',
-            label: m.label || _prettifyRawModelName(normId),
-            badge: m.badge || (isGroqVisionModel(normId) ? 'يدعم الصور' : ''),
-            vision: typeof m.vision === 'boolean' ? m.vision : isGroqVisionModel(normId)
+            label: m.label || meta.label || _prettifyRawModelName(normId),
+            badge: m.badge || meta.badge || (vis ? 'يدعم الصور' : ''),
+            vision: vis
           });
         }
       });
+    } else {
+      BUILTIN_MODELS.forEach(function (m) {
+        if (m.provider === 'groq') {
+          pushItem(Object.assign({}, m));
+        }
+      });
+      if (discovered && Array.isArray(discovered.groq)) {
+        discovered.groq.forEach(function (m) {
+          if (m && m.id) {
+            var normId = isGroqModel(m.id) ? m.id : ('groq:' + m.id);
+            pushItem({
+              id: normId,
+              provider: 'groq',
+              label: m.label || _prettifyRawModelName(normId),
+              badge: m.badge || (isGroqVisionModel(normId) ? 'يدعم الصور' : ''),
+              vision: typeof m.vision === 'boolean' ? m.vision : isGroqVisionModel(normId)
+            });
+          }
+        });
+      }
     }
 
     return out;
@@ -171,7 +238,9 @@
     }
 
     if (isGroqModel(id)) {
-      var groqLabel = _prettifyRawModelName(id);
+      var raw = stripGroqPrefix(id);
+      var meta = KNOWN_GROQ_META[raw];
+      var groqLabel = (meta && meta.label) ? meta.label : _prettifyRawModelName(id);
       return opts.noProviderSuffix ? groqLabel : (groqLabel + ' (Groq)');
     }
     return _prettifyRawModelName(id);
@@ -229,7 +298,7 @@
     }
     var data = await res.json();
     var list = Array.isArray(data && data.data) ? data.data : [];
-    var nonChatRe = /(?:whisper|tts|orpheus|guard|safeguard|playai)/i;
+    var nonChatRe = /(?:whisper|tts|orpheus|guard|safeguard|playai|embed)/i;
     var seen = Object.create(null);
     return list
       .filter(function (item) {
@@ -239,15 +308,17 @@
         return String(a.id).localeCompare(String(b.id));
       })
       .reduce(function (acc, item) {
-        var normId = 'groq:' + String(item.id).trim();
+        var rawId = String(item.id).trim();
+        var normId = 'groq:' + rawId;
         if (seen[normId]) return acc;
         seen[normId] = true;
-        var vis = isGroqVisionModel(normId);
+        var meta = KNOWN_GROQ_META[rawId] || {};
+        var vis = typeof meta.vision === 'boolean' ? meta.vision : isGroqVisionModel(normId);
         acc.push({
           id: normId,
           provider: 'groq',
-          label: _prettifyRawModelName(normId),
-          badge: vis ? 'يدعم الصور' : '',
+          label: meta.label || _prettifyRawModelName(normId),
+          badge: meta.badge || (vis ? 'يدعم الصور' : ''),
           vision: vis
         });
         return acc;
@@ -297,11 +368,14 @@
     if (opts.geminiKey) {
       tasks.push(fetchAvailableGeminiModels(opts.geminiKey).then(function (list) {
         cur.gemini = list;
+        cur.geminiSynced = true;
       }).catch(function () {}));
     }
     if (opts.groqKey) {
       tasks.push(fetchAvailableGroqModels(opts.groqKey).then(function (list) {
         cur.groq = list;
+        cur.groqSynced = true;
+        cur.groqKeySig = getKeySignature(opts.groqKey);
       }).catch(function () {}));
     }
     await Promise.all(tasks);
@@ -320,7 +394,7 @@
       throw new Error('يرجى إضافة مفتاح Groq API في الإعدادات أولاً');
     }
 
-    var rawModel = stripGroqPrefix(opts.model || 'groq:llama-3.3-70b-versatile') || 'llama-3.3-70b-versatile';
+    var rawModel = stripGroqPrefix(opts.model || 'groq:openai/gpt-oss-20b') || 'openai/gpt-oss-20b';
     var visionSupported = isGroqVisionModel(rawModel);
     var openaiMessages = [];
 
@@ -433,6 +507,16 @@
     if (!res.ok) {
       var errData = await res.json().catch(function () { return {}; });
       var errMsg = (errData.error && errData.error.message) || ('خطأ Groq HTTP ' + res.status);
+      var isUnavailable = res.status === 404 || /does not exist|do not have access|decommissioned|not_found|model_not_found/i.test(errMsg);
+      if (isUnavailable) {
+        if (typeof opts.onModelUnavailable === 'function') {
+          try { opts.onModelUnavailable(rawModel); } catch (_) {}
+        }
+        throw new Error(
+          'النموذج «' + rawModel + '» غير متاح أو غير مفعّل في حسابك على Groq.\n' +
+          'انقر على اسم النموذج بالأعلى واختر نموذجاً متاحاً لحسابك (مثل GPT-OSS 20B) أو اضغط «↻ تحديث النماذج».'
+        );
+      }
       throw new Error(errMsg);
     }
 
@@ -445,6 +529,66 @@
       text: String(text),
       modelUsed: 'groq:' + rawModel
     };
+  }
+
+  /**
+   * Shared fallback text helper for Audio post-processing when Gemini isn't used.
+   * Tries active production Groq models with automatic live-list discovery fallback.
+   */
+  async function callGroqTextWithFallback(opts) {
+    opts = opts || {};
+    var apiKey = String(opts.apiKey || '').trim();
+    if (!apiKey) {
+      throw new Error('يرجى إضافة مفتاح Groq API في الإعدادات أولاً');
+    }
+    var candidates = ['openai/gpt-oss-20b', 'openai/gpt-oss-120b', 'qwen/qwen3.8-27b'];
+    var lastErr = null;
+    for (var i = 0; i < candidates.length; i++) {
+      try {
+        var r = await callGroqChat({
+          apiKey: apiKey,
+          model: 'groq:' + candidates[i],
+          systemPrompt: opts.systemPrompt || 'أنت مساعد ذكي تدعم Markdown بالكامل وترد بالعربية بدقة.',
+          messages: opts.prompt,
+          temperature: typeof opts.temperature === 'number' ? opts.temperature : 0.4,
+          maxTokens: opts.maxTokens || 4096,
+          signal: opts.signal
+        });
+        return r.text;
+      } catch (err) {
+        if (err && err.message === 'تم إلغاء الطلب') throw err;
+        lastErr = err;
+        var msg = String((err && err.message) || '');
+        if (/غير متاح أو غير مفعّل|does not exist|do not have access/i.test(msg)) {
+          continue;
+        }
+        throw err;
+      }
+    }
+    // Last attempt: query /models live and try the first accessible chat model
+    try {
+      var liveList = await fetchAvailableGroqModels(apiKey);
+      for (var j = 0; j < liveList.length; j++) {
+        var raw = stripGroqPrefix(liveList[j].id);
+        if (candidates.indexOf(raw) !== -1) continue;
+        try {
+          var liveRes = await callGroqChat({
+            apiKey: apiKey,
+            model: liveList[j].id,
+            systemPrompt: opts.systemPrompt || 'أنت مساعد ذكي تدعم Markdown بالكامل وترد بالعربية بدقة.',
+            messages: opts.prompt,
+            temperature: typeof opts.temperature === 'number' ? opts.temperature : 0.4,
+            maxTokens: opts.maxTokens || 4096,
+            signal: opts.signal
+          });
+          return liveRes.text;
+        } catch (err2) {
+          if (err2 && err2.message === 'تم إلغاء الطلب') throw err2;
+          lastErr = err2;
+        }
+      }
+    } catch (_) {}
+    throw lastErr || new Error('تعذر إتمام الطلب عبر نماذج Groq المتاحة');
   }
 
   // ───── Singleton Popover Switcher UI ─────
@@ -519,6 +663,8 @@
       ev.stopPropagation();
     });
 
+    var isSyncingGroq = false;
+
     function buildContent(discoveredObj) {
       menuEl.innerHTML = '';
 
@@ -534,7 +680,8 @@
         var refreshBtn = document.createElement('button');
         refreshBtn.type = 'button';
         refreshBtn.className = 'vx-ai-model-refresh-btn';
-        refreshBtn.textContent = '↻ تحديث النماذج';
+        refreshBtn.textContent = isSyncingGroq ? '⏳ جاري الجلب...' : '↻ تحديث النماذج';
+        refreshBtn.disabled = isSyncingGroq;
         refreshBtn.title = 'جلب أحدث النماذج المتوفرة في حسابك من Gemini و Groq';
         refreshBtn.addEventListener('click', function () {
           refreshBtn.disabled = true;
@@ -560,11 +707,13 @@
 
       var catalog = getCatalog(discoveredObj);
       var current = String(cfg.currentModel || '').trim();
+      var groqCount = catalog.filter(function (m) { return m.provider === 'groq'; }).length;
       var sections = [
         {
           provider: 'gemini',
           title: '✨ نماذج Google Gemini',
           hasKey: !!cfg.hasGeminiKey,
+          readyLabel: 'مفعل ✓',
           missingLabel: 'أضف مفتاح Gemini ↗',
           onMissingClick: cfg.onOpenGeminiSettings
         },
@@ -572,6 +721,9 @@
           provider: 'groq',
           title: '⚡ نماذج Groq (سريعة)',
           hasKey: !!cfg.hasGroqKey,
+          readyLabel: isSyncingGroq
+            ? 'جاري فحص المتاح...'
+            : ((discoveredObj && discoveredObj.groqSynced) ? ('متاح لحسابك (' + groqCount + ') ✓') : 'مفعل ✓'),
           missingLabel: 'أضف مفتاح Groq ↗',
           onMissingClick: cfg.onOpenGroqSettings
         }
@@ -588,7 +740,7 @@
         if (sec.hasKey) {
           var okChip = document.createElement('span');
           okChip.className = 'vx-ai-key-status is-ready';
-          okChip.textContent = 'مفعل ✓';
+          okChip.textContent = sec.readyLabel || 'مفعل ✓';
           groupHdr.appendChild(okChip);
         } else if (typeof sec.onMissingClick === 'function') {
           var addBtn = document.createElement('button');
@@ -647,29 +799,36 @@
         });
       });
 
-      // Custom unknown model row fallback if currently selected is unusual
+      // Inform user if currently saved model is a Groq model unavailable on synced account (without listing it as selectable)
       if (current && !catalog.some(function (m) { return m.id === current; })) {
-        var extraBtn = document.createElement('button');
-        extraBtn.type = 'button';
-        extraBtn.className = 'vx-ai-model-item is-selected';
-        extraBtn.setAttribute('role', 'option');
-        extraBtn.setAttribute('aria-selected', 'true');
-        extraBtn.setAttribute('data-model-id', current);
-        var exMain = document.createElement('span');
-        exMain.className = 'vx-ai-model-item-main';
-        var exName = document.createElement('span');
-        exName.className = 'vx-ai-model-item-name';
-        exName.textContent = getDisplayName(current, discoveredObj);
-        exMain.appendChild(exName);
-        extraBtn.appendChild(exMain);
-        var exChk = document.createElement('span');
-        exChk.className = 'vx-ai-model-item-check';
-        exChk.textContent = '✓';
-        extraBtn.appendChild(exChk);
-        extraBtn.addEventListener('click', function () {
-          closeModelPopover();
-        });
-        listWrap.appendChild(extraBtn);
+        if (discoveredObj && discoveredObj.groqSynced && isGroqModel(current)) {
+          var warnBanner = document.createElement('div');
+          warnBanner.className = 'vx-ai-model-unavailable-note';
+          warnBanner.textContent = '⚠️ النموذج الحالي (' + getDisplayName(current, discoveredObj, { noProviderSuffix: true }) + ') غير متاح لحسابك — اختر نموذجاً متوفراً:';
+          listWrap.insertBefore(warnBanner, listWrap.firstChild);
+        } else {
+          var extraBtn = document.createElement('button');
+          extraBtn.type = 'button';
+          extraBtn.className = 'vx-ai-model-item is-selected';
+          extraBtn.setAttribute('role', 'option');
+          extraBtn.setAttribute('aria-selected', 'true');
+          extraBtn.setAttribute('data-model-id', current);
+          var exMain = document.createElement('span');
+          exMain.className = 'vx-ai-model-item-main';
+          var exName = document.createElement('span');
+          exName.className = 'vx-ai-model-item-name';
+          exName.textContent = getDisplayName(current, discoveredObj);
+          exMain.appendChild(exName);
+          extraBtn.appendChild(exMain);
+          var exChk = document.createElement('span');
+          exChk.className = 'vx-ai-model-item-check';
+          exChk.textContent = '✓';
+          extraBtn.appendChild(exChk);
+          extraBtn.addEventListener('click', function () {
+            closeModelPopover();
+          });
+          listWrap.appendChild(extraBtn);
+        }
       }
 
       if (typeof cfg.footerActionLabel === 'string' && typeof cfg.onFooterAction === 'function') {
@@ -691,6 +850,11 @@
       }
     }
 
+    var shouldAutoSyncGroq = !!(cfg.hasGroqKey && typeof cfg.onAutoSyncGroq === 'function' && !cfg.isGroqSyncedForKey);
+    if (shouldAutoSyncGroq) {
+      isSyncingGroq = true;
+    }
+
     buildContent(cfg.discovered || { gemini: [], groq: [] });
     hostEl.appendChild(menuEl);
     _activePopover = menuEl;
@@ -698,6 +862,22 @@
     triggerEl.setAttribute('aria-expanded', 'true');
     triggerEl.classList.add('is-menu-open');
     _positionPopover(menuEl, triggerEl);
+
+    if (shouldAutoSyncGroq) {
+      cfg.onAutoSyncGroq(function (nextDiscovered) {
+        isSyncingGroq = false;
+        if (_activePopover === menuEl) {
+          buildContent(nextDiscovered);
+          _positionPopover(menuEl, triggerEl);
+        }
+      }, function () {
+        isSyncingGroq = false;
+        if (_activePopover === menuEl) {
+          buildContent(cfg.discovered || { gemini: [], groq: [] });
+          _positionPopover(menuEl, triggerEl);
+        }
+      });
+    }
 
     var onDocClick = function (ev) {
       if (_activePopover && !_activePopover.contains(ev.target) && ev.target !== triggerEl && !triggerEl.contains(ev.target)) {
@@ -737,6 +917,9 @@
     isGroqModel: isGroqModel,
     stripGroqPrefix: stripGroqPrefix,
     isGroqVisionModel: isGroqVisionModel,
+    getKeySignature: getKeySignature,
+    isGroqCacheValidForKey: isGroqCacheValidForKey,
+    markGroqModelUnavailable: markGroqModelUnavailable,
     loadDiscoveredCache: loadDiscoveredCache,
     saveDiscoveredCache: saveDiscoveredCache,
     getCatalog: getCatalog,
@@ -746,6 +929,7 @@
     fetchAvailableGeminiModels: fetchAvailableGeminiModels,
     refreshDiscoveredModels: refreshDiscoveredModels,
     callGroqChat: callGroqChat,
+    callGroqTextWithFallback: callGroqTextWithFallback,
     openModelPopover: openModelPopover,
     closeModelPopover: closeModelPopover
   };
