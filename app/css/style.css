@@ -15884,3 +15884,178 @@ body:not(.zen-reading-mode) .preview-container.has-pinned-embed .zen-mode-floati
   font-size: 0.84rem;
   color: var(--text-secondary, #64748b);
 }
+
+/* ========================================================
+   أزرار ربط وتمييز الكلمات بالذكاء الاصطناعي (Word AI Pins)
+   بنفس تصميم كبسولة Edit النيومورفي بأيقونات صغيرة وإضاءة مميزة
+   ======================================================== */
+.word-ai-icon-btn {
+  width: 30px;
+  min-width: 30px;
+  padding: 0;
+}
+
+.word-ai-icon-btn svg {
+  width: 13.5px;
+  height: 13.5px;
+  display: block;
+  pointer-events: none;
+}
+
+.preview-wysiwyg-btn.word-ai-icon-btn {
+  width: 26px !important;
+  min-width: 26px !important;
+  padding: 0 !important;
+}
+
+.preview-wysiwyg-btn.word-ai-icon-btn svg {
+  width: 12.5px;
+  height: 12.5px;
+}
+
+@media (max-width: 480px) {
+  #panel-preview .panel-header .preview-header-actions {
+    gap: 4px;
+  }
+
+  #panel-preview .panel-header .preview-explorer-btn {
+    margin-right: clamp(4px, 2vw, 10px) !important;
+  }
+}
+
+/* 1. توهج فوسفوري للزر الأول (وضع ربط الكلمات بالـ AI) */
+.word-ai-pin-toggle-btn.active {
+  background: #f2ffe6 !important;
+  color: #3f9c00 !important;
+  box-shadow: -2.5px -2.5px 6px rgba(255, 255, 255, 0.95),
+    2.5px 2.5px 8px rgba(101, 230, 0, 0.58),
+    0 0 11px rgba(118, 255, 3, 0.5) !important;
+}
+
+.word-ai-pin-toggle-btn.active:hover {
+  background: #ebffd6 !important;
+  color: #338000 !important;
+  box-shadow: -3px -3px 7px rgba(255, 255, 255, 1),
+    3px 3px 9px rgba(101, 230, 0, 0.72),
+    0 0 14px rgba(118, 255, 3, 0.65) !important;
+}
+
+[data-theme="dark"] .word-ai-pin-toggle-btn.active {
+  background: #232f1e !important;
+  color: #84ff2e !important;
+  box-shadow: -2px -2px 5px rgba(255, 255, 255, 0.05),
+    2px 2px 9px rgba(132, 255, 46, 0.65),
+    0 0 12px rgba(132, 255, 46, 0.5) !important;
+}
+
+[data-theme="dark"] .word-ai-pin-toggle-btn.active:hover {
+  background: #293823 !important;
+  color: #a6ff5c !important;
+  box-shadow: -2.5px -2.5px 6px rgba(255, 255, 255, 0.08),
+    2.5px 2.5px 10px rgba(132, 255, 46, 0.8),
+    0 0 15px rgba(132, 255, 46, 0.65) !important;
+}
+
+/* 2. توهج بنفسجي للزر الثاني (وضع تلوين الكلمات المحفوظة) */
+.word-ai-highlight-toggle-btn.active {
+  background: #f5f0ff !important;
+  color: #7c3aed !important;
+  box-shadow: -2.5px -2.5px 6px rgba(255, 255, 255, 0.95),
+    2.5px 2.5px 8px rgba(139, 92, 246, 0.56),
+    0 0 11px rgba(168, 85, 247, 0.46) !important;
+}
+
+.word-ai-highlight-toggle-btn.active:hover {
+  background: #ede4ff !important;
+  color: #6d28d9 !important;
+  box-shadow: -3px -3px 7px rgba(255, 255, 255, 1),
+    3px 3px 9px rgba(139, 92, 246, 0.72),
+    0 0 14px rgba(168, 85, 247, 0.62) !important;
+}
+
+[data-theme="dark"] .word-ai-highlight-toggle-btn.active {
+  background: #2b223a !important;
+  color: #c084fc !important;
+  box-shadow: -2px -2px 5px rgba(255, 255, 255, 0.05),
+    2px 2px 9px rgba(192, 132, 252, 0.65),
+    0 0 12px rgba(168, 85, 247, 0.52) !important;
+}
+
+[data-theme="dark"] .word-ai-highlight-toggle-btn.active:hover {
+  background: #332846 !important;
+  color: #d8b4fe !important;
+  box-shadow: -2.5px -2.5px 6px rgba(255, 255, 255, 0.08),
+    2.5px 2.5px 10px rgba(192, 132, 252, 0.8),
+    0 0 15px rgba(168, 85, 247, 0.66) !important;
+}
+
+/* مؤشر بصري للنص عند تشغيل وضع ربط الكلمات */
+body.word-ai-pin-active #preview-content {
+  cursor: pointer;
+}
+
+/* الإشارة المؤقتة على الكلمة بمجرد النقر عليها */
+.vienix-word-pin-temp {
+  display: inline;
+  background: rgba(132, 204, 22, 0.24);
+  border-bottom: 2px solid #4d9e00;
+  border-radius: 4px;
+  padding: 0 2px;
+  box-shadow: 0 0 0 2px rgba(132, 204, 22, 0.16);
+}
+
+[data-theme="dark"] .vienix-word-pin-temp {
+  background: rgba(132, 255, 46, 0.2);
+  border-bottom-color: #84ff2e;
+}
+
+/* تلوين خلفية الكلمات المرتبطة بمحادثات AI باللون السمني الدافئ */
+.vienix-word-pin-mark {
+  display: inline;
+  background: linear-gradient(180deg, #fef7dc 0%, #f7e6b7 100%);
+  color: inherit;
+  border-bottom: 1.5px solid #d9a441;
+  border-radius: 4px;
+  padding: 0 3px;
+  margin: 0 0.5px;
+  cursor: pointer;
+  transition: background 0.16s ease, box-shadow 0.16s ease;
+}
+
+.vienix-word-pin-mark:hover,
+.vienix-word-pin-mark:focus-visible {
+  background: #faecc2;
+  box-shadow: 0 0 0 2px rgba(217, 164, 65, 0.28);
+  outline: none;
+}
+
+[data-theme="dark"] .vienix-word-pin-mark {
+  background: rgba(245, 208, 120, 0.24);
+  border-bottom-color: rgba(251, 211, 141, 0.72);
+}
+
+[data-theme="dark"] .vienix-word-pin-mark:hover,
+[data-theme="dark"] .vienix-word-pin-mark:focus-visible {
+  background: rgba(245, 208, 120, 0.36);
+  box-shadow: 0 0 0 2px rgba(251, 211, 141, 0.25);
+}
+
+/* زر حذف الإشارة/المحادثة المحفوظة من رأس مودال AI */
+.ai-chat-pin-delete-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #ef4444;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.2s ease;
+}
+
+.ai-chat-pin-delete-btn:hover {
+  background: rgba(239, 68, 68, 0.12);
+  border-color: rgba(239, 68, 68, 0.3);
+}

@@ -30,7 +30,7 @@
   <link rel="stylesheet"
     href="https://fonts.googleapis.com/css2?family=Almarai:wght@400;700&family=Cairo:wght@400;600;700&family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&family=Noto+Naskh+Arabic:wght@400;500;600;700&family=Noto+Sans+Arabic:wght@300;400;500;600;700&family=Tajawal:wght@400;500;700;800&family=JetBrains+Mono:wght@400;500;600&family=Fira+Code:wght@400;500&display=swap">
   <link rel="stylesheet" href="assets/fonts/tajawal.css">
-  <link rel="stylesheet" href="app/css/style.css?v=obsidian113">
+  <link rel="stylesheet" href="app/css/style.css?v=obsidian114">
   <link rel="stylesheet" href="app/css/classic.css?v=obsidian4">
   <link rel="stylesheet" href="app/css/vienix-audio-ai.css?v=1.1">
   <link rel="stylesheet" href="app/css/vienix-standalone-ai.css?v=1.4">
@@ -561,6 +561,22 @@
             </svg>
           </button>
 
+          <!-- أزرار ربط الكلمات بـ AI (توهج فوسفوري) وتمييز الكلمات المحفوظة (توهج بنفسجي) -->
+          <button type="button" class="wysiwyg-preview-btn word-ai-icon-btn word-ai-pin-toggle-btn" id="btn-toggle-word-pin"
+            onclick="toggleWordAiPinMode()" title="ربط كلمة بمحادثة AI (انقر على أي كلمة)" aria-label="ربط كلمة بمحادثة AI" aria-pressed="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 20v-6"></path>
+              <path d="M9 10V5a3 3 0 0 1 6 0v5l2 3H7l2-3z"></path>
+            </svg>
+          </button>
+          <button type="button" class="wysiwyg-preview-btn word-ai-icon-btn word-ai-highlight-toggle-btn" id="btn-toggle-word-highlights"
+            onclick="toggleWordAiHighlightsMode()" title="إظهار وتلوين الكلمات المحفوظة باللون السمني" aria-label="تمييز الكلمات المحفوظة" aria-pressed="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m9 11-6 6v3h9l3-3"></path>
+              <path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"></path>
+            </svg>
+          </button>
+
           <!-- زر تحرير المعاينة المباشر بتقنية Neumorphic (Edit Toggle) -->
           <button type="button" class="wysiwyg-preview-btn" id="btn-toggle-wysiwyg" onclick="toggleWysiwygPreviewMode()"
             title="تبديل وضع تحرير المعاينة المباشر (Edit Preview)">
@@ -838,6 +854,23 @@
                     <stop offset="1" stop-color="#64748b"/>
                   </linearGradient>
                 </defs>
+              </svg>
+            </button>
+            <!-- زرّان بنفس كبسولة Edit لربط الكلمات بالـ AI وعرض المحفوظات -->
+            <button type="button" class="wysiwyg-preview-btn preview-wysiwyg-btn word-ai-icon-btn word-ai-pin-toggle-btn"
+              id="btn-preview-header-word-pin" onclick="toggleWordAiPinMode()"
+              title="ربط كلمة بمحادثة AI (انقر على أي كلمة)" aria-label="ربط كلمة بمحادثة AI" aria-pressed="false">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 20v-6"></path>
+                <path d="M9 10V5a3 3 0 0 1 6 0v5l2 3H7l2-3z"></path>
+              </svg>
+            </button>
+            <button type="button" class="wysiwyg-preview-btn preview-wysiwyg-btn word-ai-icon-btn word-ai-highlight-toggle-btn"
+              id="btn-preview-header-word-highlights" onclick="toggleWordAiHighlightsMode()"
+              title="إظهار وتلوين الكلمات المحفوظة باللون السمني" aria-label="تمييز الكلمات المحفوظة" aria-pressed="false">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="m9 11-6 6v3h9l3-3"></path>
+                <path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"></path>
               </svg>
             </button>
             <!-- نفس زر Edit النيومورفي الأصلي بحجم أصغر -->
@@ -4793,6 +4826,17 @@
           </div>
         </div>
         <div class="ai-chat-header-actions">
+          <button type="button" class="ai-chat-pin-delete-btn" id="ai-chat-pin-delete-btn" onclick="handleAiChatPinDeleteClick()"
+            title="حذف محادثة هذه الكلمة وإزالة تمييزها" style="display:none;">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1"
+              stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="3 6 5 6 21 6"></polyline>
+              <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+              <path d="M10 11v6"></path>
+              <path d="M14 11v6"></path>
+              <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>
+            </svg>
+          </button>
           <button class="ai-chat-save-btn" id="ai-chat-save-btn" onclick="handleAiChatSaveClick()" title="حفظ المحادثة"
             style="display:none;">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2"
@@ -4853,10 +4897,10 @@
   <script src="app/js/vienix-idb.js?v=2.5"></script>
 
   <!-- Application Main Script -->
-  <script src="app/js/rtlmd.js?v=obsidian157"></script>
+  <script src="app/js/rtlmd.js?v=obsidian158"></script>
 
   <!-- Storage Health Monitor & Full Workspace Backup Module (Phase 0) -->
-  <script src="app/js/storage-backup.js?v=2.8"></script>
+  <script src="app/js/storage-backup.js?v=2.9"></script>
 
   <!-- Google Drive Personal Cloud Sync Engine (Phase 2) -->
   <script src="app/js/vienix-drive.js?v=3.1"></script>
@@ -5275,6 +5319,13 @@
       function _persistActiveChatMessages(msgs) {
         if (window._currentAiImageContext && window._currentAiImageContext.imageKey) {
           _imageSessionChats[window._currentAiImageContext.imageKey] = JSON.parse(JSON.stringify(msgs));
+        } else if (window._currentAiWordPinContext) {
+          var pCtx = window._currentAiWordPinContext;
+          if (window.VienixWordAiPins && typeof window.VienixWordAiPins.setSessionDraft === 'function') {
+            window.VienixWordAiPins.setSessionDraft(pCtx.fileKey, pCtx.normKey, msgs);
+          }
+          var sbPin = document.getElementById('ai-chat-save-btn');
+          if (sbPin) sbPin.classList.remove('is-saved');
         } else if (window._currentAiWordContext) {
           var wKey = window._currentAiWordContext.word;
           if (wKey && typeof _wordSessionChats !== 'undefined') {
@@ -5650,6 +5701,7 @@
         _restoreNonImageChatState();
         window._currentAiPhraseContext = null;
         window._currentAiWordContext = null;
+        window._currentAiWordPinContext = null;
         if (window.VienixAudioAI) {
           if (typeof window.VienixAudioAI.ensureAskAiModalDOM === 'function') window.VienixAudioAI.ensureAskAiModalDOM();
           if (typeof window.VienixAudioAI.onAskAiModalContextSwitch === 'function') window.VienixAudioAI.onAskAiModalContextSwitch(true);
@@ -5658,6 +5710,8 @@
         if (ctxPill) ctxPill.style.display = 'none';
         var saveBtn = document.getElementById('ai-chat-save-btn');
         if (saveBtn) saveBtn.style.display = 'none';
+        var delPinBtn = document.getElementById('ai-chat-pin-delete-btn');
+        if (delPinBtn) delPinBtn.style.display = 'none';
         _aiMessages = loadAiChatHistory();
         overlay.style.display = 'flex';
         setTimeout(function () { overlay.classList.add('ai-chat-visible'); }, 10);
@@ -5683,6 +5737,9 @@
           window.VienixAudioAI.onAskAiModalClose();
         }
         setAiLoading(false);
+        if (window.VienixWordAiPins && typeof window.VienixWordAiPins.onModalClosed === 'function') {
+          window.VienixWordAiPins.onModalClosed();
+        }
         _aiCloseTimer = setTimeout(function () {
           _aiCloseTimer = null;
           overlay.style.display = 'none';
@@ -5690,7 +5747,10 @@
           if (ctxPill) ctxPill.style.display = 'none';
           var qBar = document.getElementById('ai-image-quick-bar');
           if (qBar) qBar.style.display = 'none';
+          var delPinBtn = document.getElementById('ai-chat-pin-delete-btn');
+          if (delPinBtn) delPinBtn.style.display = 'none';
           window._currentAiWordContext = null;
+          window._currentAiWordPinContext = null;
           window._currentAiPhraseContext = null;
           window._currentAiImageContext = null;
         }, 300);
@@ -5799,6 +5859,16 @@
         _aiMessages = [];
         if (window._currentAiImageContext && window._currentAiImageContext.imageKey) {
           delete _imageSessionChats[window._currentAiImageContext.imageKey];
+        } else if (window._currentAiWordPinContext) {
+          var pinCtx = window._currentAiWordPinContext;
+          if (window.VienixWordAiPins && typeof window.VienixWordAiPins.setSessionDraft === 'function') {
+            window.VienixWordAiPins.setSessionDraft(pinCtx.fileKey, pinCtx.normKey, null);
+          }
+          var saveBtnPin = document.getElementById('ai-chat-save-btn');
+          if (saveBtnPin) {
+            saveBtnPin.classList.remove('is-saved');
+            saveBtnPin.title = 'حفظ المحادثة المرتبطة بهذه الكلمة';
+          }
         } else if (window._currentAiWordContext) {
           var wKey = window._currentAiWordContext.word;
           if (wKey && typeof _wordSessionChats !== 'undefined' && _wordSessionChats[wKey]) {
@@ -5908,6 +5978,7 @@
         _restoreNonImageChatState();
         window._currentAiPhraseContext = null;
         window._currentAiWordContext = null;
+        window._currentAiWordPinContext = null;
         if (window.VienixAudioAI) {
           if (typeof window.VienixAudioAI.ensureAskAiModalDOM === 'function') window.VienixAudioAI.ensureAskAiModalDOM();
           if (typeof window.VienixAudioAI.onAskAiModalContextSwitch === 'function') window.VienixAudioAI.onAskAiModalContextSwitch(false);
@@ -5916,6 +5987,8 @@
         if (ctxPill) ctxPill.style.display = 'none';
         var saveBtn = document.getElementById('ai-chat-save-btn');
         if (saveBtn) saveBtn.style.display = 'none';
+        var delPinBtn = document.getElementById('ai-chat-pin-delete-btn');
+        if (delPinBtn) delPinBtn.style.display = 'none';
         _aiMessages = [];
         saveAiChatHistory([]);
         overlay.style.display = 'flex';
@@ -6047,6 +6120,16 @@
 
           if (window._currentAiImageContext && window._currentAiImageContext.imageKey) {
             _imageSessionChats[window._currentAiImageContext.imageKey] = JSON.parse(JSON.stringify(_aiMessages));
+          } else if (window._currentAiWordPinContext) {
+            var pCtx = window._currentAiWordPinContext;
+            if (window.VienixWordAiPins && typeof window.VienixWordAiPins.setSessionDraft === 'function') {
+              window.VienixWordAiPins.setSessionDraft(pCtx.fileKey, pCtx.normKey, _aiMessages);
+            }
+            var sbPin = document.getElementById('ai-chat-save-btn');
+            if (sbPin) {
+              sbPin.classList.remove('is-saved');
+              sbPin.title = 'لديك رسائل جديدة — انقر للحفظ 💾 لربطها بهذه الكلمة';
+            }
           } else if (window._currentAiWordContext) {
             var wKey = window._currentAiWordContext.word;
             if (wKey && typeof _wordSessionChats !== 'undefined') {
@@ -6278,6 +6361,16 @@
         _aiMessages.push(userMsg);
         if (window._currentAiImageContext && window._currentAiImageContext.imageKey) {
           _imageSessionChats[window._currentAiImageContext.imageKey] = JSON.parse(JSON.stringify(_aiMessages));
+        } else if (window._currentAiWordPinContext) {
+          var pCtx = window._currentAiWordPinContext;
+          if (window.VienixWordAiPins && typeof window.VienixWordAiPins.setSessionDraft === 'function') {
+            window.VienixWordAiPins.setSessionDraft(pCtx.fileKey, pCtx.normKey, _aiMessages);
+          }
+          var sbPin = document.getElementById('ai-chat-save-btn');
+          if (sbPin) {
+            sbPin.classList.remove('is-saved');
+            sbPin.title = 'لديك رسائل غير محفوظة — انقر للحفظ 💾';
+          }
         } else if (window._currentAiWordContext) {
           var wKey = window._currentAiWordContext.word;
           if (wKey && typeof _wordSessionChats !== 'undefined') {
@@ -6301,6 +6394,7 @@
 
         window._currentAiImageContext = imgCtx;
         window._currentAiWordContext = null;
+        window._currentAiWordPinContext = null;
         window._currentAiPhraseContext = null;
         _aiFileContextAbsorbed = false;
         _aiFileContextContent = '';
@@ -6313,6 +6407,8 @@
 
         var saveBtn = document.getElementById('ai-chat-save-btn');
         if (saveBtn) saveBtn.style.display = 'none';
+        var delPinBtn = document.getElementById('ai-chat-pin-delete-btn');
+        if (delPinBtn) delPinBtn.style.display = 'none';
 
         var qBar = document.getElementById('ai-image-quick-bar');
         if (qBar) qBar.style.display = 'flex';
@@ -6563,6 +6659,7 @@
         var normPhrase = (phraseText || '').trim();
         window._currentAiPhraseContext = normPhrase;
         window._currentAiWordContext = null;
+        window._currentAiWordPinContext = null;
         if (window.VienixAudioAI) {
           if (typeof window.VienixAudioAI.ensureAskAiModalDOM === 'function') window.VienixAudioAI.ensureAskAiModalDOM();
           if (typeof window.VienixAudioAI.onAskAiModalContextSwitch === 'function') window.VienixAudioAI.onAskAiModalContextSwitch(false);
@@ -6576,6 +6673,8 @@
           saveBtn.classList.remove('is-saved');
           saveBtn.title = 'حفظ محادثة هذه العبارة';
         }
+        var delPinBtn = document.getElementById('ai-chat-pin-delete-btn');
+        if (delPinBtn) delPinBtn.style.display = 'none';
 
         // التحقق مما إذا كانت هناك محادثة سابقة محفوظة لهذه العبارة تحديداً
         var savedStore = {};
@@ -6671,6 +6770,7 @@
           word: cleanWord,
           sentence: cleanSentence
         };
+        window._currentAiWordPinContext = null;
         window._currentAiPhraseContext = null;
         _aiFileContextAbsorbed = false;
         _aiFileContextContent = '';
@@ -6685,6 +6785,8 @@
           saveBtn.classList.remove('is-saved');
           saveBtn.title = 'حفظ محادثة هذه الكلمة';
         }
+        var delPinBtn = document.getElementById('ai-chat-pin-delete-btn');
+        if (delPinBtn) delPinBtn.style.display = 'none';
 
         // استرجاع ذاكرة هذه الفقاعة/الكلمة المحددة (معزولة تماماً عن الزر العلوي العام)
         var savedWordStore = loadWordAiChatsStore();
@@ -6778,9 +6880,179 @@
         }
       };
 
-      // ── الموزع الموحد لزر الحفظ (لكل من الكلمات والعبارات) ──
+      // ── شاشة AI حرة مربوطة بكلمة كإشارة مرجعية للمستخدم فقط (دون إرسال الكلمة للـ AI) ──
+      window.openAiChatWithWordPin = function (pinCtx) {
+        if (!pinCtx || !pinCtx.normKey || !pinCtx.fileKey) return;
+        var overlay = document.getElementById('ai-chat-overlay');
+        if (!overlay) return;
+        _cancelPendingAiClose(overlay);
+        _restoreNonImageChatState();
+
+        // عزل تام: لا ملف، لا صورة، لا عبارة، ولا سياق كلمة مُرسَل للـ AI
+        window._currentAiWordContext = null;
+        window._currentAiPhraseContext = null;
+        window._currentAiImageContext = null;
+        _aiFileContextAbsorbed = false;
+        _aiFileContextContent = '';
+        _aiFileContextImages = [];
+
+        window._currentAiWordPinContext = {
+          fileKey: pinCtx.fileKey,
+          word: (pinCtx.word || pinCtx.normKey).trim(),
+          normKey: pinCtx.normKey,
+          tempPinId: pinCtx.tempPinId || null
+        };
+
+        if (window.VienixAudioAI) {
+          if (typeof window.VienixAudioAI.ensureAskAiModalDOM === 'function') window.VienixAudioAI.ensureAskAiModalDOM();
+          if (typeof window.VienixAudioAI.onAskAiModalContextSwitch === 'function') window.VienixAudioAI.onAskAiModalContextSwitch(false);
+        }
+
+        var pinApi = window.VienixWordAiPins;
+        var savedEntry = (pinApi && typeof pinApi.getSavedPin === 'function')
+          ? pinApi.getSavedPin(pinCtx.fileKey, pinCtx.normKey)
+          : null;
+        var draftMsgs = (pinApi && typeof pinApi.getSessionDraft === 'function')
+          ? pinApi.getSessionDraft(pinCtx.fileKey, pinCtx.normKey)
+          : null;
+
+        var saveBtn = document.getElementById('ai-chat-save-btn');
+        var delPinBtn = document.getElementById('ai-chat-pin-delete-btn');
+        if (saveBtn) {
+          saveBtn.style.display = 'inline-flex';
+          saveBtn.classList.remove('is-saved');
+          saveBtn.title = 'حفظ المحادثة وربطها بهذه الكلمة 💾';
+        }
+        if (delPinBtn) {
+          delPinBtn.style.display = savedEntry ? 'inline-flex' : 'none';
+        }
+
+        if (savedEntry && Array.isArray(savedEntry.messages) && savedEntry.messages.length > 0) {
+          _aiMessages = JSON.parse(JSON.stringify(savedEntry.messages));
+          if (saveBtn) {
+            saveBtn.classList.add('is-saved');
+            saveBtn.title = 'محفوظة ومرتبطة بهذه الكلمة ✓ (انقر للتحديث 💾)';
+          }
+        } else if (draftMsgs && draftMsgs.length > 0) {
+          _aiMessages = JSON.parse(JSON.stringify(draftMsgs));
+          if (saveBtn) {
+            saveBtn.title = 'لديك رسائل غير محفوظة — انقر للحفظ 💾';
+          }
+        } else {
+          _aiMessages = [];
+        }
+
+        var emptyEl = document.getElementById('ai-chat-empty');
+        if (emptyEl) {
+          var hasGeminiKey = false;
+          try {
+            var gKeys = loadAiKeys();
+            hasGeminiKey = Array.isArray(gKeys) && gKeys.length > 0;
+          } catch (_) {}
+          var hasGroqKey = !!getMainGroqKey();
+          var activeModelNow = loadAiModel();
+          var activeIsGroqNow = _isGroqModelId(activeModelNow);
+          var activeHasKey = activeIsGroqNow ? hasGroqKey : hasGeminiKey;
+          var warnHtml = '';
+          if (!isAiEnabled() || (!hasGeminiKey && !hasGroqKey)) {
+            warnHtml =
+              '<div class="ai-key-warning-inline">' +
+                '<span>🔑 ' + (!isAiEnabled() ? 'ميزة الذكاء الاصطناعي متوقفة في الإعدادات —' : 'يرجى إضافة مفتاح Gemini أو Groq أولاً —') + ' لبدء محادثة جديدة.</span>' +
+                '<button type="button" class="settings-mini-btn" onclick="closeAiChatModal(); if(typeof openSettingsModal===\'function\'){ openSettingsModal(); if(typeof switchSettingsTab===\'function\') switchSettingsTab(\'ai\'); }">⚙️ فتح الإعدادات</button>' +
+              '</div>';
+          } else if (!activeHasKey) {
+            var targetTab = activeIsGroqNow ? 'api' : 'ai';
+            warnHtml =
+              '<div class="ai-key-warning-inline">' +
+                '<span>🔑 النموذج الحالي يتطلب مفتاح ' + (activeIsGroqNow ? 'Groq' : 'Gemini') + ' API — يمكنك إضافته أو تغيير النموذج من الأعلى.</span>' +
+                '<button type="button" class="settings-mini-btn" onclick="closeAiChatModal(); if(typeof openSettingsModal===\'function\'){ openSettingsModal(); if(typeof switchSettingsTab===\'function\') switchSettingsTab(\'' + targetTab + '\'); }">⚙️ فتح الإعدادات</button>' +
+              '</div>';
+          }
+          emptyEl.innerHTML =
+            '<div class="ai-chat-empty-icon">📌</div>' +
+            '<h4>محادثة حرة مربوطة بالكلمة «' + window._currentAiWordPinContext.word.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') + '»</h4>' +
+            '<p>اسأل الـ AI عمّا تشاء بحرّية تامة (لن تُرسل الكلمة للذكاء الاصطناعي تلقائياً). اضغط زر الحفظ 💾 لتثبيت الربط وتلوين الكلمة.</p>' +
+            warnHtml;
+        }
+
+        var ctxPill = document.getElementById('ai-chat-word-context-pill');
+        if (ctxPill) {
+          var safePinWord = window._currentAiWordPinContext.word.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+          ctxPill.innerHTML =
+            '<div class="ai-ctx-content">' +
+              '<span class="ai-ctx-tag">📌 إشارة مرجعية على الكلمة:</span> ' +
+              '<strong class="ai-ctx-word" dir="auto">' + safePinWord + '</strong>' +
+              '<span class="ai-ctx-sep">•</span>' +
+              '<span class="ai-ctx-tag" style="opacity:0.8;">محادثة مستقلة (للتنظيم الشخصي فقط)</span>' +
+            '</div>';
+          ctxPill.style.display = 'flex';
+        }
+
+        overlay.style.display = 'flex';
+        setTimeout(function () { overlay.classList.add('ai-chat-visible'); }, 10);
+        _resetModalSessionModelSwitchState();
+        _syncChatModelLabel();
+        renderAiChat();
+
+        setTimeout(function () {
+          var inp = document.getElementById('ai-chat-input');
+          if (inp) {
+            inp.placeholder = 'اكتب أي سؤال حر تريده لحفظه على هذه الكلمة...';
+            inp.focus();
+          }
+        }, 200);
+      };
+
+      window.saveCurrentWordPinAiChat = function () {
+        var pinCtx = window._currentAiWordPinContext;
+        if (!pinCtx || !pinCtx.fileKey || !pinCtx.normKey) {
+          showAiToast('لا توجد إشارة كلمة محددة للحفظ ⚠️', true);
+          return;
+        }
+        if (!_aiMessages || _aiMessages.length === 0) {
+          showAiToast('لا توجد رسائل لحفظها بعد ⚠️', true);
+          return;
+        }
+        if (!window.VienixWordAiPins || typeof window.VienixWordAiPins.savePinChat !== 'function') {
+          showAiToast('تعذر الوصول لوحدة حفظ الإشارات ⚠️', true);
+          return;
+        }
+        var res = window.VienixWordAiPins.savePinChat(pinCtx.fileKey, pinCtx.word, pinCtx.normKey, _aiMessages);
+        if (res && res.ok) {
+          var saveBtn = document.getElementById('ai-chat-save-btn');
+          if (saveBtn) {
+            saveBtn.classList.add('is-saved');
+            saveBtn.title = 'تم الحفظ والربط بنجاح ✓ (انقر للتحديث 💾)';
+          }
+          var delPinBtn = document.getElementById('ai-chat-pin-delete-btn');
+          if (delPinBtn) delPinBtn.style.display = 'inline-flex';
+          showAiToast('تم حفظ المحادثة وربطها بالكلمة «' + pinCtx.word + '» بنجاح 💾✓');
+        } else {
+          showAiToast('تعذر حفظ المحادثة ⚠️', true);
+        }
+      };
+
+      window.handleAiChatPinDeleteClick = function () {
+        var pinCtx = window._currentAiWordPinContext;
+        if (!pinCtx || !window.VienixWordAiPins || typeof window.VienixWordAiPins.deletePinChat !== 'function') return;
+        window.VienixWordAiPins.deletePinChat(pinCtx.fileKey, pinCtx.normKey);
+        var saveBtn = document.getElementById('ai-chat-save-btn');
+        if (saveBtn) {
+          saveBtn.classList.remove('is-saved');
+          saveBtn.title = 'حفظ المحادثة وربطها بهذه الكلمة 💾';
+        }
+        var delPinBtn = document.getElementById('ai-chat-pin-delete-btn');
+        if (delPinBtn) delPinBtn.style.display = 'none';
+        _aiMessages = [];
+        renderAiChat();
+        showAiToast('تم حذف ربط الكلمة «' + pinCtx.word + '» بنجاح 🗑️');
+      };
+
+      // ── الموزع الموحد لزر الحفظ (لكل من إشارات الكلمات والكلمات والعبارات) ──
       window.handleAiChatSaveClick = function () {
-        if (window._currentAiWordContext) {
+        if (window._currentAiWordPinContext) {
+          window.saveCurrentWordPinAiChat();
+        } else if (window._currentAiWordContext) {
           window.saveCurrentWordAiChat();
         } else if (window._currentAiPhraseContext) {
           window.saveCurrentPhraseAiChat();
@@ -6836,8 +7108,11 @@
   <!-- Standalone Header Ask AI Module (Completely Isolated) -->
   <script src="app/js/vienix-standalone-ai.js?v=1.8"></script>
 
+  <!-- Word AI Pin & Cream Highlights Module (Completely Isolated) -->
+  <script src="app/js/vienix-word-ai-pins.js?v=1.0"></script>
+
   <!-- Mobile & SPA Back Navigation History Manager -->
-  <script src="app/js/vienix-nav-history.js?v=1.6"></script>
+  <script src="app/js/vienix-nav-history.js?v=1.7"></script>
 
   <!-- ═══════ PWA Service Worker & Install Prompt ═══════ -->
   <script>

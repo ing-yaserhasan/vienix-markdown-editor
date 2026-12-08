@@ -326,6 +326,9 @@
 
       case 'pronunciationEnabled':
         if (!window._inMutualEditPronSync) {
+          if (value === true && window.VienixWordAiPins && typeof window.VienixWordAiPins.onExternalModeActivated === 'function') {
+            window.VienixWordAiPins.onExternalModeActivated('pron');
+          }
           if (value === true && typeof isWysiwygActive !== 'undefined' && isWysiwygActive) {
             window._editWasActiveBeforePron = true;
             window._pronWasActiveBeforeEdit = false;
@@ -1233,6 +1236,20 @@
     }
     return 'chamber_' + (activeChamber || 1);
   }
+
+  // واجهة قراءة معزولة لهوية الملف النشط والأوضاع لوحدة إشارات الكلمات
+  window._VienixWordPinHost = {
+    getActiveFileScopeKey: function () {
+      if (activeChamber === 8 && activeExplorerFile && activeExplorerFile.fileId) {
+        return 'file_' + activeExplorerFile.fileId;
+      }
+      const sp = (typeof getActiveSpaceId === 'function' ? getActiveSpaceId() : 'main') || 'main';
+      return 'sp_' + sp + '_ch_' + (activeChamber || 1);
+    },
+    isEditActive: function () { return !!isWysiwygActive; },
+    isPronActive: function () { return typeof vienixSettings !== 'undefined' && vienixSettings.pronunciationEnabled === true; },
+    isPronSuspendedByEdit: function () { return !!window._pronWasActiveBeforeEdit; }
+  };
 
   function getActiveDocHistory(docKey = getActiveDocumentKey()) {
     if (!documentHistories[docKey]) {
@@ -2922,6 +2939,10 @@ function exportDocument(format) {
     // ترطيب علامات التسجيلات الصوتية المحفوظة اختيارياً في الخزنة المعزولة
     if (window.VienixAudioAI && typeof window.VienixAudioAI.hydrateSavedAudioMarkers === 'function') {
       window.VienixAudioAI.hydrateSavedAudioMarkers(previewContent);
+    }
+    // تحديث تمييز الكلمات المحفوظة بـ AI في المعاينة فقط دون المساس بالماركداون
+    if (!isWysiwygActive && window.VienixWordAiPins && typeof window.VienixWordAiPins.refreshPreviewDecorations === 'function') {
+      window.VienixWordAiPins.refreshPreviewDecorations(previewContent);
     }
 
     // إذا كان وضع التحرير المباشر مفعلاً، نحافظ على خصائص التحرير وحماية العناصر، وإلا نضمن وضع القراءة المحمي بالكامل
@@ -18123,6 +18144,9 @@ function exportDocument(format) {
     const panelEditor = document.getElementById('panel-editor');
 
     if (isWysiwygActive) {
+      if (!window._inMutualEditPronSync && window.VienixWordAiPins && typeof window.VienixWordAiPins.onExternalModeActivated === 'function') {
+        window.VienixWordAiPins.onExternalModeActivated('edit');
+      }
       window._editWasActiveBeforePron = false;
       // 1. إذا كان مساعد النطق مفعلاً، قم بإطفائه تلقائياً وحفظ حالته السابقة
       if (typeof vienixSettings !== 'undefined' && vienixSettings.pronunciationEnabled === true) {
@@ -18357,6 +18381,9 @@ function exportDocument(format) {
     const next = !current;
 
     if (next) {
+      if (!window._inMutualEditPronSync && window.VienixWordAiPins && typeof window.VienixWordAiPins.onExternalModeActivated === 'function') {
+        window.VienixWordAiPins.onExternalModeActivated('pron');
+      }
       const wasEditActive = typeof isWysiwygActive !== 'undefined' && isWysiwygActive;
       window._editWasActiveBeforePron = wasEditActive;
       window._inMutualEditPronSync = true;

@@ -1199,6 +1199,17 @@
             ) {
               return;
             }
+            if (k === 'vienix_ai_word_pins_v1') {
+              try {
+                const localPinsRaw = (window.VienixIDB && typeof window.VienixIDB.getSync === 'function')
+                  ? (window.VienixIDB.getSync(k) || localStorage.getItem(k))
+                  : localStorage.getItem(k);
+                if (window.VienixWordAiPins && typeof window.VienixWordAiPins.mergeStorePayloads === 'function') {
+                  mergeSet(k, window.VienixWordAiPins.mergeStorePayloads(localPinsRaw, payload.rawKeys[k]));
+                  return;
+                }
+              } catch (_) {}
+            }
             mergeSet(k, payload.rawKeys[k]);
           });
         }
