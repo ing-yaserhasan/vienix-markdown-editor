@@ -2008,6 +2008,14 @@
             }
           }
         });
+        const rawPins = readSync('vienix_ai_word_pins_v1');
+        if (rawPins) {
+          const pinsObj = typeof rawPins === 'string' ? JSON.parse(rawPins) : rawPins;
+          if (pinsObj && pinsObj.files && Object.keys(pinsObj.files).length > 0) {
+            totalLength += 10;
+            otherChambersLength += 10;
+          }
+        }
       } catch (e) {}
 
       if (totalLength === 0) return true;
@@ -2062,6 +2070,24 @@
             });
           }
         });
+        const rawPins = this._readAuthoritativeKey('vienix_ai_word_pins_v1');
+        if (rawPins) {
+          const pinsObj = typeof rawPins === 'string' ? JSON.parse(rawPins) : rawPins;
+          if (pinsObj && pinsObj.files && typeof pinsObj.files === 'object') {
+            Object.keys(pinsObj.files).forEach(fileKey => {
+              const bucket = pinsObj.files[fileKey];
+              if (!bucket || typeof bucket !== 'object') return;
+              Object.keys(bucket).forEach(pid => {
+                const entry = bucket[pid];
+                if (!entry) return;
+                const ts = typeof entry.updatedAt === 'number'
+                  ? entry.updatedAt
+                  : (entry.savedAt ? Date.parse(entry.savedAt) || 0 : 0);
+                if (!isNaN(ts) && ts > maxTime) maxTime = ts;
+              });
+            });
+          }
+        }
       } catch (e) {}
       return maxTime;
     },

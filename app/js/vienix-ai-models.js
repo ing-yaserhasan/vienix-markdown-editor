@@ -14,7 +14,7 @@
   var GROQ_MODELS_URL = 'https://api.groq.com/openai/v1/models';
 
   var COLOR_SYSTEM_RULE =
-    'عند طلب تلوين النص أو النحو: طبّق التلوين فقط على الكلمات أو العبارات أو الجمل المستهدفة (الأجنبية أو محل الدراسة) وما يقابلها مباشرة من ترجمتها إن وُجدت، واترك نصوص الشرح والتمهيد والعناوين والتعليقات بلا تلوين تماماً؛ وإذا لم توجد ترجمة للنص الأجنبي فلوّن النص الأجنبي وحده فقط.';
+    'عند طلب تلوين النص أو النحو: طبّق التلوين فقط على الكلمات أو العبارات أو الجمل المستهدفة (الأجنبية أو محل الدراسة) وما يقابلها مباشرة من ترجمتها إن وُجدت، واترك نصوص الشرح والتمهيد والعناوين والتعليقات بلا تلوين تماماً؛ وإذا لم توجد ترجمة للنص الأجنبي فلوّن النص الأجنبي وحده فقط. مهم: لا تضع وسوم <span ...> أبداً داخل علامات الكود ` أو كتل ```html — إذا كانت الكلمة في النص محاطة بـ `كلمة` أزل علامات ` عند التلوين وضع <span ...>كلمة</span> مباشرة.';
 
   var COLOR_SCOPE_INSTRUCTIONS =
     'استخدم وسوم HTML اللونية التالية:\n' +
@@ -26,12 +26,55 @@
     '1. طبّق التلوين **فقط** على الكلمات أو العبارات أو الجمل المستهدفة/محل الدراسة (مثل النص الأجنبي المستخرج أو الأمثلة) **وما يقابلها مباشرة من ترجمتها إن وُجدت ترجمة لها**، وطابِق لون كل عنصر مع مقابله في الترجمة عند الإمكان.\n' +
     '2. **تحذير مهم**: إذا لم توجد ترجمة للنص الأجنبي، فحينها يكون التلوين **على النص الأجنبي وحده فقط**؛ لا تلوّن أي شرح عربي ولا تخترع ترجمة لمجرد تلوينها.\n' +
     '3. **ممنوع تماماً** تلوين جمل الشرح والتمهيد والوصف العام والعناوين التوضيحية والتسميات (مثل: «تعرض الصورة...»، «بطاقة تعليمية...»، «توضح معنى كلمة...»، «مع مثال توضيحي:»، «الألمانية:»، «العربية:»، «الترجمة:»، «الشرح:»، «ملاحظة:»، أو أي كلام يشرح القاعدة النحوية أو يصف الصورة) — اترك كل ذلك نصاً عادياً بلا أي وسم <span>.\n' +
-    '4. لا تغلف الرد داخل كتلة كود (```html أو ```markdown)، ولا تضع علامات ** داخل وسم <span> أبداً (ضعها خارجه مثل **<span ...>كلمة</span>** إن لزم).\n\n' +
+    '4. **ممنوع تماماً** تغليف الرد داخل كتلة كود (```html أو ```markdown) أو وضع علامات الكود الخلفية ` (backticks) حول وسم <span> أو حول الكلمة الملونة! (إذا كانت الكلمة في النص الأصلي بين علامتَي ` مثل `wieder` أو `da` فأزل علامتَي ` واستبدلهما مباشرة بـ <span ...>wieder</span>)، ولا تضع علامات ** داخل وسم <span> أبداً (ضعها خارجه مثل **<span ...>كلمة</span>**).\n\n' +
     'مثال توضيحي سريع:\n' +
-    '✅ الصحيح: تعرض الصورة بطاقة توضح معنى كلمة "<span style="color:#d97706;font-weight:600">gleich</span>" (بمعنى: <span style="color:#d97706;font-weight:600">بعد قليل</span>)، مع مثال:\n' +
-    '- الألمانية: <span style="color:#16a34a;font-weight:600">Ich</span> <span style="color:#ec4899;font-weight:600">rufe</span> <span style="color:#16a34a;font-weight:600">dich</span> <span style="color:#d97706;font-weight:600">gleich</span> <span style="color:#ec4899;font-weight:600">an</span>.\n' +
-    '- العربية: <span style="color:#ec4899;font-weight:600">سأتصل</span> <span style="color:#16a34a;font-weight:600">بك</span> <span style="color:#d97706;font-weight:600">بعد قليل</span>.\n' +
-    '❌ الممنوع: تلوين كلمات مثل «تعرض» أو «الصورة» أو «بطاقة» أو «الألمانية» أو «مثال توضيحي».';
+    '✅ الصحيح: * <span style="color:#d97706;font-weight:600">wieder</span>: حرف يفيد التكرار.\n' +
+    '❌ الممنوع: `* `<span style="color:#d97706;font-weight:600">wieder</span>`:` (لا تضع ` حول <span ...>)، وممنوع تلوين كلمات الشرح مثل «تعرض» أو «حرف» أو «مثال توضيحي».';
+
+  /**
+   * Repairs LLM coloring replies so inline <span style="...color..."> tags never render
+   * as literal escaped code when accidentally wrapped in Markdown backticks or code fences.
+   */
+  function cleanColorizedMarkdown(raw) {
+    var s = String(raw || '').trim();
+    if (!s) return s;
+
+    // 1. Strip outer ```html / ```markdown wrapper around entire response
+    var outer = s.match(/^```(?:html|markdown|md)?\s*\r?\n([\s\S]*?)\r?\n```\s*$/i);
+    if (outer) s = outer[1].trim();
+
+    // 2. Strip mid-response ```html blocks when they hold color spans rather than tutorials
+    s = s.replace(/```(?:html|markdown|md)?\s*\r?\n([\s\S]*?)\r?\n```/gi, function (full, inner) {
+      if (/<span\b[^>]*style\s*=\s*["'][^"']*color\s*:/i.test(inner) && !/<script|&lt;span|document\.|window\./i.test(inner)) {
+        return inner.trim();
+      }
+      return full;
+    });
+
+    // 3. Process non-fenced text segments safely to unwrap inline backticks around colored <span> tags
+    var parts = s.split(/(```[\s\S]*?```)/g);
+    for (var i = 0; i < parts.length; i += 2) {
+      var seg = parts[i];
+      if (!seg) continue;
+
+      // Unwrap `...` or ``...`` wrapping <span style="...color...">...</span>
+      seg = seg.replace(/`{1,2}([^`\r\n]*<span\b[^>]*style\s*=\s*["'][^"']*color\s*:[^>]*>[^`\r\n]*<\/span>[^`\r\n]*)`{1,2}/gi, function (full, inner) {
+        if (/&lt;span|<div|<script|document\./i.test(inner)) return full;
+        return inner;
+      });
+
+      // Collapse stray newlines inside colored <span ...> opening tags so Markdown won't split them
+      seg = seg.replace(/<span\b([^>]*style\s*=\s*["'][^"']*color\s*:[^"']*["'][^>]*)>/gi, function (_, attrs) {
+        return '<span ' + attrs.replace(/\r?\n\s*/g, ' ').trim() + '>';
+      });
+
+      // Move symmetric bold markers outside <span> (**<span ...>word</span>**)
+      seg = seg.replace(/(<span\b[^>]*style\s*=\s*["'][^"']*color\s*:[^>]*>)\s*\*\*([^<\n]+?)\*\*\s*(<\/span>)/gi, '**$1$2$3**');
+
+      parts[i] = seg;
+    }
+    return parts.join('');
+  }
 
   var GEMINI_FALLBACK_IDS = [
     'gemini-2.5-flash',
@@ -936,6 +979,7 @@
     BUILTIN_MODELS: BUILTIN_MODELS,
     COLOR_SYSTEM_RULE: COLOR_SYSTEM_RULE,
     COLOR_SCOPE_INSTRUCTIONS: COLOR_SCOPE_INSTRUCTIONS,
+    cleanColorizedMarkdown: cleanColorizedMarkdown,
     isGroqModel: isGroqModel,
     stripGroqPrefix: stripGroqPrefix,
     isGroqVisionModel: isGroqVisionModel,

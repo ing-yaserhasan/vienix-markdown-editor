@@ -1205,7 +1205,18 @@
                   ? (window.VienixIDB.getSync(k) || localStorage.getItem(k))
                   : localStorage.getItem(k);
                 if (window.VienixWordAiPins && typeof window.VienixWordAiPins.mergeStorePayloads === 'function') {
-                  mergeSet(k, window.VienixWordAiPins.mergeStorePayloads(localPinsRaw, payload.rawKeys[k]));
+                  const mergedPinsStr = window.VienixWordAiPins.mergeStorePayloads(localPinsRaw, payload.rawKeys[k]);
+                  const countPins = (raw) => {
+                    try {
+                      const p = typeof raw === 'string' ? JSON.parse(raw) : raw;
+                      if (!p || !p.files) return 0;
+                      return Object.values(p.files).reduce((s, b) => s + (b ? Object.keys(b).length : 0), 0);
+                    } catch (_) { return 0; }
+                  };
+                  if (countPins(mergedPinsStr) > countPins(payload.rawKeys[k])) {
+                    keptLocal++;
+                  }
+                  mergeSet(k, mergedPinsStr);
                   return;
                 }
               } catch (_) {}

@@ -19,7 +19,7 @@
   'use strict';
 
   var PINS_STORAGE_KEY = 'vienix_ai_word_pins_v1';
-  var LOCAL_MIRROR_CHAR_LIMIT = 250000;
+  var LOCAL_MIRROR_CHAR_LIMIT = 35000;
   var CONTEXT_WINDOW_CHARS = 28;
 
   var _pinModeActive = false;

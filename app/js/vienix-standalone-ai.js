@@ -1800,7 +1800,11 @@
       textDiv.className = 'sai-bubble-text';
       if (m.role === 'model' && !m.isError && typeof window.marked !== 'undefined') {
         try {
-          textDiv.innerHTML = _sanitizeHtml(window.marked.parse(String(m.content || '')));
+          var rawTxt = String(m.content || '');
+          if (window.VienixAiModels && typeof window.VienixAiModels.cleanColorizedMarkdown === 'function') {
+            rawTxt = window.VienixAiModels.cleanColorizedMarkdown(rawTxt);
+          }
+          textDiv.innerHTML = _sanitizeHtml(window.marked.parse(rawTxt));
         } catch (_) {
           textDiv.innerHTML = _escapeHtml(m.content || '').replace(/\n/g, '<br>');
         }

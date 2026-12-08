@@ -10964,6 +10964,8 @@ button.vx-ai-key-status.is-missing:hover {
   padding: 1px 5px;
   border-radius: 4px;
   font-size: 0.9em;
+  direction: ltr;
+  unicode-bidi: isolate;
 }
 
 .ai-bubble-user .ai-bubble-text code:not(pre code) {
