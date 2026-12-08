@@ -4862,7 +4862,7 @@
   <script src="app/js/vienix-drive.js?v=3.1"></script>
 
   <!-- Shared AI Models Catalog, Switcher & Groq Adapter -->
-  <script src="app/js/vienix-ai-models.js?v=1.1"></script>
+  <script src="app/js/vienix-ai-models.js?v=1.2"></script>
 
   <!-- ═══════ Vienix AI Engine (Gemini & Groq Integration) ═══════ -->
   <script>
@@ -5318,7 +5318,9 @@
         '5. حافظ على نبرة واثقة، مباشرة، ذكية، ومريحة للقارئ.\\n' +
         '6. قاعدة حاسمة للمخططات: عندما يطلب المستخدم مخططاً أو رسماً بيانياً أو diagram، يجب دائماً وضعه داخل كتلة كود Markdown بعلامة اللغة المناسبة. مثال:\\n' +
         '\\n```mermaid\\ngraph TD\\n  A[عنوان] --> B[فرع]\\n```\\n\\n' +
-        'لا تكتب كود Mermaid بدون تغليفه بـ ```mermaid أبداً. هذا ضروري ليتم عرضه كرسم تفاعلي في المحرر.';
+        'لا تكتب كود Mermaid بدون تغليفه بـ ```mermaid أبداً. هذا ضروري ليتم عرضه كرسم تفاعلي في المحرر.\n' +
+        '7. قاعدة التلوين النحوي والدلالي: ' + ((window.VienixAiModels && window.VienixAiModels.COLOR_SYSTEM_RULE) ||
+          'عند طلب تلوين النص أو النحو: طبّق التلوين فقط على الكلمات والعبارات والجمل المستهدفة وما يقابلها مباشرة من ترجمتها إن وُجدت، واترك نصوص الشرح والتمهيد والتسميات بلا تلوين؛ وإذا لم توجد ترجمة للنص الأجنبي فلوّن النص الأجنبي وحده فقط.');
 
       window.sendAiMessage = function () {
         var input = document.getElementById('ai-chat-input');
@@ -5564,16 +5566,11 @@
         }
 
         var originalContent = msg.content;
+        var colorSpec = (window.VienixAiModels && window.VienixAiModels.COLOR_SCOPE_INSTRUCTIONS) || '';
         var colorPrompt =
-          'قم بتلوين العناصر المهمة دلالياً ونحوياً في النص التالي فقط لتصبح جاهزة ومميزة للعرض المباشر، مع الحفاظ التام على المعنى وهيكل Markdown (العناوين والقوائم والجداول والأسطر):\n' +
-          '- الأفعال (Verbs): <span style="color:#ec4899;font-weight:600">الكلمة</span>\n' +
-          '- الضمائر وأدوات التعريف والربط: <span style="color:#16a34a;font-weight:600">الكلمة</span>\n' +
-          '- الأسماء والمصطلحات الرئيسية: <span style="color:#2563eb;font-weight:600">الكلمة</span>\n' +
-          '- الصفات وحروف الجر والأرقام المهمة: <span style="color:#d97706;font-weight:600">الكلمة</span>\n\n' +
-          'شروط صارمة:\n' +
-          '1. أعد النص الملون فقط بدون أي مقدمات أو شروحات أو خاتمة.\n' +
-          '2. لا تغلف الرد داخل كتلة كود (```html أو ```markdown).\n' +
-          '3. لا تضع ** داخل وسم <span> أبداً؛ ضعها خارج الوسم إن وجدت مثل **<span ...>كلمة</span>**.\n\n' +
+          'قم بتلوين النص التالي نحوياً ودلالياً مع الحفاظ التام على كلماته الأصلية وترتيبه وهيكل Markdown (العناوين والقوائم والجداول والأسطر) بدون حذف أو إضافة جمل جديدة:\n\n' +
+          colorSpec + '\n\n' +
+          'تذكير حاسم: أعد النص نفسه فقط كما هو مع إضافة التلوين في مواضعه المسموحة أعلاه دون أي مقدمات أو شروحات أو خاتمة إضافية منك.\n\n' +
           '--- النص المراد تلوينه ---\n' + originalContent;
 
         var apiOpts = { maxTokens: 4096 };
@@ -6426,14 +6423,10 @@
             markColored: false
           },
           colorize_grammar: {
-            display: '🎨 حلّل محتوى هذه الصورة ولوّن الأفعال والضمائر والأسماء المهمة لتكون جاهزة للإدراج.',
+            display: '🎨 حلّل محتوى هذه الصورة ولوّن الكلمات والعبارات المستهدفة وما يقابلها من الترجمة لتكون جاهزة للإدراج.',
             extra:
-              'استخرج/اشرح محتوى هذه الصورة المرفقة فقط مع تلوين العناصر المهمة دلالياً ونحوياً مباشرة باستخدام وسوم HTML التالية جاهزة للإدراج:\n' +
-              '- الأفعال (Verbs): <span style="color:#ec4899;font-weight:600">الكلمة</span>\n' +
-              '- الضمائر والأدوات: <span style="color:#16a34a;font-weight:600">الكلمة</span>\n' +
-              '- الأسماء والمصطلحات الرئيسية: <span style="color:#2563eb;font-weight:600">الكلمة</span>\n' +
-              '- الصفات وحروف الجر والعناصر المهمة: <span style="color:#d97706;font-weight:600">الكلمة</span>\n' +
-              'قواعد مهمة: لا تغلف الرد في كتلة كود (```html أو ```markdown)، ولا تضع علامات ** داخل وسم <span>.',
+              'استخرج/اشرح محتوى هذه الصورة المرفقة فقط، ثم طبّق التلوين اللغوي والنحوي وفقاً للتعليمات التالية بدقة صارمة:\n\n' +
+              ((window.VienixAiModels && window.VienixAiModels.COLOR_SCOPE_INSTRUCTIONS) || ''),
             stripOuterFence: true,
             markColored: true
           }
@@ -6841,7 +6834,7 @@
   <script src="app/js/vienix-audio-ai.js?v=1.5"></script>
 
   <!-- Standalone Header Ask AI Module (Completely Isolated) -->
-  <script src="app/js/vienix-standalone-ai.js?v=1.7"></script>
+  <script src="app/js/vienix-standalone-ai.js?v=1.8"></script>
 
   <!-- Mobile & SPA Back Navigation History Manager -->
   <script src="app/js/vienix-nav-history.js?v=1.6"></script>

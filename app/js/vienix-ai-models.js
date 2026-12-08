@@ -13,6 +13,26 @@
   var GROQ_CHAT_URL = 'https://api.groq.com/openai/v1/chat/completions';
   var GROQ_MODELS_URL = 'https://api.groq.com/openai/v1/models';
 
+  var COLOR_SYSTEM_RULE =
+    'عند طلب تلوين النص أو النحو: طبّق التلوين فقط على الكلمات أو العبارات أو الجمل المستهدفة (الأجنبية أو محل الدراسة) وما يقابلها مباشرة من ترجمتها إن وُجدت، واترك نصوص الشرح والتمهيد والعناوين والتعليقات بلا تلوين تماماً؛ وإذا لم توجد ترجمة للنص الأجنبي فلوّن النص الأجنبي وحده فقط.';
+
+  var COLOR_SCOPE_INSTRUCTIONS =
+    'استخدم وسوم HTML اللونية التالية:\n' +
+    '- الأفعال (Verbs): <span style="color:#ec4899;font-weight:600">الكلمة</span>\n' +
+    '- الضمائر وأدوات التعريف والربط: <span style="color:#16a34a;font-weight:600">الكلمة</span>\n' +
+    '- الأسماء والمصطلحات: <span style="color:#2563eb;font-weight:600">الكلمة</span>\n' +
+    '- الصفات وحروف الجر والظروف والأرقام: <span style="color:#d97706;font-weight:600">الكلمة</span>\n\n' +
+    'قواعد نطاق التلوين الصارمة (التزم بها حرفياً دون استثناء):\n' +
+    '1. طبّق التلوين **فقط** على الكلمات أو العبارات أو الجمل المستهدفة/محل الدراسة (مثل النص الأجنبي المستخرج أو الأمثلة) **وما يقابلها مباشرة من ترجمتها إن وُجدت ترجمة لها**، وطابِق لون كل عنصر مع مقابله في الترجمة عند الإمكان.\n' +
+    '2. **تحذير مهم**: إذا لم توجد ترجمة للنص الأجنبي، فحينها يكون التلوين **على النص الأجنبي وحده فقط**؛ لا تلوّن أي شرح عربي ولا تخترع ترجمة لمجرد تلوينها.\n' +
+    '3. **ممنوع تماماً** تلوين جمل الشرح والتمهيد والوصف العام والعناوين التوضيحية والتسميات (مثل: «تعرض الصورة...»، «بطاقة تعليمية...»، «توضح معنى كلمة...»، «مع مثال توضيحي:»، «الألمانية:»، «العربية:»، «الترجمة:»، «الشرح:»، «ملاحظة:»، أو أي كلام يشرح القاعدة النحوية أو يصف الصورة) — اترك كل ذلك نصاً عادياً بلا أي وسم <span>.\n' +
+    '4. لا تغلف الرد داخل كتلة كود (```html أو ```markdown)، ولا تضع علامات ** داخل وسم <span> أبداً (ضعها خارجه مثل **<span ...>كلمة</span>** إن لزم).\n\n' +
+    'مثال توضيحي سريع:\n' +
+    '✅ الصحيح: تعرض الصورة بطاقة توضح معنى كلمة "<span style="color:#d97706;font-weight:600">gleich</span>" (بمعنى: <span style="color:#d97706;font-weight:600">بعد قليل</span>)، مع مثال:\n' +
+    '- الألمانية: <span style="color:#16a34a;font-weight:600">Ich</span> <span style="color:#ec4899;font-weight:600">rufe</span> <span style="color:#16a34a;font-weight:600">dich</span> <span style="color:#d97706;font-weight:600">gleich</span> <span style="color:#ec4899;font-weight:600">an</span>.\n' +
+    '- العربية: <span style="color:#ec4899;font-weight:600">سأتصل</span> <span style="color:#16a34a;font-weight:600">بك</span> <span style="color:#d97706;font-weight:600">بعد قليل</span>.\n' +
+    '❌ الممنوع: تلوين كلمات مثل «تعرض» أو «الصورة» أو «بطاقة» أو «الألمانية» أو «مثال توضيحي».';
+
   var GEMINI_FALLBACK_IDS = [
     'gemini-2.5-flash',
     'gemini-2.0-flash-lite',
@@ -914,6 +934,8 @@
     GROQ_MODELS_URL: GROQ_MODELS_URL,
     GEMINI_FALLBACK_IDS: GEMINI_FALLBACK_IDS,
     BUILTIN_MODELS: BUILTIN_MODELS,
+    COLOR_SYSTEM_RULE: COLOR_SYSTEM_RULE,
+    COLOR_SCOPE_INSTRUCTIONS: COLOR_SCOPE_INSTRUCTIONS,
     isGroqModel: isGroqModel,
     stripGroqPrefix: stripGroqPrefix,
     isGroqVisionModel: isGroqVisionModel,
