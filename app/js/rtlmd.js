@@ -18280,6 +18280,10 @@ function exportDocument(format) {
 
       renderMarkdown();
 
+      if (!window._inMutualEditPronSync && window.VienixWordAiPins && typeof window.VienixWordAiPins.onExternalModeDeactivated === 'function') {
+        window.VienixWordAiPins.onExternalModeDeactivated('edit');
+      }
+
       if (saveStatus) {
         saveStatus.textContent = 'تم الحفظ تلقائياً ✓';
         saveStatus.className = 'save-badge';

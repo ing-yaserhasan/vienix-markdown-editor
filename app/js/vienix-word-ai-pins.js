@@ -25,6 +25,7 @@
   var _pinModeActive = false;
   var _highlightModeActive = false;
   var _suspended = { edit: false, pron: false };
+  var _editSuspendedPins = { pin: false, highlight: false };
   var _pinsStoreCache = null;
   var _sessionDrafts = Object.create(null); // { [pinId]: { fileKey, pinId, word, normKey, occIndex, prefix, suffix, messages } }
   var _tempPinCounter = 0;
@@ -530,6 +531,8 @@
   }
 
   function suspendConflictingModes() {
+    _editSuspendedPins.pin = false;
+    _editSuspendedPins.highlight = false;
     var wasEdit = isHostEditActive();
     var wasPron = isHostPronActive() || isHostPronSuspendedByEdit();
     if (!_suspended.edit && !_suspended.pron) {
@@ -1014,6 +1017,7 @@
       notifyToast('وضع ربط الكلمات بـ AI مفعّل — انقر على الكلمة المحددة لربطها بمحادثة ✨', 'success', 2400);
     } else {
       _pinModeActive = false;
+      _editSuspendedPins.pin = false;
       clearTempPinMark();
       syncButtons();
       if (!_highlightModeActive) {
@@ -1043,6 +1047,7 @@
       }
     } else {
       _highlightModeActive = false;
+      _editSuspendedPins.highlight = false;
       clearSavedPinHighlights();
       syncButtons();
       if (!_pinModeActive) {
@@ -1117,6 +1122,30 @@
   }
 
   function onExternalModeActivated(sourceName) {
+    if (sourceName === 'edit') {
+      var hadPin = !!_pinModeActive;
+      var hadHighlight = !!_highlightModeActive;
+      if (!hadPin && !hadHighlight && !_suspended.edit && !_suspended.pron && !_editSuspendedPins.pin && !_editSuspendedPins.highlight) {
+        return;
+      }
+      if (hadPin || hadHighlight) {
+        _editSuspendedPins.pin = hadPin;
+        _editSuspendedPins.highlight = hadHighlight;
+      }
+      _pinModeActive = false;
+      _highlightModeActive = false;
+      _suspended.edit = false;
+      if (!hadPin && !hadHighlight && !_editSuspendedPins.pin && !_editSuspendedPins.highlight) {
+        _suspended.pron = false;
+      }
+      clearTempPinMark();
+      clearSavedPinHighlights();
+      syncButtons();
+      return;
+    }
+
+    _editSuspendedPins.pin = false;
+    _editSuspendedPins.highlight = false;
     if (!_pinModeActive && !_highlightModeActive && !_suspended.edit && !_suspended.pron) {
       return;
     }
@@ -1127,6 +1156,34 @@
     clearTempPinMark();
     clearSavedPinHighlights();
     syncButtons();
+  }
+
+  function onExternalModeDeactivated(sourceName) {
+    if (sourceName !== 'edit') return;
+    if (!_editSuspendedPins.pin && !_editSuspendedPins.highlight) return;
+
+    var restorePin = !!_editSuspendedPins.pin;
+    var restoreHighlight = !!_editSuspendedPins.highlight;
+    _editSuspendedPins.pin = false;
+    _editSuspendedPins.highlight = false;
+
+    if (isHostEditActive() || isHostPronActive()) {
+      syncButtons();
+      return;
+    }
+
+    bindPreviewHandlers();
+    if (restorePin) {
+      _pinModeActive = true;
+    }
+    if (restoreHighlight) {
+      _highlightModeActive = true;
+      loadStore(true);
+    }
+    syncButtons();
+    if (_highlightModeActive) {
+      applySavedPinHighlights();
+    }
   }
 
   function onModalClosed() {
@@ -1194,6 +1251,7 @@
     isPinModeActive: function () { return _pinModeActive; },
     isHighlightModeActive: function () { return _highlightModeActive; },
     onExternalModeActivated: onExternalModeActivated,
+    onExternalModeDeactivated: onExternalModeDeactivated,
     onModalClosed: onModalClosed,
     refreshPreviewDecorations: refreshPreviewDecorations,
     clearTempPinMark: clearTempPinMark,
