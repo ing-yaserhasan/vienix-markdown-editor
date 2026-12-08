@@ -17670,6 +17670,8 @@ function exportDocument(format) {
     toolbar.querySelectorAll('.wysiwyg-tool-btn').forEach(btn => {
       btn.addEventListener('click', (e) => {
         e.preventDefault();
+        // زر Done (✓) له معالج الإغلاق الخاص به بدون استعادة تحديد أو تركيز
+        if (btn.id === 'wysiwyg-btn-done' || btn.classList.contains('wysiwyg-done-btn')) return;
         if (!isWysiwygActive || btn.disabled) return;
 
         const cmd = btn.getAttribute('data-command');
@@ -19597,21 +19599,149 @@ function exportDocument(format) {
     }
   };
 
-  // ── زر Done: إلغاء التحديد وإخفاء الشريط بدون إظهار الكيبورد ──
+  // ── زر Done: إلغاء التحديد وإخفاء الشريط مع الحفاظ التام على موضع السكرول ──
+  let _doneBtnPreTapScroll = null;
+  let _doneDismissRafId = 0;
+  let _doneDismissTimerId = 0;
+  let _doneDismissGuardDetach = null;
+
+  (function attachWysiwygDonePreTapGuard() {
+    const captureScrollSnapshot = () => ({
+      previewTop: preview ? preview.scrollTop : 0,
+      previewLeft: preview ? preview.scrollLeft : 0,
+      contentTop: previewContent ? previewContent.scrollTop : 0,
+      docTop: document.documentElement ? document.documentElement.scrollTop : 0,
+      winX: window.scrollX || window.pageXOffset || 0,
+      winY: window.scrollY || window.pageYOffset || 0,
+      t: Date.now()
+    });
+    const bindDoneBtn = () => {
+      const doneBtn = document.getElementById('wysiwyg-btn-done');
+      if (!doneBtn || doneBtn.dataset.scrollGuardBound === '1') return;
+      doneBtn.dataset.scrollGuardBound = '1';
+      const onPrePress = () => {
+        if (!_doneBtnPreTapScroll || (Date.now() - _doneBtnPreTapScroll.t) > 120) {
+          _doneBtnPreTapScroll = captureScrollSnapshot();
+        }
+      };
+      doneBtn.addEventListener('pointerdown', onPrePress, { passive: true });
+      doneBtn.addEventListener('touchstart', onPrePress, { passive: true });
+      doneBtn.addEventListener('mousedown', (e) => {
+        onPrePress();
+        // منع تركيز الزر نفسه حتى لا يقفز السكرول عند النقر بالماوس
+        e.preventDefault();
+      });
+    };
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', bindDoneBtn, { once: true });
+    } else {
+      bindDoneBtn();
+    }
+  })();
+
   window.wysiwygDismissSelection = function () {
+    const snap = (_doneBtnPreTapScroll && (Date.now() - _doneBtnPreTapScroll.t) < 1200)
+      ? _doneBtnPreTapScroll
+      : {
+          previewTop: preview ? preview.scrollTop : 0,
+          previewLeft: preview ? preview.scrollLeft : 0,
+          contentTop: previewContent ? previewContent.scrollTop : 0,
+          docTop: document.documentElement ? document.documentElement.scrollTop : 0,
+          winX: window.scrollX || window.pageXOffset || 0,
+          winY: window.scrollY || window.pageYOffset || 0
+        };
+    _doneBtnPreTapScroll = null;
+
+    if (_doneDismissRafId) {
+      cancelAnimationFrame(_doneDismissRafId);
+      _doneDismissRafId = 0;
+    }
+    if (_doneDismissTimerId) {
+      clearTimeout(_doneDismissTimerId);
+      _doneDismissTimerId = 0;
+    }
+    if (typeof _doneDismissGuardDetach === 'function') {
+      _doneDismissGuardDetach();
+      _doneDismissGuardDetach = null;
+    }
+
+    const restoreExactScroll = () => {
+      if (preview) {
+        if (preview.scrollTop !== snap.previewTop || preview.scrollLeft !== snap.previewLeft) {
+          try {
+            preview.scrollTo({ top: snap.previewTop, left: snap.previewLeft, behavior: 'instant' });
+          } catch (_) {}
+          if (preview.scrollTop !== snap.previewTop) preview.scrollTop = snap.previewTop;
+          if (preview.scrollLeft !== snap.previewLeft) preview.scrollLeft = snap.previewLeft;
+        }
+      }
+      if (previewContent && previewContent.scrollTop !== snap.contentTop) {
+        previewContent.scrollTop = snap.contentTop;
+      }
+      if (document.documentElement && document.documentElement.scrollTop !== snap.docTop) {
+        document.documentElement.scrollTop = snap.docTop;
+      }
+      if ((window.scrollY || 0) !== snap.winY || (window.scrollX || 0) !== snap.winX) {
+        try {
+          window.scrollTo({ top: snap.winY, left: snap.winX, behavior: 'instant' });
+        } catch (_) {
+          window.scrollTo(snap.winX, snap.winY);
+        }
+      }
+    };
+
+    // مزامنة أي تعديل معلق قبل إنهاء التحديد دون فقدان موضع الشاشة
+    if (isWysiwygActive && wysiwygDomDirty && !editorModifiedSinceWysiwygSync && typeof syncPreviewToMarkdown === 'function') {
+      syncPreviewToMarkdown(true);
+    }
+
+    savedWysiwygSelectionRange = null;
+    lastWysiwygCaretRange = null;
     const sel = window.getSelection();
-    if (sel) sel.removeAllRanges();
+    if (sel && sel.rangeCount > 0) sel.removeAllRanges();
     hideFloatingFormatToolbar();
 
-    // على الموبايل: التأكد من عدم ظهور الكيبورد
-    if ('ontouchstart' in window || navigator.maxTouchPoints > 0) {
-      previewContent.setAttribute('inputmode', 'none');
-      previewContent.blur();
-      // إعادة التركيز بدون كيبورد
-      setTimeout(function () {
-        previewContent.focus({ preventScroll: true });
-      }, 60);
+    if (previewContent) {
+      if ('ontouchstart' in window || navigator.maxTouchPoints > 0) {
+        previewContent.setAttribute('inputmode', 'none');
+      }
+      const activeEl = document.activeElement;
+      if (activeEl && (activeEl === previewContent || previewContent.contains(activeEl) || activeEl.id === 'wysiwyg-btn-done')) {
+        try { activeEl.blur(); } catch (_) {}
+      }
     }
+
+    restoreExactScroll();
+
+    let userInteracted = false;
+    const cancelGuard = () => {
+      userInteracted = true;
+      if (typeof _doneDismissGuardDetach === 'function') {
+        _doneDismissGuardDetach();
+        _doneDismissGuardDetach = null;
+      }
+    };
+    window.addEventListener('touchstart', cancelGuard, { capture: true, passive: true, once: true });
+    window.addEventListener('wheel', cancelGuard, { capture: true, passive: true, once: true });
+    window.addEventListener('pointerdown', cancelGuard, { capture: true, passive: true, once: true });
+    _doneDismissGuardDetach = () => {
+      window.removeEventListener('touchstart', cancelGuard, { capture: true });
+      window.removeEventListener('wheel', cancelGuard, { capture: true });
+      window.removeEventListener('pointerdown', cancelGuard, { capture: true });
+    };
+
+    _doneDismissRafId = requestAnimationFrame(() => {
+      _doneDismissRafId = 0;
+      if (!userInteracted) restoreExactScroll();
+    });
+    _doneDismissTimerId = setTimeout(() => {
+      _doneDismissTimerId = 0;
+      if (!userInteracted) restoreExactScroll();
+      if (typeof _doneDismissGuardDetach === 'function') {
+        _doneDismissGuardDetach();
+        _doneDismissGuardDetach = null;
+      }
+    }, 90);
   };
 
   window.applyWysiwygColor = function (colorHex) {
