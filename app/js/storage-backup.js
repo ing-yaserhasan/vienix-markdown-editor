@@ -772,24 +772,23 @@
 
         // 3. Restore ALL folder files (vienix_folder_files_*) and sync content only for overflow slots num >= 8
         const mergedFolderFiles = new Map();
-        const collectFolderKeyVal = (fk, val) => {
+        const collectFolderKeyVal = (fk, val, preferIncoming = false) => {
           if (!fk || !fk.startsWith('vienix_folder_files_') || val === null || val === undefined) return;
           let arr = null;
           try {
             arr = typeof val === 'string' ? JSON.parse(val) : val;
           } catch (_) { arr = null; }
           if (Array.isArray(arr)) {
-            const existing = mergedFolderFiles.get(fk);
-            if (!existing || existing.length === 0 || arr.length >= existing.length) {
+            if (preferIncoming || !mergedFolderFiles.has(fk)) {
               mergedFolderFiles.set(fk, arr);
             }
           }
         };
         if (payload.rawKeys && typeof payload.rawKeys === 'object') {
-          Object.keys(payload.rawKeys).forEach(k => collectFolderKeyVal(k, payload.rawKeys[k]));
+          Object.keys(payload.rawKeys).forEach(k => collectFolderKeyVal(k, payload.rawKeys[k], false));
         }
         if (payload.folderFiles && typeof payload.folderFiles === 'object') {
-          Object.keys(payload.folderFiles).forEach(k => collectFolderKeyVal(k, payload.folderFiles[k]));
+          Object.keys(payload.folderFiles).forEach(k => collectFolderKeyVal(k, payload.folderFiles[k], true));
         }
 
         let maxChambers = 8;
@@ -1086,7 +1085,55 @@
           });
         }
 
-        // 2. MERGE: only overwrite chambers that exist in cloud, leave the rest untouched
+        // 1b. Pre-collect incoming Cloud folderFiles map & normalized non-empty content signatures
+        // so moved/renamed files are NEVER duplicated across folders or kept in vacated chambers 1..7.
+        const normalizeTextSig = (txt) => String(txt || '').replace(/\r\n/g, '\n').trim();
+        const cloudNormalizedContents = new Set();
+        cloudChambers.forEach((chData, chNum) => {
+          if (chNum >= 1 && chNum <= 7 && chData && chData.content) {
+            const sig = normalizeTextSig(chData.content);
+            if (sig) cloudNormalizedContents.add(sig);
+          }
+        });
+
+        const cloudFolderListsByFk = new Map(); // fk -> array
+        const cloudFileTargetById = new Map(); // file.id -> { fk, file }
+        const parseCloudArr = (val) => {
+          if (Array.isArray(val)) return val;
+          if (typeof val === 'string') {
+            try { const p = JSON.parse(val); return Array.isArray(p) ? p : []; } catch (_) {}
+          }
+          return [];
+        };
+        if (payload.rawKeys && typeof payload.rawKeys === 'object') {
+          Object.keys(payload.rawKeys).forEach(k => {
+            if (k && k.startsWith('vienix_folder_files_')) {
+              cloudFolderListsByFk.set(k, parseCloudArr(payload.rawKeys[k]));
+            }
+          });
+        }
+        if (payload.folderFiles && typeof payload.folderFiles === 'object') {
+          Object.keys(payload.folderFiles).forEach(k => {
+            if (k && k.startsWith('vienix_folder_files_')) {
+              cloudFolderListsByFk.set(k, parseCloudArr(payload.folderFiles[k]));
+            }
+          });
+        }
+        cloudFolderListsByFk.forEach((arr, fk) => {
+          arr.forEach(f => {
+            if (!f) return;
+            const resolvedContent = (typeof f.num === 'number' && f.num >= 8 && cloudChambers.has(f.num))
+              ? cloudChambers.get(f.num).content
+              : f.content;
+            const sig = normalizeTextSig(resolvedContent);
+            if (sig) cloudNormalizedContents.add(sig);
+            if (f.id && !cloudFileTargetById.has(f.id)) {
+              cloudFileTargetById.set(f.id, { fk, file: f });
+            }
+          });
+        });
+
+        // 2. MERGE: only overwrite chambers that exist in cloud; skip keeping chambers already moved to Cloud folders
         const maxLocalCh = typeof window.VienixGetTotalChambers === 'function' ? window.VienixGetTotalChambers() : 8;
         let maxCloudCh = 8;
         cloudChambers.forEach((_, chNum) => {
@@ -1114,14 +1161,23 @@
             }
             mergedFromCloud++;
           } else {
-            // Cloud does NOT have this chamber → CHECK if local has content → KEEP IT
+            // Cloud does NOT have this chamber → keep ONLY if its content was NOT already moved to Cloud
             let localContent = '';
             if (window.VienixIDB && typeof window.VienixIDB.getSync === 'function') {
               localContent = window.VienixIDB.getSync('vienix_chamber_' + ch, 'yaser_chamber_' + ch) || '';
             } else {
               localContent = localStorage.getItem('vienix_chamber_' + ch) || localStorage.getItem('yaser_chamber_' + ch) || '';
             }
-            if (localContent && localContent.trim().length > 0) {
+            const localSig = normalizeTextSig(localContent);
+            if (localSig.length > 0 && cloudNormalizedContents.has(localSig)) {
+              mergeSet('vienix_chamber_' + ch, '');
+              if (ch <= 7) mergeSet('yaser_chamber_' + ch, '');
+              if (ch === 1) {
+                mergeSet('vienix_md_content', '');
+                mergeSet('yaser_md_content', '');
+              }
+              mergeSet('vienix_chamber_meta_' + ch, JSON.stringify({ customTitle: '', folder: 'book', updatedAt: Date.now(), words: 0, chars: 0 }));
+            } else if (localSig.length > 0) {
               keptLocal++;
             }
           }
@@ -1181,29 +1237,22 @@
           }
         } catch (e) {}
 
-        // 3c. Smart Merge Folder Files across ALL folders
+        // 3c. Smart Merge Folder Files globally across ALL folders (prevents moved/renamed duplicates)
         try {
           const allFolderKeys = new Set();
           for (let i = 0; i < localStorage.length; i++) {
             const k = localStorage.key(i);
             if (k && k.startsWith('vienix_folder_files_')) allFolderKeys.add(k);
           }
-          if (payload.folderFiles && typeof payload.folderFiles === 'object') {
-            Object.keys(payload.folderFiles).forEach(k => {
-              if (k.startsWith('vienix_folder_files_')) allFolderKeys.add(k);
-            });
-          }
-          if (payload.rawKeys && typeof payload.rawKeys === 'object') {
-            Object.keys(payload.rawKeys).forEach(k => {
-              if (k.startsWith('vienix_folder_files_')) allFolderKeys.add(k);
-            });
-          }
+          cloudFolderListsByFk.forEach((_, k) => allFolderKeys.add(k));
 
           if (window.VienixIDB && window.VienixIDB.memoryCache) {
             Object.keys(window.VienixIDB.memoryCache).forEach(k => {
               if (k && k.startsWith('vienix_folder_files_')) allFolderKeys.add(k);
             });
           }
+
+          const seenGlobalFileIds = new Set();
 
           allFolderKeys.forEach(fk => {
             let localList = [];
@@ -1215,41 +1264,76 @@
             }
             if (!Array.isArray(localList)) localList = [];
 
-            let cloudList = [];
-            if (payload.folderFiles && payload.folderFiles[fk]) {
-              cloudList = typeof payload.folderFiles[fk] === 'string' ? JSON.parse(payload.folderFiles[fk]) : payload.folderFiles[fk];
-            } else if (payload.rawKeys && payload.rawKeys[fk]) {
-              try { cloudList = JSON.parse(payload.rawKeys[fk]); } catch (e) {}
-            }
-            if (!Array.isArray(cloudList)) cloudList = [];
-
+            const cloudList = cloudFolderListsByFk.get(fk) || [];
             const fileMap = new Map();
-            localList.forEach(f => { if (f && f.id) fileMap.set(f.id, f); });
-            cloudList.forEach(f => {
-              if (f && f.id) {
-                if (!fileMap.has(f.id)) {
+
+            // Keep only local files that were NOT moved to another Cloud folder & are NOT obsolete copies
+            localList.forEach(f => {
+              if (!f || !f.id) return;
+              if (cloudFileTargetById.has(f.id)) {
+                const cloudTarget = cloudFileTargetById.get(f.id);
+                if (cloudTarget.fk !== fk) {
+                  return; // Moved to cloudTarget.fk on another device: drop stale local copy here
+                }
+                if (!seenGlobalFileIds.has(f.id)) {
                   fileMap.set(f.id, f);
-                } else {
-                  const locF = fileMap.get(f.id);
-                  if (typeof f.num === 'number' && f.num >= 8 && cloudChambers.has(f.num)) {
-                    locF.content = cloudChambers.get(f.num).content;
-                  } else if (f.content) {
-                    locF.content = f.content;
-                  }
-                  if (f.title) locF.title = f.title;
-                  fileMap.set(f.id, locF);
+                }
+              } else {
+                const locSig = normalizeTextSig(f.content);
+                if (locSig.length > 0 && cloudNormalizedContents.has(locSig)) {
+                  return; // Identical note already exists in Cloud (moved/migrated under a new id)
+                }
+                if (!seenGlobalFileIds.has(f.id)) {
+                  fileMap.set(f.id, f);
+                  keptLocal++;
                 }
               }
             });
 
-            fileMap.forEach(f => {
-              if (f && typeof f.num === 'number' && f.num >= 8 && cloudChambers.has(f.num)) {
-                f.content = cloudChambers.get(f.num).content;
+            // Apply authoritative Cloud files for this folder
+            cloudList.forEach(f => {
+              if (!f || !f.id) return;
+              if (seenGlobalFileIds.has(f.id) && !fileMap.has(f.id)) return;
+              const slotContent = (typeof f.num === 'number' && f.num >= 8 && cloudChambers.has(f.num))
+                ? cloudChambers.get(f.num).content
+                : f.content;
+
+              if (!fileMap.has(f.id)) {
+                const copy = Object.assign({}, f);
+                if (slotContent !== undefined && slotContent !== null) copy.content = slotContent;
+                fileMap.set(f.id, copy);
+              } else {
+                const locF = fileMap.get(f.id);
+                if (slotContent !== undefined && slotContent !== null && slotContent !== '') {
+                  locF.content = slotContent;
+                }
+                if (f.title) locF.title = f.title;
+                if (typeof f.num === 'number') locF.num = f.num;
+                if (f.updatedAt) locF.updatedAt = f.updatedAt;
+                fileMap.set(f.id, locF);
               }
+              seenGlobalFileIds.add(f.id);
             });
 
+            fileMap.forEach((f, id) => seenGlobalFileIds.add(id));
             mergeSet(fk, JSON.stringify(Array.from(fileMap.values())));
           });
+
+          // Clear activeExplorerFile if it pointed to a stale folder after a cross-folder move
+          try {
+            const rawActExp = (window.VienixIDB && typeof window.VienixIDB.getSync === 'function')
+              ? (window.VienixIDB.getSync('vienix_active_explorer_file') || localStorage.getItem('vienix_active_explorer_file'))
+              : localStorage.getItem('vienix_active_explorer_file');
+            if (rawActExp) {
+              const actExp = typeof rawActExp === 'string' ? JSON.parse(rawActExp) : rawActExp;
+              if (actExp && actExp.fileId && cloudFileTargetById.has(actExp.fileId)) {
+                const target = cloudFileTargetById.get(actExp.fileId);
+                actExp.folderKey = target.fk.replace('vienix_folder_files_', '');
+                if (target.file && target.file.title) actExp.title = target.file.title;
+                mergeSet('vienix_active_explorer_file', JSON.stringify(actExp));
+              }
+            }
+          } catch (_) {}
         } catch (e) {}
 
         if (payload.settings) {
@@ -1533,6 +1617,324 @@
       });
     },
 
+    // ─────────────────────────────────────────────────────────────
+    // 6b. DUPLICATE NOTES SCANNER & SAFE CLEANER
+    // ─────────────────────────────────────────────────────────────
+    analyzeDuplicateNotes: function () {
+      const readVal = (k, leg) => {
+        if (window.VienixIDB && typeof window.VienixIDB.getSync === 'function') {
+          const v = window.VienixIDB.getSync(k, leg);
+          if (v !== null && v !== undefined) return v;
+        }
+        try {
+          const lsVal = localStorage.getItem(k);
+          if (lsVal !== null) return lsVal;
+          if (leg) return localStorage.getItem(leg);
+        } catch (_) {}
+        return null;
+      };
+
+      const folderNames = {
+        book: 'المجلد الرئيسي',
+        drafts: 'المسودات والأفكار السريعة',
+        archive: 'الأرشيف والمفرغات'
+      };
+      try {
+        const cf = JSON.parse(readVal('vienix_custom_folders') || '[]');
+        if (Array.isArray(cf)) {
+          cf.forEach(f => { if (f && f.key && f.name) folderNames[f.key] = f.name; });
+        }
+        const ov = JSON.parse(readVal('vienix_folder_name_overrides') || '{}');
+        if (ov && typeof ov === 'object') {
+          Object.keys(ov).forEach(k => { if (ov[k]) folderNames[k] = ov[k]; });
+        }
+      } catch (_) {}
+
+      const entries = [];
+      const isRawAutoOrImgTitle = (t) => {
+        const s = String(t || '').trim();
+        return !s || s === 'فارغة' || /^!\[/.test(s) || /^<img/i.test(s) || /^ملف\s*\d+$/.test(s) || /^حجرة\s*\d+$/.test(s);
+      };
+
+      // 1. Collect Chambers 1..7
+      for (let ch = 1; ch <= 7; ch++) {
+        const content = readVal('vienix_chamber_' + ch, 'yaser_chamber_' + ch) || '';
+        const norm = String(content).replace(/\r\n/g, '\n').trim();
+        if (!norm) continue;
+        let meta = {};
+        try { meta = JSON.parse(readVal('vienix_chamber_meta_' + ch, 'yaser_chamber_meta_' + ch) || '{}') || {}; } catch (_) {}
+        const title = (meta.customTitle || '').trim() || `حجرة ${ch}`;
+        entries.push({
+          uid: `ch:${ch}`,
+          kind: 'chamber',
+          chNum: ch,
+          folderKey: 'book',
+          folderName: folderNames.book,
+          title,
+          content,
+          norm,
+          updatedAt: Number(meta.updatedAt) || 0
+        });
+      }
+
+      // 2. Collect all vienix_folder_files_*
+      const fkSet = new Set();
+      try {
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k && k.startsWith('vienix_folder_files_')) fkSet.add(k);
+        }
+      } catch (_) {}
+      if (window.VienixIDB && window.VienixIDB.memoryCache) {
+        Object.keys(window.VienixIDB.memoryCache).forEach(k => {
+          if (k && k.startsWith('vienix_folder_files_')) fkSet.add(k);
+        });
+      }
+
+      fkSet.forEach(fk => {
+        const folderKey = fk.replace('vienix_folder_files_', '');
+        let arr = [];
+        try {
+          const raw = readVal(fk);
+          arr = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        } catch (_) { arr = []; }
+        if (!Array.isArray(arr)) return;
+        arr.forEach((f, idx) => {
+          if (!f) return;
+          const content = f.content || '';
+          const norm = String(content).replace(/\r\n/g, '\n').trim();
+          entries.push({
+            uid: `file:${folderKey}:${f.id || idx}`,
+            kind: 'folder-file',
+            fk,
+            folderKey,
+            folderName: folderNames[folderKey] || folderKey,
+            fileId: f.id || '',
+            num: f.num || (idx + 1),
+            title: f.title || `ملف ${f.num || (idx + 1)}`,
+            content,
+            norm,
+            updatedAt: Number(f.updatedAt) || Number(f.createdAt) || 0
+          });
+        });
+      });
+
+      const scoreEntry = (it) => {
+        let score = 0;
+        if (it.kind === 'folder-file' && it.folderKey !== 'book') score += 4;
+        else if (it.kind === 'folder-file') score += 2;
+        if (!isRawAutoOrImgTitle(it.title)) score += 8;
+        return score;
+      };
+      const sortKeepFirst = (a, b) => {
+        const sa = scoreEntry(a);
+        const sb = scoreEntry(b);
+        if (sa !== sb) return sb - sa;
+        if (a.updatedAt !== b.updatedAt) return b.updatedAt - a.updatedAt;
+        return a.uid.localeCompare(b.uid);
+      };
+
+      const groups = [];
+      const removedUids = new Set();
+
+      // Pass A: Exact file.id duplicates across different folders
+      const byFileId = new Map();
+      entries.forEach(it => {
+        if (it.kind === 'folder-file' && it.fileId) {
+          if (!byFileId.has(it.fileId)) byFileId.set(it.fileId, []);
+          byFileId.get(it.fileId).push(it);
+        }
+      });
+      byFileId.forEach(list => {
+        if (list.length < 2) return;
+        list.sort(sortKeepFirst);
+        const keepItem = list[0];
+        const removeItems = list.slice(1);
+        removeItems.forEach(r => removedUids.add(r.uid));
+        groups.push({ reason: 'id', keepItem, removeItems });
+      });
+
+      // Pass B: Identical non-empty content across folders or chambers (pre-edit + post-edit copies)
+      const byNorm = new Map();
+      entries.forEach(it => {
+        if (removedUids.has(it.uid) || !it.norm) return;
+        if (!byNorm.has(it.norm)) byNorm.set(it.norm, []);
+        byNorm.get(it.norm).push(it);
+      });
+      byNorm.forEach(list => {
+        if (list.length < 2) return;
+        list.sort(sortKeepFirst);
+        const keepItem = list[0];
+        const removeItems = list.slice(1);
+        removeItems.forEach(r => removedUids.add(r.uid));
+        groups.push({ reason: 'content', keepItem, removeItems });
+      });
+
+      const duplicateCount = groups.reduce((sum, g) => sum + g.removeItems.length, 0);
+      return { groups, duplicateCount, hasDuplicates: duplicateCount > 0 };
+    },
+
+    runDuplicateNotesCleanup: async function (analysis) {
+      const targetAnalysis = analysis || this.analyzeDuplicateNotes();
+      if (!targetAnalysis.hasDuplicates) return { removedCount: 0, keptCount: 0 };
+
+      this.createSilentBackup();
+
+      if (window.VienixIDB && typeof window.VienixIDB.openDB === 'function') {
+        try { await window.VienixIDB.openDB(); } catch (_) {}
+      }
+      const idbActive = !!(window.VienixIDB && window.VienixIDB.isReady && window.VienixIDB.db);
+
+      const removeFolderFilesByFk = new Map();
+      const removeChamberNums = new Set();
+      targetAnalysis.groups.forEach(g => {
+        g.removeItems.forEach(r => {
+          if (r.kind === 'chamber') {
+            removeChamberNums.add(r.chNum);
+          } else if (r.kind === 'folder-file') {
+            if (!removeFolderFilesByFk.has(r.fk)) removeFolderFilesByFk.set(r.fk, new Set());
+            removeFolderFilesByFk.get(r.fk).add(r.uid);
+          }
+        });
+      });
+
+      const batchWrites = new Map();
+      const lsWrites = [];
+
+      const writeKey = (k, val, lsLimit = 40000) => {
+        const strVal = typeof val === 'string' ? val : JSON.stringify(val);
+        batchWrites.set(k, strVal);
+        const isOverflowCh = /^(?:vienix|yaser)_chamber_(?:meta_)?(\d+)$/.test(k) &&
+          parseInt(k.match(/(\d+)$/)[1], 10) >= 8;
+        const isDupYaser = idbActive && /^yaser_(?:chamber_|md_content)/.test(k);
+        if (!isOverflowCh && !isDupYaser && strVal.length < lsLimit) {
+          lsWrites.push([k, strVal]);
+        } else {
+          try { localStorage.removeItem(k); } catch (_) {}
+        }
+      };
+
+      const readRaw = (k, leg) => {
+        if (window.VienixIDB && typeof window.VienixIDB.getSync === 'function') {
+          const v = window.VienixIDB.getSync(k, leg);
+          if (v !== null && v !== undefined) return v;
+        }
+        try { return localStorage.getItem(k) || (leg ? localStorage.getItem(leg) : null); } catch (_) { return null; }
+      };
+
+      removeChamberNums.forEach(ch => {
+        writeKey('vienix_chamber_' + ch, '');
+        writeKey('yaser_chamber_' + ch, '');
+        if (ch === 1) {
+          writeKey('vienix_md_content', '');
+          writeKey('yaser_md_content', '');
+        }
+        let meta = {};
+        try { meta = JSON.parse(readRaw('vienix_chamber_meta_' + ch, 'yaser_chamber_meta_' + ch) || '{}') || {}; } catch (_) {}
+        meta.customTitle = '';
+        meta.words = 0;
+        meta.chars = 0;
+        meta.folder = 'book';
+        meta.updatedAt = Date.now();
+        writeKey('vienix_chamber_meta_' + ch, JSON.stringify(meta));
+        writeKey('yaser_chamber_meta_' + ch, JSON.stringify(meta));
+      });
+
+      removeFolderFilesByFk.forEach((rmUids, fk) => {
+        const folderKey = fk.replace('vienix_folder_files_', '');
+        let arr = [];
+        try {
+          const raw = readRaw(fk);
+          arr = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        } catch (_) { arr = []; }
+        if (!Array.isArray(arr)) return;
+        const filtered = arr.filter((f, idx) => !rmUids.has(`file:${folderKey}:${(f && f.id) || idx}`));
+        writeKey(fk, JSON.stringify(filtered), 35000);
+      });
+
+      // Reset activeExplorerFile if the active file itself was among removed duplicate copies
+      try {
+        const rawActExp = readRaw('vienix_active_explorer_file');
+        if (rawActExp) {
+          const actExp = typeof rawActExp === 'string' ? JSON.parse(rawActExp) : rawActExp;
+          if (actExp && actExp.folderKey && actExp.fileId) {
+            const actFk = 'vienix_folder_files_' + actExp.folderKey;
+            const actRmSet = removeFolderFilesByFk.get(actFk);
+            if (actRmSet && actRmSet.has(`file:${actExp.folderKey}:${actExp.fileId}`)) {
+              try { localStorage.removeItem('vienix_active_explorer_file'); } catch (_) {}
+              if (window.VienixIDB && typeof window.VienixIDB.remove === 'function') {
+                await window.VienixIDB.remove('vienix_active_explorer_file');
+              }
+              writeKey('vienix_active_chamber', '1');
+              writeKey('yaser_active_chamber', '1');
+            }
+          }
+        }
+      } catch (_) {}
+
+      for (const [k, v] of lsWrites) {
+        try { localStorage.setItem(k, v); } catch (_) {}
+      }
+      if (window.VienixIDB && typeof window.VienixIDB.setBatch === 'function') {
+        await window.VienixIDB.setBatch(Array.from(batchWrites.entries()));
+      } else if (window.VienixIDB && typeof window.VienixIDB.set === 'function') {
+        await Promise.all(Array.from(batchWrites.entries()).map(([k, v]) => window.VienixIDB.set(k, v)));
+      }
+
+      try { localStorage.setItem('vienix_drive_pending_sync', 'true'); } catch (_) {}
+      sessionStorage.setItem('vienix_dedupe_success_flash', JSON.stringify({
+        removedCount: targetAnalysis.duplicateCount,
+        groupsCount: targetAnalysis.groups.length
+      }));
+      sessionStorage.setItem('vienix_just_restored', 'true');
+      window.location.reload();
+      return { removedCount: targetAnalysis.duplicateCount, keptCount: targetAnalysis.groups.length };
+    },
+
+    promptDuplicateNotesCleanup: function () {
+      const analysis = this.analyzeDuplicateNotes();
+      if (!analysis.hasDuplicates) {
+        this.showCustomModal({
+          title: 'لا توجد ملفات مكررة ✨',
+          icon: '🔍',
+          content: '<p style="color:var(--text-secondary);">تم فحص جميع الحجرات والمجلدات: لا توجد أي ملفات مكررة.</p>',
+          confirmText: 'ممتاز'
+        });
+        return;
+      }
+
+      const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' }[m]));
+      const rowsHtml = analysis.groups.map((g, idx) => {
+        const keepLoc = escHtml(`${g.keepItem.folderName} • ${g.keepItem.title}`);
+        const rmList = g.removeItems.map(r => `<li>🗑️ <strong>${escHtml(r.title)}</strong> <span style="color:var(--text-muted); font-size:0.78rem;">(${escHtml(r.folderName)})</span></li>`).join('');
+        return `
+          <div style="padding:10px; border-bottom:1px solid var(--border-color); font-size:0.82rem;">
+            <div style="font-weight:700; color:#10b981; margin-bottom:4px;">${idx + 1}. الإبقاء على ✅: ${keepLoc}</div>
+            <ul style="margin:0; padding-right:18px; color:#ef4444; list-style:none;">${rmList}</ul>
+          </div>
+        `;
+      }).join('');
+
+      this.showCustomModal({
+        title: `العثور على (${analysis.duplicateCount}) نسخة مكررة`,
+        icon: '🧩',
+        content: `
+          <p style="color:var(--text-secondary); margin-bottom:10px; font-size:0.85rem;">
+            تم العثور على ملفات مكررة متطابقة المحتوى أو المعرّف. سيتم الاحتفاظ بالنسخة الأحدث/المسمّاة بوضوح وإزالة النسخ الزائدة فقط (مع حفظ نسخة احتياطية مؤقتة تلقائياً):
+          </p>
+          <div style="max-height:240px; overflow-y:auto; border:1px solid var(--border-color); border-radius:8px; background:var(--bg-canvas);">
+            ${rowsHtml}
+          </div>
+        `,
+        confirmText: `إزالة (${analysis.duplicateCount}) نسخة مكررة الآن`,
+        confirmColor: '#ef4444',
+        cancelText: 'إلغاء',
+        onConfirm: async () => {
+          await this.runDuplicateNotesCleanup(analysis);
+        }
+      });
+    },
+
     handleQuotaExceeded: function (failedKey, error) {
       // If IndexedDB is active and healthy, silently offload duplicate localStorage keys instead of blocking UI
       if (window.VienixIDB && window.VienixIDB.isReady && window.VienixIDB.db) {
@@ -1669,6 +2071,20 @@
               confirmText: 'ممتاز!'
             });
           }, 400);
+        } catch (e) {}
+      }
+
+      // 2c. Check for post-deduplication flash notification
+      const dedupeFlash = sessionStorage.getItem('vienix_dedupe_success_flash');
+      if (dedupeFlash) {
+        sessionStorage.removeItem('vienix_dedupe_success_flash');
+        try {
+          const dInfo = JSON.parse(dedupeFlash);
+          setTimeout(() => {
+            if (window.showToast) {
+              window.showToast(`تمت إزالة ${dInfo.removedCount || 0} نسخة مكررة بأمان مع الإبقاء على النسخ الأساسية ✨`, 'success', 3500);
+            }
+          }, 350);
         } catch (e) {}
       }
 

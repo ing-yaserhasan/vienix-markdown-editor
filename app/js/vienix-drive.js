@@ -23,6 +23,7 @@
 
   let tokenClient = null;
   let autoSyncDebounceTimer = null;
+  let queuedSyncOptions = null;
   let tokenRequestResolvers = [];
   let tokenRequestTimer = null;
   let resumeListenersBound = false;
@@ -593,6 +594,7 @@
         clearTimeout(autoSyncDebounceTimer);
         autoSyncDebounceTimer = null;
       }
+      queuedSyncOptions = null;
 
       localStorage.removeItem('vienix_drive_token');
       localStorage.removeItem('vienix_drive_token_expires');
@@ -760,10 +762,10 @@
         }
       }
 
-      // Search for folder by name
+      // Search for canonical folder by name (oldest created first so stray duplicates never swap targets)
       try {
         const q = `name='${DRIVE_FOLDER_NAME}' and mimeType='application/vnd.google-apps.folder' and trashed=false`;
-        const searchRes = await this.driveFetch(`https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&fields=files(id,name)`, fetchOpts);
+        const searchRes = await this.driveFetch(`https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&orderBy=createdTime&fields=files(id,name)`, fetchOpts);
         const searchData = await searchRes.json();
 
         if (searchData.files && searchData.files.length > 0) {
@@ -1328,7 +1330,13 @@
     // 5. PUSH TO DRIVE (FULL WORKSPACE MIRRORING INTO DRIVE FOLDERS)
     // ─────────────────────────────────────────────────────────────
     syncAllToDrive: async function (options = {}) {
-      if (this.isSyncing) return;
+      if (this.isSyncing) {
+        if (options.interactive || options.manual || !queuedSyncOptions) {
+          queuedSyncOptions = Object.assign({}, options);
+        }
+        localStorage.setItem('vienix_drive_pending_sync', 'true');
+        return;
+      }
       const isManual = options.interactive === true || options.manual === true;
       const fetchOpts = { _allowBackgroundResume: isManual };
 
@@ -1660,7 +1668,8 @@
             try {
               await this.driveFetch(`https://www.googleapis.com/drive/v3/files/${fileId}`, Object.assign({ method: 'DELETE' }, fetchOpts));
             } catch (e) {
-              if (e && (e.isNetworkError || e.isBackgroundSuspend)) throw e;
+              if (e && String(e.message || '').includes('(HTTP 404)')) return;
+              throw e;
             }
           });
         }
@@ -1670,7 +1679,8 @@
             try {
               await this.driveFetch(`https://www.googleapis.com/drive/v3/files/${sfId}`, Object.assign({ method: 'DELETE' }, fetchOpts));
             } catch (e) {
-              if (e && (e.isNetworkError || e.isBackgroundSuspend)) throw e;
+              if (e && String(e.message || '').includes('(HTTP 404)')) return;
+              throw e;
             }
           });
         }
@@ -1938,6 +1948,13 @@
         if (this.isSyncing) {
           this.isSyncing = false;
           this.updateUI();
+        }
+        if (queuedSyncOptions) {
+          const nextOpts = queuedSyncOptions;
+          queuedSyncOptions = null;
+          setTimeout(() => {
+            this.syncAllToDrive(nextOpts);
+          }, 80);
         }
       }
     },
@@ -2444,9 +2461,13 @@
         let actionIcon = '';
 
         if (hasCloud && hasLocal) {
-          action = '\u0633\u064a\u064f\u0633\u062a\u0628\u062f\u0644 \u0628\u0627\u0644\u0633\u062d\u0627\u0628\u0629';
-          actionColor = '#6366f1';
-          actionIcon = '\uD83D\uDD04';
+          const movedFolder = !!(cItem && lItem && !cItem.isChamber && !lItem.isChamber && cItem.folderKey && lItem.folderKey && cItem.folderKey !== lItem.folderKey);
+          const renamedTitle = !!(cItem && lItem && cItem.title && lItem.title && cItem.title !== lItem.title);
+          action = movedFolder
+            ? ('سيُنقل إلى ' + escapeText(cItem.folderName || cItem.folderKey))
+            : (renamedTitle ? 'سيُحدَّث الاسم والمحتوى بالسحابة' : '\u0633\u064a\u064f\u0633\u062a\u0628\u062f\u0644 \u0628\u0627\u0644\u0633\u062d\u0627\u0628\u0629');
+          actionColor = movedFolder ? '#0ea5e9' : '#6366f1';
+          actionIcon = movedFolder ? '\uD83D\uDCC2' : '\uD83D\uDD04';
           bothCount++;
         } else if (hasCloud && !hasLocal) {
           action = '\u0633\u064a\u064f\u0636\u0627\u0641 \u0645\u0646 \u0627\u0644\u0633\u062d\u0627\u0628\u0629';
@@ -2585,11 +2606,13 @@
         let manifest = null;
 
         // 1. Read manifest strictly — never proceed with an empty stub if manifest download/parse fails!
+        let hasAuthoritativeManifest = false;
         if (inventory.manifestFile) {
           try {
             const res = await this.driveFetch('https://www.googleapis.com/drive/v3/files/' + inventory.manifestFile.id + '?alt=media', { _allowBackgroundResume: true });
             const rawText = await res.text();
             manifest = JSON.parse(rawText);
+            hasAuthoritativeManifest = !!(manifest && typeof manifest === 'object');
           } catch (e) {
             if (e && (e.isNetworkError || e.isBackgroundSuspend)) throw e;
             throw new Error('تعذر تحميل أو قراءة فهرس مساحة العمل من Google Drive (vienix_workspace_manifest.json). يرجى المحاولة مرة أخرى لضمان سلامة المجلدات.');
@@ -2738,6 +2761,20 @@
             const isFixedChamber = (file.chamberNum && file.chamberNum >= 1 && file.chamberNum <= 7 && !matchedItem) ||
               (resolvedFolderKey === 'book' && typeof chNum === 'number' && chNum >= 1 && chNum <= 7 && !file.fileId && !matchedItem);
 
+            // When an authoritative manifest exists, NEVER resurrect orphaned/moved/emptied .md files left behind in Drive
+            if (hasAuthoritativeManifest) {
+              if (file.fileId && !matchedItem) {
+                return;
+              }
+              if (isFixedChamber) {
+                const ch = file.chamberNum || chNum;
+                const manifestChVal = manifest.rawKeys['vienix_chamber_' + ch] || (ch === 1 ? manifest.rawKeys['vienix_md_content'] : '') || '';
+                if (String(manifestChVal).trim().length === 0) {
+                  return;
+                }
+              }
+            }
+
             if (isFixedChamber) {
               const ch = file.chamberNum || chNum;
               downloadedFixedChambers.add(ch);
@@ -2776,10 +2813,10 @@
               }
               if (matchedItem) {
                 matchedItem.content = cleanText;
-                if (derivedTitle && (!matchedItem.title || matchedItem.title.startsWith('ملف '))) {
+                if (!hasAuthoritativeManifest && derivedTitle && (!matchedItem.title || matchedItem.title.startsWith('ملف '))) {
                   matchedItem.title = derivedTitle;
                 }
-              } else {
+              } else if (!hasAuthoritativeManifest) {
                 const subOrderMatch = file.name.match(/^(\d+)_/);
                 const fallbackNum = typeof chNum === 'number' ? chNum : (subOrderMatch ? parseInt(subOrderMatch[1], 10) : (targetArr.length + (resolvedFolderKey === 'book' ? 8 : 1)));
                 targetArr.push({
@@ -2793,7 +2830,7 @@
                 });
               }
 
-              if (typeof chNum === 'number' && chNum >= 8) {
+              if (typeof chNum === 'number' && chNum >= 8 && (!hasAuthoritativeManifest || matchedItem)) {
                 manifest.rawKeys['vienix_chamber_' + chNum] = cleanText;
               }
             }
@@ -2911,6 +2948,13 @@
           this.isSyncing = false;
           this.updateUI();
         }
+        if (queuedSyncOptions) {
+          const nextOpts = queuedSyncOptions;
+          queuedSyncOptions = null;
+          setTimeout(() => {
+            this.syncAllToDrive(nextOpts);
+          }, 80);
+        }
       }
     },
 
@@ -3017,6 +3061,13 @@
         if (this.isSyncing) {
           this.isSyncing = false;
           this.updateUI();
+        }
+        if (queuedSyncOptions) {
+          const nextOpts = queuedSyncOptions;
+          queuedSyncOptions = null;
+          setTimeout(() => {
+            this.syncAllToDrive(nextOpts);
+          }, 80);
         }
       }
     },

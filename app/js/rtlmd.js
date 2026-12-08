@@ -2451,10 +2451,14 @@
     chNum = parseInt(chNum, 10);
     const meta = getChamberMeta(chNum);
     meta.customTitle = (newTitle || '').trim();
+    meta.updatedAt = Date.now();
     saveChamberMeta(chNum, meta);
     updateChambersUI();
     if (typeof renderChambersExplorerTree === 'function') {
       renderChambersExplorerTree();
+    }
+    if (window.VienixDrive && typeof window.VienixDrive.triggerAutoSync === 'function') {
+      window.VienixDrive.triggerAutoSync();
     }
     showToast(`تم حفظ مسمى الحجرة ${chNum} بنجاح! ✏️`, 'success', 1200);
   };
@@ -6132,11 +6136,13 @@ function exportDocument(format) {
         });
       });
 
+      const nowTs = Date.now();
       bookFiles.forEach(bf => {
         destFiles.push({
           ...bf,
-          id: 'file_' + targetFolderKey + '_' + Date.now().toString(36) + '_' + Math.random().toString(36).substr(2, 5),
-          num: 0
+          id: bf.id || ('file_' + targetFolderKey + '_' + nowTs.toString(36) + '_' + Math.random().toString(36).substr(2, 5)),
+          num: 0,
+          updatedAt: nowTs
         });
       });
 
@@ -6151,6 +6157,7 @@ function exportDocument(format) {
         meta.customTitle = '';
         meta.words = 0;
         meta.chars = 0;
+        meta.updatedAt = nowTs;
         saveChamberMeta(i, meta);
       }
 
@@ -6193,17 +6200,20 @@ function exportDocument(format) {
         meta.words = 0;
         meta.chars = 0;
         meta.folder = 'book';
+        meta.updatedAt = Date.now();
         saveChamberMeta(chNum, meta);
       }
 
       const bookFiles = getFolderFiles('book');
       if (srcFiles.length > 7) {
         const extraFiles = srcFiles.slice(7);
+        const nowBookTs = Date.now();
         extraFiles.forEach(ef => {
           bookFiles.push({
             ...ef,
-            id: 'file_book_' + Date.now().toString(36) + '_' + Math.random().toString(36).substr(2, 5),
-            num: 0
+            id: ef.id || ('file_book_' + nowBookTs.toString(36) + '_' + Math.random().toString(36).substr(2, 5)),
+            num: 0,
+            updatedAt: nowBookTs
           });
         });
       }
@@ -6228,11 +6238,13 @@ function exportDocument(format) {
     }
 
     const destFiles = getFolderFiles(targetFolderKey);
+    const moveBatchTs = Date.now();
     srcFiles.forEach(sf => {
       destFiles.push({
         ...sf,
-        id: sf.id || ('file_' + targetFolderKey + '_' + Date.now().toString(36) + '_' + Math.random().toString(36).substr(2, 5)),
-        num: 0
+        id: sf.id || ('file_' + targetFolderKey + '_' + moveBatchTs.toString(36) + '_' + Math.random().toString(36).substr(2, 5)),
+        num: 0,
+        updatedAt: moveBatchTs
       });
     });
 
@@ -9864,6 +9876,7 @@ function exportDocument(format) {
         const srcIndex = srcFiles.findIndex(f => f.id === srcFileId);
         if (srcIndex !== -1) {
           const [movingFile] = srcFiles.splice(srcIndex, 1);
+          movingFile.updatedAt = Date.now();
           resequenceFolderFiles(srcFolderKey, srcFiles);
           saveFolderFiles(srcFolderKey, srcFiles);
 
@@ -9993,6 +10006,7 @@ function exportDocument(format) {
       const srcIndex = files.findIndex(f => f.id === srcFileId);
       if (srcIndex === -1) return;
       const [movingFile] = files.splice(srcIndex, 1);
+      movingFile.updatedAt = Date.now();
 
       let targetIndex = files.findIndex(f => f.id === targetFileId);
       if (targetIndex === -1) targetIndex = files.length;
@@ -10009,6 +10023,7 @@ function exportDocument(format) {
       const srcIndex = srcFiles.findIndex(f => f.id === srcFileId);
       if (srcIndex === -1) return;
       const [movingFile] = srcFiles.splice(srcIndex, 1);
+      movingFile.updatedAt = Date.now();
       resequenceFolderFiles(srcFolderKey, srcFiles, true);
       saveFolderFiles(srcFolderKey, srcFiles);
 
@@ -10102,6 +10117,7 @@ function exportDocument(format) {
       const srcIndex = srcFiles.findIndex(f => f.id === srcFileId);
       if (srcIndex === -1) return;
       const [movingFile] = srcFiles.splice(srcIndex, 1);
+      movingFile.updatedAt = Date.now();
       resequenceFolderFiles(srcFolderKey, srcFiles);
       saveFolderFiles(srcFolderKey, srcFiles);
 
@@ -10242,6 +10258,7 @@ function exportDocument(format) {
     meta.words = 0;
     meta.chars = 0;
     meta.folder = 'book'; // تظل الحجرة ثابتة في المجلد الرئيسي دائماً
+    meta.updatedAt = Date.now();
     saveChamberMeta(chNum, meta);
 
     // 3. إذا كانت هذه الحجرة هي المعروضة حالياً في المحرر، نفرغ المحرر
@@ -10330,6 +10347,7 @@ function exportDocument(format) {
       }
 
       const [movingFile] = srcFiles.splice(fileIdx, 1);
+      movingFile.updatedAt = Date.now();
       resequenceFolderFiles(srcFolderKey, srcFiles);
       saveFolderFiles(srcFolderKey, srcFiles);
 

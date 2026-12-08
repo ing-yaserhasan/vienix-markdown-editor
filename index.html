@@ -4361,6 +4361,22 @@
                   🧹 تنظيف البقايا
                 </button>
               </div>
+              <div class="backup-action-card" style="margin-top: 10px;">
+                <div class="backup-action-info">
+                  <div class="backup-action-title">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#6366f1" stroke-width="2">
+                      <rect x="9" y="9" width="13" height="13" rx="2"></rect>
+                      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                    </svg>
+                    <span>فحص وإزالة الملفات المكررة</span>
+                  </div>
+                  <p class="backup-action-desc">اكتشاف النسخ المكررة الناتجة عن نقل أو إعادة تسمية الملفات وإزالة الزائدة بأمان مع الإبقاء على النسخة الأحدث.</p>
+                </div>
+                <button type="button" class="btn btn-primary" id="btn-scan-duplicate-notes" style="background:#6366f1; border-color:#6366f1;"
+                  onclick="VienixStorage.promptDuplicateNotesCleanup()">
+                  🔍 فحص التكرارات
+                </button>
+              </div>
             </div>
 
             <!-- Full Workspace Backup Action Cards -->
@@ -4808,13 +4824,13 @@
   <script src="app/js/vienix-idb.js?v=2.5"></script>
 
   <!-- Application Main Script -->
-  <script src="app/js/rtlmd.js?v=obsidian155"></script>
+  <script src="app/js/rtlmd.js?v=obsidian156"></script>
 
   <!-- Storage Health Monitor & Full Workspace Backup Module (Phase 0) -->
-  <script src="app/js/storage-backup.js?v=2.7"></script>
+  <script src="app/js/storage-backup.js?v=2.8"></script>
 
   <!-- Google Drive Personal Cloud Sync Engine (Phase 2) -->
-  <script src="app/js/vienix-drive.js?v=3.0"></script>
+  <script src="app/js/vienix-drive.js?v=3.1"></script>
 
   <!-- ═══════ Vienix AI Engine (Gemini Integration) ═══════ -->
   <script>
