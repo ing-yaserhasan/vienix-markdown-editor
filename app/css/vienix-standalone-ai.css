@@ -169,20 +169,32 @@
 }
 
 .sai-model-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   font-size: 11px;
   font-weight: 600;
   color: var(--text-secondary, #64748b);
   background: rgba(148, 163, 184, 0.14);
-  padding: 1px 8px;
+  padding: 2px 9px;
   border-radius: 999px;
   white-space: nowrap;
   cursor: pointer;
-  border: none;
+  border: 1px solid rgba(99, 102, 241, 0.16);
   font-family: inherit;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
-.sai-model-pill:hover {
+.sai-model-pill::after {
+  content: '▾';
+  font-size: 10px;
+  opacity: 0.78;
+}
+
+.sai-model-pill:hover,
+.sai-model-pill.is-menu-open {
   background: rgba(99, 102, 241, 0.14);
+  border-color: rgba(99, 102, 241, 0.38);
   color: #4f46e5;
 }
 

@@ -20,6 +20,7 @@
     PREFS: 'vienix_standalone_ai_prefs',
     SESSIONS: 'vienix_standalone_ai_sessions',
     ACTIVE_ID: 'vienix_standalone_ai_active_id',
+    DISCOVERED_MODELS: 'vienix_standalone_ai_discovered_models_v1',
     BOOTSTRAPPED: 'vienix_standalone_ai_bootstrapped_v1',
     AUDIO_BOOT: 'vienix_standalone_ai_audio_boot_v1'
   };
@@ -265,6 +266,27 @@
 
   function setKeyIndex(idx) {
     _setStored(STORAGE_KEYS.KEY_IDX, String(Math.max(0, parseInt(idx, 10) || 0)));
+  }
+
+  function _isGroqModel(m) {
+    return !!(window.VienixAiModels && window.VienixAiModels.isGroqModel(m)) || (typeof m === 'string' && m.indexOf('groq:') === 0);
+  }
+
+  function _loadSaiDiscovered() {
+    return (window.VienixAiModels && typeof window.VienixAiModels.loadDiscoveredCache === 'function')
+      ? window.VienixAiModels.loadDiscoveredCache(STORAGE_KEYS.DISCOVERED_MODELS)
+      : { gemini: [], groq: [] };
+  }
+
+  function _populateSaiModelSelect() {
+    var modelSel = document.getElementById('sai-settings-model');
+    if (!modelSel) return;
+    var cur = loadModel();
+    if (window.VienixAiModels && typeof window.VienixAiModels.populateSelectOptions === 'function') {
+      window.VienixAiModels.populateSelectOptions(modelSel, cur, _loadSaiDiscovered());
+    } else {
+      modelSel.value = cur;
+    }
   }
 
   function loadModel() {
@@ -969,13 +991,48 @@
 
   function _callGeminiStandalone(contents, opts) {
     opts = opts || {};
+    var prefs = loadPrefs();
+    var preferredModel = loadModel() || DEFAULT_MODEL;
+    var sysText = String(prefs.systemPrompt || DEFAULT_SYSTEM_PROMPT).trim();
+
+    var hasAudioPayload = !opts.forceGemini && Array.isArray(contents) && contents.some(function (msg) {
+      return msg && Array.isArray(msg.parts) && msg.parts.some(function (p) {
+        return p && (
+          p.file_data ||
+          (p.inline_data && String(p.inline_data.mime_type || '').indexOf('audio/') === 0)
+        );
+      });
+    });
+
+    if (_isGroqModel(preferredModel) && !hasAudioPayload && !opts.forceGemini) {
+      var groqKey = opts.pinnedGroqKey || getStandaloneGroqKey();
+      if (!groqKey) {
+        return Promise.reject(new Error('يرجى إضافة مفتاح Groq API في إعدادات «إسأل AI» المستقلة أولاً'));
+      }
+      if (window.VienixAiModels && typeof window.VienixAiModels.callGroqChat === 'function') {
+        return window.VienixAiModels.callGroqChat({
+          apiKey: groqKey,
+          model: preferredModel,
+          systemPrompt: sysText,
+          messages: contents,
+          temperature: typeof prefs.temperature === 'number' ? prefs.temperature : 0.65,
+          maxTokens: prefs.maxTokens || 4096,
+          signal: opts.signal,
+          requireImageSupport: true
+        });
+      }
+      return Promise.reject(new Error('محرك نماذج Groq غير متاح حالياً'));
+    }
+
+    if (_isGroqModel(preferredModel) && (hasAudioPayload || opts.forceGemini)) {
+      preferredModel = DEFAULT_MODEL;
+    }
+
     var keys = opts.pinnedApiKey ? [opts.pinnedApiKey] : loadKeys();
     if (!keys.length) {
       return Promise.reject(new Error('يرجى إضافة مفتاح Gemini API من إعدادات «إسأل AI» المستقلة أولاً'));
     }
 
-    var prefs = loadPrefs();
-    var preferredModel = loadModel() || DEFAULT_MODEL;
     var modelsToTry = [preferredModel].concat(CANDIDATE_MODELS.filter(function (m) { return m !== preferredModel; }));
     var totalKeys = keys.length;
     var startIdx = opts.pinnedApiKey ? 0 : (getKeyIndex() % totalKeys);
@@ -988,7 +1045,6 @@
         maxOutputTokens: prefs.maxTokens || 4096
       }
     };
-    var sysText = String(prefs.systemPrompt || DEFAULT_SYSTEM_PROMPT).trim();
     if (sysText) {
       payloadBody.systemInstruction = { parts: [{ text: sysText }] };
     }
@@ -1088,7 +1144,7 @@
               '<h3 class="sai-title" id="sai-header-title">إسأل AI</h3>' +
             '</div>' +
             '<div class="sai-session-meta">' +
-              '<button type="button" class="sai-model-pill" id="sai-model-badge" title="تغيير النموذج أو فتح الإعدادات">Gemini 2.5 Flash</button>' +
+              '<button type="button" class="sai-model-pill" id="sai-model-badge" aria-haspopup="listbox" aria-expanded="false" title="انقر لتبديل نموذج الذكاء الاصطناعي (Gemini / Groq)">Gemini 2.5 Flash</button>' +
             '</div>' +
           '</div>' +
 
@@ -1169,7 +1225,7 @@
 
             '<div class="sai-settings-card">' +
               '<h5>🧠 النموذج والذاكرة</h5>' +
-              '<label class="sai-hint" for="sai-settings-model">نموذج Gemini الخاص بـ «إسأل AI»</label>' +
+              '<label class="sai-hint" for="sai-settings-model">نموذج الذكاء الاصطناعي الخاص بـ «إسأل AI» (Gemini / Groq)</label>' +
               '<select class="sai-field-select" id="sai-settings-model">' + modelOptionsHtml + '</select>' +
               '<div class="sai-switch-row">' +
                 '<span class="sai-hint" style="color:inherit; font-weight:600;">تذكّر سياق الرسائل السابقة داخل كل محادثة</span>' +
@@ -1281,8 +1337,69 @@
     document.getElementById('sai-btn-settings').addEventListener('click', function () {
       toggleSettingsView(!_settingsOpen);
     });
-    document.getElementById('sai-model-badge').addEventListener('click', function () {
-      toggleSettingsView(true);
+    document.getElementById('sai-model-badge').addEventListener('click', function (ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (!window.VienixAiModels || typeof window.VienixAiModels.openModelPopover !== 'function') {
+        toggleSettingsView(true);
+        return;
+      }
+      var badgeBtn = this;
+      var overlayEl = document.getElementById('standalone-ai-overlay');
+      var gKeys = loadKeys();
+      var groqKey = getStandaloneGroqKey();
+      window.VienixAiModels.openModelPopover({
+        triggerEl: badgeBtn,
+        hostOverlayEl: overlayEl || document.body,
+        currentModel: loadModel(),
+        hasGeminiKey: gKeys.length > 0,
+        hasGroqKey: !!groqKey,
+        discovered: _loadSaiDiscovered(),
+        onSelect: function (chosenId) {
+          saveModel(chosenId);
+          var label = window.VienixAiModels.getDisplayName(chosenId, _loadSaiDiscovered());
+          var needsGroq = _isGroqModel(chosenId) && !getStandaloneGroqKey();
+          var needsGemini = !_isGroqModel(chosenId) && loadKeys().length === 0;
+          if (needsGroq) {
+            showToast('تم اختيار ' + label + ' — أضف مفتاح Groq في إعدادات «إسأل AI» لتشغيله', true);
+          } else if (needsGemini) {
+            showToast('تم اختيار ' + label + ' — أضف مفتاح Gemini في إعدادات «إسأل AI» لتشغيله', true);
+          } else {
+            showToast('تم التبديل إلى ' + label + ' ✓');
+          }
+        },
+        onRefresh: function (updateMenu, finishBusy) {
+          window.VienixAiModels.refreshDiscoveredModels({
+            storageKey: STORAGE_KEYS.DISCOVERED_MODELS,
+            geminiKey: gKeys[0] || '',
+            groqKey: groqKey || ''
+          }).then(function (next) {
+            _populateSaiModelSelect();
+            updateMenu(next);
+            showToast('تم تحديث قائمة النماذج المتاحة ✓');
+          }).catch(function () {
+            showToast('تعذر تحديث بعض النماذج حالياً', true);
+          }).finally(finishBusy);
+        },
+        onOpenGeminiSettings: function () {
+          toggleSettingsView(true);
+          setTimeout(function () {
+            var el = document.getElementById('sai-settings-new-key');
+            if (el) { try { el.focus(); } catch (_) {} }
+          }, 80);
+        },
+        onOpenGroqSettings: function () {
+          toggleSettingsView(true);
+          setTimeout(function () {
+            var el = document.getElementById('sai-settings-groq-key');
+            if (el) { try { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.focus(); } catch (_) {} }
+          }, 80);
+        },
+        footerActionLabel: '⚙️ إعدادات «إسأل AI» والمفاتيح',
+        onFooterAction: function () {
+          toggleSettingsView(true);
+        }
+      });
     });
 
     document.getElementById('sai-drawer-close-btn').addEventListener('click', function () {
@@ -1508,7 +1625,9 @@
     }
     if (modelBadge) {
       var m = loadModel();
-      modelBadge.textContent = MODEL_LABELS[m] || m;
+      modelBadge.textContent = (window.VienixAiModels && typeof window.VienixAiModels.getDisplayName === 'function')
+        ? window.VienixAiModels.getDisplayName(m, _loadSaiDiscovered())
+        : (MODEL_LABELS[m] || m);
     }
     if (countBadge) {
       countBadge.textContent = String(_sessions.length);
@@ -1568,13 +1687,13 @@
 
     var msgs = getCurrentMessages();
     if (!msgs || msgs.length === 0) {
-      var hasKeys = loadKeys().length > 0;
+      var hasKeys = loadKeys().length > 0 || !!getStandaloneGroqKey();
       var emptyDiv = document.createElement('div');
       emptyDiv.className = 'sai-empty';
       var setupHtml = hasKeys
         ? ''
         : '<div class="sai-setup-banner">' +
-            '<span class="sai-setup-banner-text">⚠️ أضف مفتاح Gemini API الخاص بهذه الشاشة للبدء</span>' +
+            '<span class="sai-setup-banner-text">⚠️ أضف مفتاح Gemini API أو Groq API الخاص بهذه الشاشة للبدء</span>' +
             '<button type="button" class="sai-setup-banner-btn" id="sai-open-setup-btn">⚙️ فتح إعدادات إسأل AI</button>' +
           '</div>';
 
@@ -2163,6 +2282,7 @@
     var sysTa = document.getElementById('sai-settings-system-prompt');
     var visChk = document.getElementById('sai-settings-toolbar-visible');
     var prefs = loadPrefs();
+    _populateSaiModelSelect();
     if (modelSel) modelSel.value = loadModel();
     if (audioEngSel) audioEngSel.value = prefs.audioEngine || 'auto';
     if (groqInp) groqInp.value = getStandaloneGroqKey();
@@ -2270,6 +2390,7 @@
       return;
     }
     var model = loadModel() || DEFAULT_MODEL;
+    if (_isGroqModel(model)) model = DEFAULT_MODEL;
     var url = GEMINI_API_BASE + '/models/' + encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(key);
     showToast('جاري اختبار المفتاح...');
     fetch(url, {
@@ -2648,6 +2769,9 @@
   }
 
   function close() {
+    if (window.VienixAiModels && typeof window.VienixAiModels.closeModelPopover === 'function') {
+      window.VienixAiModels.closeModelPopover();
+    }
     abortActiveRequestSilently();
     _SaiRecorder.cancel();
     renderAudioStagingUI();

@@ -30,10 +30,10 @@
   <link rel="stylesheet"
     href="https://fonts.googleapis.com/css2?family=Almarai:wght@400;700&family=Cairo:wght@400;600;700&family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&family=Noto+Naskh+Arabic:wght@400;500;600;700&family=Noto+Sans+Arabic:wght@300;400;500;600;700&family=Tajawal:wght@400;500;700;800&family=JetBrains+Mono:wght@400;500;600&family=Fira+Code:wght@400;500&display=swap">
   <link rel="stylesheet" href="assets/fonts/tajawal.css">
-  <link rel="stylesheet" href="app/css/style.css?v=obsidian110">
+  <link rel="stylesheet" href="app/css/style.css?v=obsidian111">
   <link rel="stylesheet" href="app/css/classic.css?v=obsidian4">
   <link rel="stylesheet" href="app/css/vienix-audio-ai.css?v=1.1">
-  <link rel="stylesheet" href="app/css/vienix-standalone-ai.css?v=1.3">
+  <link rel="stylesheet" href="app/css/vienix-standalone-ai.css?v=1.4">
 </head>
 
 <body>
@@ -4593,16 +4593,28 @@
             <div class="settings-group">
               <label class="settings-label">نموذج الذكاء الاصطناعي</label>
               <select class="settings-input" id="s-ai-model" onchange="saveAiModel(this.value)" style="cursor:pointer;">
-                <option value="gemini-2.5-flash">Gemini 2.5 Flash (الافتراضي — الأحدث والأقوى)</option>
-                <option value="gemini-2.0-flash-lite">Gemini 2.0 Flash Lite (الأسرع)</option>
-                <option value="gemini-2.0-flash">Gemini 2.0 Flash</option>
-                <option value="gemini-1.5-flash">Gemini 1.5 Flash</option>
-                <option value="gemini-3.8-flash">Gemini 3.8 Flash</option>
-                <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash Lite</option>
-                <option value="gemini-2.5-flash-lite">Gemini 2.5 Flash Lite</option>
+                <optgroup label="✨ نماذج Google Gemini">
+                  <option value="gemini-2.5-flash">Gemini 2.5 Flash (الافتراضي — الأحدث والأقوى)</option>
+                  <option value="gemini-2.5-pro">Gemini 2.5 Pro (الأدق)</option>
+                  <option value="gemini-2.5-flash-lite">Gemini 2.5 Flash Lite (خفيف)</option>
+                  <option value="gemini-2.0-flash">Gemini 2.0 Flash</option>
+                  <option value="gemini-2.0-flash-lite">Gemini 2.0 Flash Lite (سريع)</option>
+                  <option value="gemini-1.5-flash">Gemini 1.5 Flash</option>
+                  <option value="gemini-3.8-flash">Gemini 3.8 Flash</option>
+                  <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash Lite</option>
+                </optgroup>
+                <optgroup label="⚡ نماذج Groq">
+                  <option value="groq:llama-3.3-70b-versatile">Llama 3.3 70B Versatile — Groq</option>
+                  <option value="groq:openai/gpt-oss-120b">GPT-OSS 120B — Groq</option>
+                  <option value="groq:openai/gpt-oss-20b">GPT-OSS 20B — Groq</option>
+                  <option value="groq:meta-llama/llama-4-scout-17b-16e-instruct">Llama 4 Scout 17B (يدعم الصور) — Groq</option>
+                  <option value="groq:meta-llama/llama-4-maverick-17b-128e-instruct">Llama 4 Maverick 17B (يدعم الصور) — Groq</option>
+                  <option value="groq:qwen/qwen3-32b">Qwen 3 32B — Groq</option>
+                  <option value="groq:llama-3.1-8b-instant">Llama 3.1 8B Instant — Groq</option>
+                  <option value="groq:groq/compound">Groq Compound — Groq</option>
+                </optgroup>
               </select>
-              <p class="settings-hint">النموذج الافتراضي Gemini 2.5 Flash يجمع بين الدقة والسرعة وحصص مجانية كبيرة. إذا
-                تعذر الاتصال بنموذج يتم الانتقال للبديل تلقائياً.</p>
+              <p class="settings-hint">النموذج الافتراضي Gemini 2.5 Flash، ويمكنك التبديل في أي وقت بين Gemini و Groq من هنا أو بالنقر مباشرة على اسم النموذج أعلى نافذة الدردشة.</p>
             </div>
 
             <!-- API Keys -->
@@ -4760,7 +4772,15 @@
           <span class="ai-chat-header-icon">💬</span>
           <div>
             <h3>محادثة مع الذكاء الاصطناعي</h3>
-            <p class="ai-chat-subtitle" id="ai-chat-model-label">Gemini 2.0 Flash Lite</p>
+            <button type="button" class="ai-chat-subtitle ai-chat-model-trigger" id="ai-chat-model-trigger"
+              onclick="toggleAiModelMenu(event)" aria-haspopup="listbox" aria-expanded="false"
+              title="انقر لتبديل نموذج الذكاء الاصطناعي (Gemini / Groq)">
+              <span class="ai-chat-model-name" id="ai-chat-model-label">Gemini 2.5 Flash</span>
+              <svg class="ai-chat-model-chevron" viewBox="0 0 24 24" width="12" height="12" fill="none"
+                stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="6 9 12 15 18 9"></polyline>
+              </svg>
+            </button>
           </div>
         </div>
         <div class="ai-chat-header-actions">
@@ -4832,7 +4852,10 @@
   <!-- Google Drive Personal Cloud Sync Engine (Phase 2) -->
   <script src="app/js/vienix-drive.js?v=3.1"></script>
 
-  <!-- ═══════ Vienix AI Engine (Gemini Integration) ═══════ -->
+  <!-- Shared AI Models Catalog, Switcher & Groq Adapter -->
+  <script src="app/js/vienix-ai-models.js?v=1.0"></script>
+
+  <!-- ═══════ Vienix AI Engine (Gemini & Groq Integration) ═══════ -->
   <script>
     (function () {
       'use strict';
@@ -4881,18 +4904,82 @@
       window.setAiKeyIndex = function (i) {
         localStorage.setItem(AI_KEY_INDEX_STORAGE, String(i));
       };
+      var AI_DISCOVERED_MODELS_STORAGE = 'vienix_ai_discovered_models_v1';
+      function getMainGroqKey() {
+        try {
+          if (window.vienixSettings && window.vienixSettings.groqKey) {
+            var kv = String(window.vienixSettings.groqKey).trim();
+            if (kv) return kv;
+          }
+          var inp = document.getElementById('s-groq-key');
+          if (inp && inp.value && inp.value.trim()) return inp.value.trim();
+          var raw = localStorage.getItem('vienix_settings');
+          if (raw) {
+            var parsed = JSON.parse(raw);
+            if (parsed && parsed.groqKey) return String(parsed.groqKey).trim();
+          }
+        } catch (_) {}
+        return '';
+      }
+      function _isGroqModelId(m) {
+        return !!(window.VienixAiModels && window.VienixAiModels.isGroqModel(m)) || (typeof m === 'string' && m.indexOf('groq:') === 0);
+      }
+      function _loadMainDiscoveredModels() {
+        return (window.VienixAiModels && typeof window.VienixAiModels.loadDiscoveredCache === 'function')
+          ? window.VienixAiModels.loadDiscoveredCache(AI_DISCOVERED_MODELS_STORAGE)
+          : { gemini: [], groq: [] };
+      }
+      function _syncModelSelectDropdown() {
+        var modelSel = document.getElementById('s-ai-model');
+        if (!modelSel) return;
+        var cur = loadAiModel();
+        if (window.VienixAiModels && typeof window.VienixAiModels.populateSelectOptions === 'function') {
+          window.VienixAiModels.populateSelectOptions(modelSel, cur, _loadMainDiscoveredModels());
+        } else {
+          modelSel.value = cur;
+        }
+      }
+      function _openAiSettingsSection(tabName, focusId) {
+        try { closeAiChatModal(); } catch (_) {}
+        if (typeof openSettingsModal === 'function') openSettingsModal();
+        setTimeout(function () {
+          if (typeof switchSettingsTab === 'function') switchSettingsTab(tabName);
+          if (focusId) {
+            var el = document.getElementById(focusId);
+            if (el) {
+              try { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (_) {}
+              try { el.focus(); } catch (_) {}
+            }
+          }
+        }, 60);
+      }
       window.loadAiModel = function () {
         var val = (typeof window.getStagedSettingsStorage === 'function')
           ? window.getStagedSettingsStorage(AI_MODEL_STORAGE)
           : localStorage.getItem(AI_MODEL_STORAGE);
         return val || DEFAULT_AI_MODEL;
       };
-      window.saveAiModel = function (m) {
-        if (typeof window.stageSettingsStorageWrite === 'function') {
-          window.stageSettingsStorageWrite(AI_MODEL_STORAGE, m || DEFAULT_AI_MODEL);
+      window.saveAiModel = function (m, opts) {
+        opts = opts || {};
+        var nextModel = m || DEFAULT_AI_MODEL;
+        if (opts.immediate) {
+          try { localStorage.setItem(AI_MODEL_STORAGE, nextModel); } catch (_) {}
+          if (typeof window.stageSettingsStorageWrite === 'function' && typeof window.isSettingsSessionActive === 'function' && window.isSettingsSessionActive()) {
+            window.stageSettingsStorageWrite(AI_MODEL_STORAGE, nextModel);
+          }
+        } else if (typeof window.stageSettingsStorageWrite === 'function') {
+          window.stageSettingsStorageWrite(AI_MODEL_STORAGE, nextModel);
         } else {
-          localStorage.setItem(AI_MODEL_STORAGE, m || DEFAULT_AI_MODEL);
+          localStorage.setItem(AI_MODEL_STORAGE, nextModel);
         }
+        var modelSel = document.getElementById('s-ai-model');
+        if (modelSel) {
+          if (modelSel.value !== nextModel && !Array.prototype.some.call(modelSel.options || [], function (o) { return o.value === nextModel; })) {
+            _syncModelSelectDropdown();
+          }
+          modelSel.value = nextModel;
+        }
+        if (typeof _syncChatModelLabel === 'function') _syncChatModelLabel();
       };
       window.loadAiChatHistory = function () {
         try { var d = localStorage.getItem(AI_CHAT_STORAGE); return d ? JSON.parse(d) : []; } catch (e) { return []; }
@@ -4906,9 +4993,38 @@
 
       window.callGeminiAPI = function (prompt, opts) {
         opts = opts || {};
+        var preferredModel = opts.model || loadAiModel() || DEFAULT_AI_MODEL;
+        var hasAudioPayload = !!(opts.audioParts && opts.audioParts.length > 0);
+
+        // Route text/image chats to Groq when a groq:* model is active (audio stays on Gemini multimodal pipeline)
+        if (_isGroqModelId(preferredModel) && !hasAudioPayload) {
+          var groqKey = opts.pinnedGroqKey || getMainGroqKey();
+          if (!groqKey) {
+            return Promise.reject(new Error('يرجى إضافة مفتاح Groq API في الإعدادات (قسم API) أولاً'));
+          }
+          if (window.VienixAiModels && typeof window.VienixAiModels.callGroqChat === 'function') {
+            return window.VienixAiModels.callGroqChat({
+              apiKey: groqKey,
+              model: preferredModel,
+              messages: prompt,
+              imageParts: opts.imageParts,
+              requireImageSupport: !!(opts.requireImageSupport || (window._currentAiImageContext && window._currentAiImageContext.imagePart)),
+              temperature: opts.temperature || 0.65,
+              maxTokens: opts.maxTokens || 3000,
+              signal: opts.signal
+            }).then(function (res) {
+              return res.text;
+            });
+          }
+          return Promise.reject(new Error('محرك نماذج Groq غير متاح حالياً'));
+        }
+
+        if (_isGroqModelId(preferredModel) && hasAudioPayload) {
+          preferredModel = DEFAULT_AI_MODEL;
+        }
+
         var keys = opts.pinnedApiKey ? [opts.pinnedApiKey] : loadAiKeys();
         if (!keys.length) return Promise.reject(new Error('يرجى إضافة مفتاح Gemini API في الإعدادات أولاً'));
-        var preferredModel = opts.model || loadAiModel() || DEFAULT_AI_MODEL;
         var modelsToTry = [preferredModel].concat(CANDIDATE_MODELS.filter(function (m) { return m !== preferredModel; }));
         var totalKeys = keys.length;
         var startIdx = opts.pinnedApiKey ? 0 : (getAiKeyIndex() % totalKeys);
@@ -5032,17 +5148,66 @@
         var modelLabel = document.getElementById('ai-chat-model-label');
         if (!modelLabel) return;
         var m = loadAiModel();
-        var names = {
-          'gemini-2.5-flash': 'Gemini 2.5 Flash',
-          'gemini-2.0-flash-lite': 'Gemini 2.0 Flash Lite',
-          'gemini-2.0-flash': 'Gemini 2.0 Flash',
-          'gemini-3.8-flash': 'Gemini 3.8 Flash',
-          'gemini-3.5-flash-lite': 'Gemini 3.5 Flash Lite',
-          'gemini-2.5-flash-lite': 'Gemini 2.5 Flash Lite',
-          'gemini-1.5-flash': 'Gemini 1.5 Flash'
-        };
-        modelLabel.textContent = names[m] || m;
+        var displayName = (window.VienixAiModels && typeof window.VienixAiModels.getDisplayName === 'function')
+          ? window.VienixAiModels.getDisplayName(m, _loadMainDiscoveredModels())
+          : m;
+        modelLabel.textContent = displayName;
       }
+      window.updateAiChatModelLabel = _syncChatModelLabel;
+
+      window.toggleAiModelMenu = function (ev) {
+        if (ev) {
+          ev.preventDefault();
+          ev.stopPropagation();
+        }
+        if (!window.VienixAiModels || typeof window.VienixAiModels.openModelPopover !== 'function') return;
+        var trigger = document.getElementById('ai-chat-model-trigger') || document.getElementById('ai-chat-model-label');
+        var overlay = document.getElementById('ai-chat-overlay');
+        if (!trigger) return;
+
+        var gKeys = loadAiKeys();
+        var groqKey = getMainGroqKey();
+        window.VienixAiModels.openModelPopover({
+          triggerEl: trigger,
+          hostOverlayEl: overlay || document.body,
+          currentModel: loadAiModel(),
+          hasGeminiKey: gKeys.length > 0,
+          hasGroqKey: !!groqKey,
+          discovered: _loadMainDiscoveredModels(),
+          onSelect: function (chosenId) {
+            saveAiModel(chosenId, { immediate: true });
+            var label = window.VienixAiModels.getDisplayName(chosenId, _loadMainDiscoveredModels());
+            var needsGroq = _isGroqModelId(chosenId) && !getMainGroqKey();
+            var needsGemini = !_isGroqModelId(chosenId) && loadAiKeys().length === 0;
+            if (needsGroq) {
+              showAiToast('تم اختيار ' + label + ' — أضف مفتاح Groq في الإعدادات (قسم API) لتشغيله', true);
+            } else if (needsGemini) {
+              showAiToast('تم اختيار ' + label + ' — أضف مفتاح Gemini في الإعدادات لتشغيله', true);
+            } else {
+              showAiToast('تم التبديل إلى ' + label + ' ✓');
+            }
+          },
+          onRefresh: function (updateMenu, finishBusy) {
+            window.VienixAiModels.refreshDiscoveredModels({
+              storageKey: AI_DISCOVERED_MODELS_STORAGE,
+              geminiKey: gKeys[0] || '',
+              groqKey: groqKey || ''
+            }).then(function (next) {
+              _syncModelSelectDropdown();
+              updateMenu(next);
+              showAiToast('تم تحديث قائمة النماذج المتاحة ✓');
+            }).catch(function () {
+              showAiToast('تعذر تحديث بعض النماذج حالياً', true);
+            }).finally(finishBusy);
+          },
+          onOpenGeminiSettings: function () {
+            _openAiSettingsSection('ai', 's-ai-new-key');
+          },
+          onOpenGroqSettings: function () {
+            _openAiSettingsSection('api', 's-groq-key');
+          }
+        });
+      };
 
       function _persistActiveChatMessages(msgs) {
         if (window._currentAiImageContext && window._currentAiImageContext.imageKey) {
@@ -5348,6 +5513,7 @@
         var apiOpts = { maxTokens: 4096 };
         if (window._currentAiImageContext && window._currentAiImageContext.imagePart) {
           apiOpts.imageParts = [window._currentAiImageContext.imagePart];
+          apiOpts.requireImageSupport = true;
         }
 
         callGeminiAPI(colorPrompt, apiOpts).then(function (coloredReply) {
@@ -5439,6 +5605,9 @@
 
       window.closeAiChatModal = function (e) {
         if (e && e.target && !e.target.classList.contains('ai-chat-overlay')) return;
+        if (window.VienixAiModels && typeof window.VienixAiModels.closeModelPopover === 'function') {
+          window.VienixAiModels.closeModelPopover();
+        }
         var overlay = document.getElementById('ai-chat-overlay');
         if (!overlay) return;
         _cancelPendingAiClose();
@@ -5509,6 +5678,7 @@
           return;
         }
         var model = loadAiModel() || DEFAULT_AI_MODEL;
+        if (_isGroqModelId(model)) model = DEFAULT_AI_MODEL;
         var url = GEMINI_API_BASE + '/models/' + model + ':generateContent?key=' + keyToTest.trim();
         if (typeof showToast === 'function') showToast('جاري اختبار المفتاح...', 'info', 2000);
         fetch(url, {
@@ -5594,8 +5764,8 @@
         // Sync settings UI
         var toggle = document.getElementById('s-ai-enabled');
         if (toggle) toggle.checked = isAiEnabled();
-        var modelSel = document.getElementById('s-ai-model');
-        if (modelSel) modelSel.value = loadAiModel();
+        _syncModelSelectDropdown();
+        _syncChatModelLabel();
         renderAiKeysList();
         if (window.VienixAudioAI && typeof window.VienixAudioAI.syncAudioSettingsUI === 'function') {
           window.VienixAudioAI.syncAudioSettingsUI();
@@ -5686,12 +5856,7 @@
         setTimeout(function () { overlay.classList.add('ai-chat-visible'); }, 10);
 
         // Update model label
-        var modelLabel = document.getElementById('ai-chat-model-label');
-        if (modelLabel) {
-          var m = loadAiModel();
-          var names = { 'gemini-2.0-flash-lite': 'Gemini 2.0 Flash Lite', 'gemini-3.8-flash': 'Gemini 3.8 Flash', 'gemini-3.5-flash-lite': 'Gemini 3.5 Flash Lite', 'gemini-2.5-flash-lite': 'Gemini 2.5 Flash Lite', 'gemini-1.5-flash': 'Gemini 1.5 Flash' };
-          modelLabel.textContent = names[m] || m;
-        }
+        _syncChatModelLabel();
 
         // Save content for context
         _aiFileContextContent = content;
@@ -5937,6 +6102,7 @@
           var imgApiOpts = { maxTokens: 4096 };
           if (imgCtx.imagePart && imgCtx.imagePart.base64) {
             imgApiOpts.imageParts = [imgCtx.imagePart];
+            imgApiOpts.requireImageSupport = true;
           }
           _executeTextAiAttempt({ fullPrompt: imgPrompt, apiOpts: imgApiOpts });
           return;
@@ -6019,11 +6185,15 @@
           ctxPill.style.display = 'flex';
         }
 
-        var hasKey = false;
+        var hasGeminiKey = false;
         try {
           var keys = loadAiKeys();
-          hasKey = Array.isArray(keys) && keys.length > 0;
+          hasGeminiKey = Array.isArray(keys) && keys.length > 0;
         } catch (_) {}
+        var hasGroqKey = !!getMainGroqKey();
+        var activeModelNow = loadAiModel();
+        var activeIsGroqNow = _isGroqModelId(activeModelNow);
+        var activeHasKey = activeIsGroqNow ? hasGroqKey : hasGeminiKey;
 
         var emptyEl = document.getElementById('ai-chat-empty');
         if (emptyEl) {
@@ -6031,11 +6201,25 @@
             _defaultAiEmptyHtml = emptyEl.innerHTML;
           }
           var warnHtml = '';
-          if (!hasKey) {
+          if (!hasGeminiKey && !hasGroqKey) {
             warnHtml =
               '<div class="ai-key-warning-inline">' +
-                '<span>🔑 يلزم إضافة مفتاح Gemini API أولاً لتشغيل الدردشة وتحليل الصور.</span>' +
+                '<span>🔑 يلزم إضافة مفتاح Gemini API أو Groq API أولاً لتشغيل الدردشة وتحليل الصور.</span>' +
                 '<button type="button" class="settings-mini-btn" onclick="closeAiChatModal(); if(typeof openSettingsModal===\'function\'){ openSettingsModal(); if(typeof switchSettingsTab===\'function\') switchSettingsTab(\'ai\'); }">⚙️ فتح إعدادات مفاتيح AI</button>' +
+              '</div>';
+          } else if (!activeHasKey) {
+            var targetTab = activeIsGroqNow ? 'api' : 'ai';
+            var missingProvider = activeIsGroqNow ? 'Groq' : 'Gemini';
+            var altProvider = activeIsGroqNow ? 'Gemini' : 'Groq';
+            warnHtml =
+              '<div class="ai-key-warning-inline">' +
+                '<span>🔑 النموذج الحالي يتطلب مفتاح ' + missingProvider + ' API — يمكنك إضافته من الإعدادات أو النقر على اسم النموذج بالأعلى للتبديل إلى ' + altProvider + '.</span>' +
+                '<button type="button" class="settings-mini-btn" onclick="closeAiChatModal(); if(typeof openSettingsModal===\'function\'){ openSettingsModal(); if(typeof switchSettingsTab===\'function\') switchSettingsTab(\'' + targetTab + '\'); }">⚙️ فتح الإعدادات</button>' +
+              '</div>';
+          } else if (activeIsGroqNow && imgCtx.imagePart && window.VienixAiModels && !window.VienixAiModels.isGroqVisionModel(activeModelNow)) {
+            warnHtml =
+              '<div class="ai-key-warning-inline">' +
+                '<span>ℹ️ نموذج Groq المحدد نصي؛ لقراءة الصور انقر على اسم النموذج بالأعلى واختر Llama 4 Scout (Groq) أو أحد نماذج Gemini.</span>' +
               '</div>';
           } else if (!imgCtx.imagePart) {
             warnHtml =
@@ -6118,6 +6302,7 @@
         var imgApiOpts = { maxTokens: 4096 };
         if (imgCtx.imagePart && imgCtx.imagePart.base64) {
           imgApiOpts.imageParts = [imgCtx.imagePart];
+          imgApiOpts.requireImageSupport = true;
         }
         _executeTextAiAttempt({
           fullPrompt: imgPrompt,
@@ -6159,11 +6344,11 @@
       }
 
       window.openAiChatWithPhrase = function (phraseText, triggerBtn) {
-        // التحقق: هل الذكاء الاصطناعي مفعل وهل يوجد مفتاح API شغال؟
+        // التحقق: هل الذكاء الاصطناعي مفعل وهل يوجد مفتاح Gemini أو Groq شغال؟
         var hasKey = false;
         try {
           var keys = loadAiKeys();
-          hasKey = Array.isArray(keys) && keys.length > 0;
+          hasKey = (Array.isArray(keys) && keys.length > 0) || !!getMainGroqKey();
         } catch (e) { }
 
         var aiReady = isAiEnabled() && hasKey;
@@ -6180,7 +6365,7 @@
 
           var msgSub = !isAiEnabled()
             ? 'عمل هذه الميزة مرتبط بتفعيل ميزة الذكاء الاصطناعي من قسم الإعدادات.'
-            : 'عمل هذه الميزة مرتبط بإضافة مفتاح Gemini API شغال من قسم الإعدادات.';
+            : 'عمل هذه الميزة مرتبط بإضافة مفتاح Gemini API أو Groq API شغال من قسم الإعدادات.';
 
           tip.innerHTML =
             '<button class="itb-ai-disabled-tip-close" title="إغلاق" onclick="(function(el){el.style.opacity=\'0\';el.style.transform=\'scale(0.92) translateY(6px)\';setTimeout(function(){if(el.parentNode)el.parentNode.removeChild(el);},200);})(this.closest(\'.itb-ai-disabled-tip\'))">✕</button>' +
@@ -6272,18 +6457,7 @@
           // افتح المودال وحدّث التسمية
           overlay.style.display = 'flex';
           setTimeout(function () { overlay.classList.add('ai-chat-visible'); }, 10);
-          var modelLabel = document.getElementById('ai-chat-model-label');
-          if (modelLabel) {
-            var m = loadAiModel();
-            var names = {
-              'gemini-2.0-flash-lite': 'Gemini 2.0 Flash Lite',
-              'gemini-3.8-flash': 'Gemini 3.8 Flash',
-              'gemini-3.5-flash-lite': 'Gemini 3.5 Flash Lite',
-              'gemini-2.5-flash-lite': 'Gemini 2.5 Flash Lite',
-              'gemini-1.5-flash': 'Gemini 1.5 Flash'
-            };
-            modelLabel.textContent = names[m] || m;
-          }
+          _syncChatModelLabel();
 
           renderAiChat();
           setTimeout(function () {
@@ -6309,18 +6483,7 @@
         // افتح المودال وحدّث التسمية
         overlay.style.display = 'flex';
         setTimeout(function () { overlay.classList.add('ai-chat-visible'); }, 10);
-        var modelLabel = document.getElementById('ai-chat-model-label');
-        if (modelLabel) {
-          var m = loadAiModel();
-          var names = {
-            'gemini-2.0-flash-lite': 'Gemini 2.0 Flash Lite',
-            'gemini-3.8-flash': 'Gemini 3.8 Flash',
-            'gemini-3.5-flash-lite': 'Gemini 3.5 Flash Lite',
-            'gemini-2.5-flash-lite': 'Gemini 2.5 Flash Lite',
-            'gemini-1.5-flash': 'Gemini 1.5 Flash'
-          };
-          modelLabel.textContent = names[m] || m;
-        }
+        _syncChatModelLabel();
 
         // اعرض رسالة المستخدم فوراً واطلب الرد
         renderAiChat();
@@ -6377,7 +6540,7 @@
         var hasKey = false;
         try {
           var keys = loadAiKeys();
-          hasKey = Array.isArray(keys) && keys.length > 0;
+          hasKey = (Array.isArray(keys) && keys.length > 0) || !!getMainGroqKey();
         } catch (e) { }
 
         var aiReady = isAiEnabled() && hasKey;
@@ -6385,7 +6548,7 @@
           if (typeof _closeItbAiDisabledTip === 'function') _closeItbAiDisabledTip();
           var msg = !isAiEnabled()
             ? 'ميزة الذكاء الاصطناعي غير مفعلة من الإعدادات'
-            : 'يرجى إضافة مفتاح Gemini API شغال من قسم الإعدادات ⚙️';
+            : 'يرجى إضافة مفتاح Gemini API أو Groq API شغال من قسم الإعدادات ⚙️';
           showAiToast(msg, true);
           return;
         }
@@ -6457,18 +6620,7 @@
         overlay.style.display = 'flex';
         setTimeout(function () { overlay.classList.add('ai-chat-visible'); }, 10);
 
-        var modelLabel = document.getElementById('ai-chat-model-label');
-        if (modelLabel) {
-          var m = loadAiModel();
-          var names = {
-            'gemini-2.0-flash-lite': 'Gemini 2.0 Flash Lite',
-            'gemini-3.8-flash': 'Gemini 3.8 Flash',
-            'gemini-3.5-flash-lite': 'Gemini 3.5 Flash Lite',
-            'gemini-2.5-flash-lite': 'Gemini 2.5 Flash Lite',
-            'gemini-1.5-flash': 'Gemini 1.5 Flash'
-          };
-          modelLabel.textContent = names[m] || m;
-        }
+        _syncChatModelLabel();
 
         renderAiChat();
 
@@ -6578,7 +6730,7 @@
   <script src="app/js/vienix-audio-ai.js?v=1.4"></script>
 
   <!-- Standalone Header Ask AI Module (Completely Isolated) -->
-  <script src="app/js/vienix-standalone-ai.js?v=1.5"></script>
+  <script src="app/js/vienix-standalone-ai.js?v=1.6"></script>
 
   <!-- Mobile & SPA Back Navigation History Manager -->
   <script src="app/js/vienix-nav-history.js?v=1.6"></script>
