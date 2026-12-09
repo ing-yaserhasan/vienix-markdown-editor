@@ -22551,9 +22551,13 @@ function exportDocument(format) {
             }
           }
         }
+        let pinAnchor = null;
+        if (wordElement && window.VienixWordAiPins && typeof window.VienixWordAiPins.resolveOccurrenceForElement === 'function') {
+          pinAnchor = window.VienixWordAiPins.resolveOccurrenceForElement(wordElement, word);
+        }
         closeWordTranslationBubble();
         if (typeof window.openAiChatWithWord === 'function') {
-          window.openAiChatWithWord(word, parentPhrase, aiBtn);
+          window.openAiChatWithWord(word, parentPhrase, aiBtn, pinAnchor);
         }
       });
     }

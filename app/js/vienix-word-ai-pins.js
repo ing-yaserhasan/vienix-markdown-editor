@@ -19,6 +19,7 @@
   'use strict';
 
   var PINS_STORAGE_KEY = 'vienix_ai_word_pins_v1';
+  var LEGACY_WORD_CHATS_KEY = 'vienix_word_ai_chats';
   var LOCAL_MIRROR_CHAR_LIMIT = 35000;
   var CONTEXT_WINDOW_CHARS = 28;
 
@@ -35,8 +36,10 @@
   var _previewBound = false;
 
   // Safe Unicode character classifiers (keep source + flags separate to avoid shared lastIndex collisions)
+  // Support internal hyphens/apostrophes (e.g. e-mail, don't) so whole compound words highlight as one unit
   var _wordCharRe = null;
-  var _wordTokenSource = '[\\p{L}\\p{N}\\p{M}]+';
+  var _innerJoinerRe = /^[-'\u2019]$/;
+  var _wordTokenSource = "[\\p{L}\\p{N}\\p{M}]+(?:[-'\\u2019][\\p{L}\\p{N}\\p{M}]+)*";
   var _wordTokenFlags = 'gu';
   var _wordTokenExtractRe = null;
   var _hasLetterOrDigitRe = null;
@@ -46,9 +49,9 @@
     _hasLetterOrDigitRe = new RegExp('[\\p{L}\\p{N}]', 'u');
   } catch (_) {
     _wordCharRe = /[A-Za-z0-9\u00C0-\u024F\u0600-\u06FF_]/;
-    _wordTokenSource = '[A-Za-z0-9\\u00C0-\\u024F\\u0600-\\u06FF_]+';
+    _wordTokenSource = "[A-Za-z0-9\\u00C0-\\u024F\\u0600-\\u06FF_]+(?:[-'\\u2019][A-Za-z0-9\\u00C0-\\u024F\\u0600-\\u06FF_]+)*";
     _wordTokenFlags = 'g';
-    _wordTokenExtractRe = /([A-Za-z0-9\u00C0-\u024F\u0600-\u06FF_]+)/g;
+    _wordTokenExtractRe = /([A-Za-z0-9\u00C0-\u024F\u0600-\u06FF_]+(?:[-'\u2019][A-Za-z0-9\u00C0-\u024F\u0600-\u06FF_]+)*)/g;
     _hasLetterOrDigitRe = /[A-Za-z0-9\u00C0-\u024F\u0600-\u06FF]/;
   }
 
@@ -57,7 +60,7 @@
     '.task-checkbox, .vai-saved-audio-card, .diagram-zoom-controls, .code-copy-btn, ' +
     '.image-action-overlay, .image-ai-trigger-btn, .img-resize-handle, ' +
     '.arrow-resizer-toolbar, .image-resizer-toolbar, .table-resizer-toolbar, [data-vienix-table-toolbar], ' +
-    '.vienix-embed-wrapper, .word-trans-bubble, .inline-translation-box, ' +
+    '.vienix-embed-wrapper, .word-trans-bubble, .inline-translation-box, .itb-outer-wrapper, ' +
     '.pronunciation-floating-pill, .pronunciation-speaker-btn, .pronunciation-trans-btn, ' +
     '.zen-mode-floating-btn, .ai-context-pill-btn, .wysiwyg-floating-toolbar, ' +
     '.mermaid, .mermaid-wrapper, [contenteditable="false"]';
@@ -176,7 +179,7 @@
     var norm = normalizeWordKey(entry.normKey || entry.word || rawKey);
     if (!norm) return null;
     var pinId = entry.pinId || rawKey;
-    return {
+    var normalized = {
       pinId: pinId,
       word: (entry.word || norm).trim(),
       normKey: norm,
@@ -190,6 +193,13 @@
         : (entry.savedAt ? Date.parse(entry.savedAt) || 0 : 0),
       messages: cloneJson(entry.messages)
     };
+    if (typeof entry.source === 'string' && entry.source) {
+      normalized.source = entry.source;
+    }
+    if (typeof entry.sentence === 'string' && entry.sentence) {
+      normalized.sentence = entry.sentence;
+    }
+    return normalized;
   }
 
   function mergeStorePayloads(localRaw, incomingRaw) {
@@ -206,7 +216,7 @@
         var pid = normEntry.pinId;
         var prev = merged.files[fileKey][pid];
         if (!prev || normEntry.updatedAt >= prev.updatedAt) {
-          merged.files[fileKey][pid] = {
+          var rec = {
             pinId: pid,
             word: normEntry.word,
             normKey: normEntry.normKey,
@@ -217,6 +227,9 @@
             updatedAt: normEntry.updatedAt || Date.now(),
             messages: normEntry.messages
           };
+          if (normEntry.source) rec.source = normEntry.source;
+          if (normEntry.sentence) rec.sentence = normEntry.sentence;
+          merged.files[fileKey][pid] = rec;
         }
       });
     };
@@ -394,6 +407,7 @@
         results.push({
           idx: results.length,
           node: info.node,
+          blockEl: info.blockEl,
           start: start,
           end: end,
           token: token,
@@ -627,30 +641,190 @@
     }
   }
 
+  function loadLegacyWordChatsRaw() {
+    var raw = null;
+    if (window.VienixIDB && typeof window.VienixIDB.getSync === 'function') {
+      raw = window.VienixIDB.getSync(LEGACY_WORD_CHATS_KEY);
+    }
+    if (raw === null || raw === undefined || raw === '') {
+      try { raw = localStorage.getItem(LEGACY_WORD_CHATS_KEY); } catch (_) {}
+    }
+    if (!raw) return {};
+    try {
+      var parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      return isPlainObject(parsed) ? parsed : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  function isSingleWordText(rawWord) {
+    if (!rawWord || typeof rawWord !== 'string') return false;
+    var s = rawWord.trim();
+    if (!s || /\s/.test(s)) return false;
+    try { s = s.normalize('NFC'); } catch (_) {}
+    s = s.replace(/[\u064B-\u065F\u0670\u0640]/g, '');
+    _wordTokenExtractRe.lastIndex = 0;
+    var m = s.match(_wordTokenExtractRe);
+    return !!(m && m.length === 1 && _hasLetterOrDigitRe.test(m[0]));
+  }
+
+  function getLegacyWordChatEntries() {
+    var store = loadLegacyWordChatsRaw();
+    var out = [];
+    Object.keys(store).forEach(function (rawKey) {
+      var item = store[rawKey];
+      if (!isPlainObject(item) || !Array.isArray(item.messages) || item.messages.length === 0) return;
+      var wordStr = String(item.word || rawKey || '').trim();
+      if (!isSingleWordText(wordStr)) return;
+      var norm = normalizeWordKey(wordStr);
+      if (!norm) return;
+      out.push({
+        legacyWordKey: rawKey,
+        word: wordStr,
+        normKey: norm,
+        sentence: typeof item.sentence === 'string' ? item.sentence.trim() : '',
+        messages: cloneJson(item.messages),
+        isLegacy: true
+      });
+    });
+    return out;
+  }
+
+  function getLegacyWordChat(rawWord) {
+    if (!rawWord || typeof rawWord !== 'string') return null;
+    var store = loadLegacyWordChatsRaw();
+    if (isPlainObject(store[rawWord]) && Array.isArray(store[rawWord].messages) && store[rawWord].messages.length > 0) {
+      return {
+        legacyWordKey: rawWord,
+        word: (store[rawWord].word || rawWord).trim(),
+        sentence: typeof store[rawWord].sentence === 'string' ? store[rawWord].sentence : '',
+        messages: cloneJson(store[rawWord].messages)
+      };
+    }
+    var targetNorm = normalizeWordKey(rawWord);
+    if (!targetNorm) return null;
+    var keys = Object.keys(store);
+    for (var i = 0; i < keys.length; i++) {
+      var k = keys[i];
+      var entry = store[k];
+      if (!isPlainObject(entry) || !Array.isArray(entry.messages) || entry.messages.length === 0) continue;
+      var wordStr = String(entry.word || k || '').trim();
+      if (!isSingleWordText(wordStr)) continue;
+      if (normalizeWordKey(wordStr) === targetNorm) {
+        return {
+          legacyWordKey: k,
+          word: wordStr,
+          sentence: typeof entry.sentence === 'string' ? entry.sentence : '',
+          messages: cloneJson(entry.messages)
+        };
+      }
+    }
+    return null;
+  }
+
+  function removeLegacyWordChatKey(legacyWordKey) {
+    if (!legacyWordKey) return false;
+    var store = loadLegacyWordChatsRaw();
+    if (!Object.prototype.hasOwnProperty.call(store, legacyWordKey)) return false;
+    delete store[legacyWordKey];
+    try {
+      localStorage.setItem(LEGACY_WORD_CHATS_KEY, JSON.stringify(store));
+    } catch (_) {}
+    if (window.VienixIDB && typeof window.VienixIDB.set === 'function') {
+      try { window.VienixIDB.set(LEGACY_WORD_CHATS_KEY, store); } catch (_) {}
+    } else if (window.VienixIDB && window.VienixIDB.memoryCache) {
+      window.VienixIDB.memoryCache[LEGACY_WORD_CHATS_KEY] = store;
+    }
+    if (window.VienixDrive && typeof window.VienixDrive.triggerAutoSync === 'function') {
+      try { window.VienixDrive.triggerAutoSync(); } catch (_) {}
+    }
+    if (_highlightModeActive) {
+      applySavedPinHighlights();
+    }
+    return true;
+  }
+
+  function assignLegacyWordsToOccurrences(legacyEntries, candidates, claimedCandIdx) {
+    if (!legacyEntries || legacyEntries.length === 0 || !candidates || candidates.length === 0) return [];
+    var candByNorm = Object.create(null);
+    for (var i = 0; i < candidates.length; i++) {
+      var c = candidates[i];
+      if (claimedCandIdx && claimedCandIdx.has(c.idx)) continue;
+      if (!candByNorm[c.normKey]) candByNorm[c.normKey] = [];
+      candByNorm[c.normKey].push(c);
+    }
+
+    var assignments = [];
+    for (var e = 0; e < legacyEntries.length; e++) {
+      var legacy = legacyEntries[e];
+      var pool = (candByNorm[legacy.normKey] || []).filter(function (c) {
+        return !claimedCandIdx || !claimedCandIdx.has(c.idx);
+      });
+      if (pool.length === 0) continue;
+
+      var matched = [];
+      var sentNorm = legacy.sentence ? normalizeContextChunk(legacy.sentence).trim().toLocaleLowerCase() : '';
+      if (sentNorm && sentNorm.length >= 3) {
+        for (var p = 0; p < pool.length; p++) {
+          var cand = pool[p];
+          var blockTxt = cand.blockEl ? normalizeContextChunk(cand.blockEl.textContent || '').trim().toLocaleLowerCase() : '';
+          var ctxTxt = normalizeContextChunk((cand.prefix || '') + cand.token + (cand.suffix || '')).trim().toLocaleLowerCase();
+          var blockMatch = !!(blockTxt && blockTxt.length >= 3 && (blockTxt.indexOf(sentNorm) !== -1 || sentNorm.indexOf(blockTxt) !== -1));
+          var ctxMatch = !!(ctxTxt && ctxTxt.length >= 5 && sentNorm.indexOf(ctxTxt) !== -1);
+          if (blockMatch || ctxMatch) {
+            matched.push(cand);
+          }
+        }
+      }
+
+      // If no unique sentence match was found (or sentence was empty), highlight unclaimed matches in current view
+      var chosen = matched.length > 0 ? matched : pool;
+      for (var k = 0; k < chosen.length; k++) {
+        if (claimedCandIdx) claimedCandIdx.add(chosen[k].idx);
+        assignments.push({ entry: legacy, cand: chosen[k], isLegacy: true });
+      }
+    }
+    return assignments;
+  }
+
   function applySavedPinHighlights(root) {
     var container = root || document.getElementById('preview-content');
-    if (!container) return;
+    if (!container) return 0;
 
     clearSavedPinHighlights(container);
 
     if (!_highlightModeActive || isHostEditActive() || isHostPronActive()) {
-      return;
+      return 0;
     }
 
     var fileKey = getActiveFileKey();
     var entries = getFilePinEntries(fileKey);
-    if (entries.length === 0) return;
+    var legacyEntries = getLegacyWordChatEntries();
+    if (entries.length === 0 && legacyEntries.length === 0) return 0;
 
     var targetNorms = new Set();
     for (var e = 0; e < entries.length; e++) {
       targetNorms.add(entries[e].normKey);
     }
+    for (var l = 0; l < legacyEntries.length; l++) {
+      targetNorms.add(legacyEntries[l].normKey);
+    }
 
     var candidates = collectWordOccurrences(container, targetNorms);
-    if (candidates.length === 0) return;
+    if (candidates.length === 0) return 0;
 
-    var assignments = assignPinsToOccurrences(entries, candidates);
-    if (assignments.length === 0) return;
+    var pinAssignments = entries.length > 0 ? assignPinsToOccurrences(entries, candidates) : [];
+    var claimedCandIdx = new Set();
+    for (var p = 0; p < pinAssignments.length; p++) {
+      claimedCandIdx.add(pinAssignments[p].cand.idx);
+    }
+    var legacyAssignments = legacyEntries.length > 0
+      ? assignLegacyWordsToOccurrences(legacyEntries, candidates, claimedCandIdx)
+      : [];
+
+    var assignments = pinAssignments.concat(legacyAssignments);
+    if (assignments.length === 0) return 0;
 
     // Group assigned occurrences by textNode (ascending offset order) for safe replacement
     var byNode = new Map();
@@ -663,6 +837,7 @@
       byNode.get(tn).push(item);
     }
 
+    var appliedCount = 0;
     byNode.forEach(function (nodeAssignments, tn) {
       nodeAssignments.sort(function (x, y) { return x.cand.start - y.cand.start; });
       var txt = tn.nodeValue || '';
@@ -681,14 +856,32 @@
 
         var mark = document.createElement('span');
         mark.className = 'vienix-word-pin-mark';
-        mark.setAttribute('data-pin-id', asg.entry.pinId);
+        if (asg.isLegacy) {
+          mark.setAttribute('data-pin-source', 'legacy-word');
+          mark.setAttribute('data-legacy-word-key', asg.entry.legacyWordKey);
+        } else {
+          mark.setAttribute('data-pin-id', asg.entry.pinId);
+          if (asg.entry.source) {
+            mark.setAttribute('data-pin-source', asg.entry.source);
+          }
+        }
         mark.setAttribute('data-pin-key', asg.entry.normKey);
         mark.setAttribute('data-pin-word', asg.cand.token);
         mark.setAttribute('role', 'button');
         mark.setAttribute('tabindex', '0');
         mark.title = 'فتح محادثة الـ AI المحفوظة لكلمة «' + asg.cand.token + '»';
+        mark._vienixAnchor = {
+          fileKey: fileKey,
+          pinId: asg.isLegacy ? null : asg.entry.pinId,
+          word: asg.cand.token,
+          normKey: asg.cand.normKey,
+          occIndex: asg.cand.occIndex,
+          prefix: asg.cand.prefix,
+          suffix: asg.cand.suffix
+        };
         mark.textContent = txt.slice(start, end);
         frag.appendChild(mark);
+        appliedCount++;
 
         lastIdx = end;
       }
@@ -700,6 +893,97 @@
         tn.parentNode.replaceChild(frag, tn);
       }
     });
+    return appliedCount;
+  }
+
+  function findSavedPinForAnchor(anchor) {
+    if (!anchor || !anchor.fileKey) return null;
+    if (anchor.pinId) {
+      var direct = getSavedPinById(anchor.fileKey, anchor.pinId);
+      if (direct) return direct;
+    }
+    var normKey = normalizeWordKey(anchor.normKey || anchor.word);
+    if (!normKey) return null;
+    var entries = getFilePinEntries(anchor.fileKey).filter(function (en) {
+      return en.normKey === normKey;
+    });
+    if (entries.length === 0) return null;
+
+    var synthCand = {
+      idx: 0,
+      token: anchor.word || normKey,
+      normKey: normKey,
+      occIndex: typeof anchor.occIndex === 'number' ? anchor.occIndex : 0,
+      prefix: typeof anchor.prefix === 'string' ? anchor.prefix : '',
+      suffix: typeof anchor.suffix === 'string' ? anchor.suffix : '',
+      totalForNorm: typeof anchor.totalForNorm === 'number' ? anchor.totalForNorm : 2
+    };
+    var assignments = assignPinsToOccurrences(entries, [synthCand]);
+    return assignments.length > 0 ? assignments[0].entry : null;
+  }
+
+  /**
+   * Resolves exact file/occurrence coordinates for a clicked .pronunciation-word element
+   * so Pron AI bubble chats anchor to the exact occurrence just like Word AI Pins.
+   */
+  function resolveOccurrenceForElement(wordElement, fallbackWord) {
+    var container = document.getElementById('preview-content');
+    if (!wordElement || !container || !container.contains(wordElement)) return null;
+
+    var targetEl = wordElement;
+    if (!targetEl.classList || !targetEl.classList.contains('pronunciation-word')) {
+      if (targetEl.classList && targetEl.classList.contains('pronunciation-phrase')) {
+        var innerWords = targetEl.querySelectorAll('.pronunciation-word');
+        if (innerWords.length === 1) {
+          targetEl = innerWords[0];
+        } else {
+          return null;
+        }
+      } else {
+        return null;
+      }
+    }
+
+    var rawWord = String(fallbackWord || targetEl.getAttribute('data-word') || targetEl.textContent || '').trim();
+    var normKey = normalizeWordKey(rawWord);
+    if (!normKey) return null;
+
+    var targetSet = new Set([normKey]);
+    var candidates = collectWordOccurrences(container, targetSet);
+    var matchedCand = null;
+    for (var i = 0; i < candidates.length; i++) {
+      if (targetEl.contains(candidates[i].node)) {
+        matchedCand = candidates[i];
+        break;
+      }
+    }
+    if (!matchedCand) return null;
+
+    var fileKey = getActiveFileKey();
+    var matchedPinId = null;
+    var entries = getFilePinEntries(fileKey).filter(function (en) {
+      return en.normKey === normKey;
+    });
+    if (entries.length > 0) {
+      var assignments = assignPinsToOccurrences(entries, candidates);
+      for (var a = 0; a < assignments.length; a++) {
+        if (assignments[a].cand.idx === matchedCand.idx) {
+          matchedPinId = assignments[a].entry.pinId;
+          break;
+        }
+      }
+    }
+
+    return {
+      fileKey: fileKey,
+      pinId: matchedPinId,
+      word: matchedCand.token,
+      normKey: matchedCand.normKey,
+      occIndex: matchedCand.occIndex,
+      prefix: matchedCand.prefix,
+      suffix: matchedCand.suffix,
+      totalForNorm: matchedCand.totalForNorm
+    };
   }
 
   function extractWordAtPoint(clientX, clientY, targetEl) {
@@ -741,9 +1025,16 @@
     var text = textNode.nodeValue || '';
     if (!text) return null;
 
+    function isInnerJoinerAt(str, pos) {
+      return pos > 0 && pos + 1 < str.length &&
+        _innerJoinerRe.test(str[pos]) &&
+        isWordChar(str[pos - 1]) &&
+        isWordChar(str[pos + 1]);
+    }
+
     var idx = Math.max(0, Math.min(offset, text.length));
-    if (idx === text.length || !isWordChar(text[idx])) {
-      if (idx > 0 && isWordChar(text[idx - 1])) {
+    if (idx === text.length || (!isWordChar(text[idx]) && !isInnerJoinerAt(text, idx))) {
+      if (idx > 0 && (isWordChar(text[idx - 1]) || isInnerJoinerAt(text, idx - 1))) {
         idx = idx - 1;
       } else {
         return null;
@@ -752,8 +1043,8 @@
 
     var start = idx;
     var end = idx + 1;
-    while (start > 0 && isWordChar(text[start - 1])) start--;
-    while (end < text.length && isWordChar(text[end])) end++;
+    while (start > 0 && (isWordChar(text[start - 1]) || isInnerJoinerAt(text, start - 1))) start--;
+    while (end < text.length && (isWordChar(text[end]) || isInnerJoinerAt(text, end))) end++;
 
     var word = text.slice(start, end);
     var normKey = normalizeWordKey(word);
@@ -842,11 +1133,48 @@
     var fileKey = getActiveFileKey();
     var existingMark = targetEl && targetEl.closest ? targetEl.closest('.vienix-word-pin-mark') : null;
     if (existingMark) {
+      var pinSource = existingMark.getAttribute('data-pin-source') || '';
       var pinIdAttr = existingMark.getAttribute('data-pin-id') || '';
       var markKey = existingMark.getAttribute('data-pin-key') || '';
       var markWord = existingMark.getAttribute('data-pin-word') || existingMark.textContent || markKey;
       var savedById = pinIdAttr ? getSavedPinById(fileKey, pinIdAttr) : null;
       var normMark = normalizeWordKey(markKey || markWord);
+
+      if (pinSource === 'legacy-word') {
+        var legacyKey = existingMark.getAttribute('data-legacy-word-key') || markWord;
+        var legacyEntry = getLegacyWordChat(legacyKey);
+        if (legacyEntry && typeof window.openAiChatWithWord === 'function') {
+          var legacyAnchor = existingMark._vienixAnchor || {
+            fileKey: fileKey,
+            pinId: null,
+            word: markWord,
+            normKey: normMark || normalizeWordKey(legacyEntry.word),
+            occIndex: 0,
+            prefix: '',
+            suffix: ''
+          };
+          legacyAnchor.fromLegacyHighlight = true;
+          legacyAnchor.legacyWordKey = legacyEntry.legacyWordKey;
+          window.openAiChatWithWord(legacyEntry.word || markWord, legacyEntry.sentence || '', existingMark, legacyAnchor);
+          return true;
+        }
+      }
+
+      if (savedById && savedById.source === 'pron' && typeof window.openAiChatWithWord === 'function') {
+        var pronAnchor = existingMark._vienixAnchor || {
+          fileKey: fileKey,
+          pinId: savedById.pinId,
+          word: savedById.word,
+          normKey: savedById.normKey,
+          occIndex: savedById.occIndex,
+          prefix: savedById.prefix,
+          suffix: savedById.suffix
+        };
+        pronAnchor.pinId = savedById.pinId;
+        window.openAiChatWithWord(savedById.word || markWord, savedById.sentence || '', existingMark, pronAnchor);
+        return true;
+      }
+
       if (normMark) {
         openPinnedWordChat({
           fileKey: fileKey,
@@ -892,6 +1220,22 @@
       }
     }
     var resolvedPinId = matchedPinId || makePinId(extracted.normKey);
+
+    if (matchedPinId) {
+      var existingSavedEntry = getSavedPinById(fileKey, matchedPinId);
+      if (existingSavedEntry && existingSavedEntry.source === 'pron' && typeof window.openAiChatWithWord === 'function') {
+        window.openAiChatWithWord(existingSavedEntry.word || extracted.word, existingSavedEntry.sentence || '', targetEl, {
+          fileKey: fileKey,
+          pinId: matchedPinId,
+          word: existingSavedEntry.word || extracted.word,
+          normKey: extracted.normKey,
+          occIndex: existingSavedEntry.occIndex,
+          prefix: existingSavedEntry.prefix,
+          suffix: existingSavedEntry.suffix
+        });
+        return true;
+      }
+    }
 
     var tempId = placeTemporaryPinMark(extracted);
     _activeTempPin = {
@@ -1037,9 +1381,9 @@
       _highlightModeActive = true;
       loadStore(true);
       syncButtons();
-      applySavedPinHighlights();
+      var highlightedCount = applySavedPinHighlights();
 
-      var count = getFilePinEntries(getActiveFileKey()).length;
+      var count = Math.max(getFilePinEntries(getActiveFileKey()).length, highlightedCount || 0);
       if (count > 0) {
         notifyToast('تم تمييز الكلمات المحفوظة في هذا الملف باللون السمني (' + count + ') ✨', 'success', 2300);
       } else {
@@ -1073,6 +1417,7 @@
     if (!isPlainObject(store.files[ctx.fileKey])) {
       store.files[ctx.fileKey] = {};
     }
+    var existingRec = store.files[ctx.fileKey][resolvedPinId];
     var nowIso = new Date().toISOString();
     var entryObj = {
       pinId: resolvedPinId,
@@ -1085,6 +1430,18 @@
       updatedAt: Date.now(),
       messages: cloneJson(messages)
     };
+    var resolvedSource = (typeof ctx.source === 'string' && ctx.source)
+      ? ctx.source
+      : (existingRec && typeof existingRec.source === 'string' ? existingRec.source : '');
+    if (resolvedSource) {
+      entryObj.source = resolvedSource;
+    }
+    var resolvedSentence = (typeof ctx.sentence === 'string' && ctx.sentence)
+      ? ctx.sentence
+      : (existingRec && typeof existingRec.sentence === 'string' ? existingRec.sentence : '');
+    if (resolvedSentence) {
+      entryObj.sentence = resolvedSentence;
+    }
     store.files[ctx.fileKey][resolvedPinId] = entryObj;
     persistStore(store, true);
     setSessionDraft(ctx.fileKey, resolvedPinId, messages, entryObj);
@@ -1226,7 +1583,7 @@
   }
 
   window.addEventListener('storage', function (e) {
-    if (!e || !e.key || e.key === PINS_STORAGE_KEY) {
+    if (!e || !e.key || e.key === PINS_STORAGE_KEY || e.key === LEGACY_WORD_CHATS_KEY) {
       loadStore(true);
       if (_highlightModeActive && !isHostEditActive() && !isHostPronActive()) {
         applySavedPinHighlights();
@@ -1239,6 +1596,10 @@
     normalizeWordKey: normalizeWordKey,
     getActiveFileKey: getActiveFileKey,
     getSavedPinById: getSavedPinById,
+    findSavedPinForAnchor: findSavedPinForAnchor,
+    resolveOccurrenceForElement: resolveOccurrenceForElement,
+    getLegacyWordChat: getLegacyWordChat,
+    removeLegacyWordChatKey: removeLegacyWordChatKey,
     getFilePinsMap: getFilePinsMap,
     getFilePinEntries: getFilePinEntries,
     getSessionDraft: getSessionDraft,
