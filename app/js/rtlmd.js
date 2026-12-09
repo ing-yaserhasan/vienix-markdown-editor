@@ -7036,9 +7036,12 @@ function exportDocument(format) {
   };
 
   // اللصق السريع المتسلسل التلقائي (Clipboard-Plus)
-  function _placeTextInNextChamberOrFile(text, modeLabel) {
+  let _isDockClipboardPlusBusy = false;
+
+  function _placeTextInNextChamberOrFile(text, modeLabel, options) {
     if (!text || text.trim().length === 0) return false;
     const isClip = modeLabel === 'clipboard';
+    const isImageClip = !!(options && options.isImage);
     const currentVal = isClassicMode ? (classicEditor?.value || editor.value) : editor.value;
     setChamberContent(activeChamber, currentVal);
     updateChamberMetaStats(activeChamber, currentVal);
@@ -7054,7 +7057,10 @@ function exportDocument(format) {
       if (typeof renderChambersExplorerTree === 'function') {
         renderChambersExplorerTree();
       }
-      showToast(isClip ? `تم لصق المحتوى في الحجرة الحالية (${activeChamber}) بنجاح! 📋✨` : `تم حفظ التفريغ الصوتي في الحجرة الحالية (${activeChamber}) ✓`, 'success', 1700);
+      const curMsg = isImageClip
+        ? `تم لصق ${options.imageCount > 1 ? 'الصور' : 'الصورة'} في الحجرة الحالية (${activeChamber}) بنجاح! 🖼️✨`
+        : (isClip ? `تم لصق المحتوى في الحجرة الحالية (${activeChamber}) بنجاح! 📋✨` : `تم حفظ التفريغ الصوتي في الحجرة الحالية (${activeChamber}) ✓`);
+      showToast(curMsg, 'success', 1700);
       return true;
     }
 
@@ -7085,7 +7091,10 @@ function exportDocument(format) {
       if (typeof renderChambersExplorerTree === 'function') {
         renderChambersExplorerTree();
       }
-      showToast(isClip ? `تم لصق المحتوى في الحجرة #${targetChamber} بنجاح! 📋✨` : `تم حفظ التفريغ الصوتي في الحجرة #${targetChamber} ✓`, 'success', 1700);
+      const nextMsg = isImageClip
+        ? `تم لصق ${options.imageCount > 1 ? 'الصور' : 'الصورة'} في الحجرة #${targetChamber} بنجاح! 🖼️✨`
+        : (isClip ? `تم لصق المحتوى في الحجرة #${targetChamber} بنجاح! 📋✨` : `تم حفظ التفريغ الصوتي في الحجرة #${targetChamber} ✓`);
+      showToast(nextMsg, 'success', 1700);
       return true;
     }
 
@@ -7094,14 +7103,18 @@ function exportDocument(format) {
     const nextNum = getNextFolderFileNum(targetFolderKey);
 
     let fileTitle = `ملف ${nextNum}`;
-    const titleLines = text.trim().split('\n');
-    for (let tl of titleLines) {
-      tl = tl.trim();
-      if (!tl) continue;
-      const cleanTitle = tl.replace(/^[#\-*>]+\s*/, '').replace(/[*_~`]/g, '').trim();
-      if (cleanTitle) {
-        fileTitle = cleanTitle.length > 25 ? cleanTitle.substring(0, 25) + '...' : cleanTitle;
-        break;
+    if (isImageClip) {
+      fileTitle = options.imageCount > 1 ? `صور ملصقة ${nextNum}` : `صورة ملصقة ${nextNum}`;
+    } else {
+      const titleLines = text.trim().split('\n');
+      for (let tl of titleLines) {
+        tl = tl.trim();
+        if (!tl) continue;
+        const cleanTitle = tl.replace(/^[#\-*>]+\s*/, '').replace(/[*_~`]/g, '').trim();
+        if (cleanTitle) {
+          fileTitle = cleanTitle.length > 25 ? cleanTitle.substring(0, 25) + '...' : cleanTitle;
+          break;
+        }
       }
     }
 
@@ -7138,22 +7151,127 @@ function exportDocument(format) {
     return _placeTextInNextChamberOrFile(text, 'audio');
   };
 
-  window.handleDockClipboardPlus = async function () {
+  async function _readClipboardImagesForQuickPaste() {
+    if (!navigator.clipboard || typeof navigator.clipboard.read !== 'function') {
+      return { hasImages: false, failedOptimize: false, markdown: '', count: 0, fallbackPlainText: '', readError: null };
+    }
+
+    let clipboardItems = null;
     try {
-      if (!navigator.clipboard || !navigator.clipboard.readText) {
+      clipboardItems = await navigator.clipboard.read();
+    } catch (err) {
+      return { hasImages: false, failedOptimize: false, markdown: '', count: 0, fallbackPlainText: '', readError: err };
+    }
+
+    if (!clipboardItems || !clipboardItems.length) {
+      return { hasImages: false, failedOptimize: false, markdown: '', count: 0, fallbackPlainText: '', readError: null };
+    }
+
+    const imageBlobs = [];
+    const plainTextParts = [];
+
+    for (const item of clipboardItems) {
+      const types = item && item.types ? Array.from(item.types) : [];
+      const imgType = types.find(t => t.startsWith('image/') && t !== 'image/svg+xml')
+        || types.find(t => t.startsWith('image/'));
+      if (imgType) {
+        try {
+          const blob = await item.getType(imgType);
+          if (blob && blob.size > 0) {
+            const typedBlob = (blob.type && blob.type.startsWith('image/'))
+              ? blob
+              : new Blob([blob], { type: imgType });
+            imageBlobs.push(typedBlob);
+          }
+        } catch (_) {}
+      } else if (types.includes('text/plain')) {
+        try {
+          const txtBlob = await item.getType('text/plain');
+          if (txtBlob) {
+            const part = await txtBlob.text();
+            if (part) plainTextParts.push(part);
+          }
+        } catch (_) {}
+      }
+    }
+
+    const fallbackPlainText = plainTextParts.join('\n');
+
+    if (imageBlobs.length === 0) {
+      return { hasImages: false, failedOptimize: false, markdown: '', count: 0, fallbackPlainText, readError: null };
+    }
+
+    const mdBlocks = [];
+    for (const blob of imageBlobs) {
+      const optimizedUrl = await optimizeImageFile(blob);
+      if (!optimizedUrl) continue;
+      let imgTarget = optimizedUrl;
+      if (optimizedUrl.startsWith('data:image/') && window.VienixImages && typeof window.VienixImages.saveImage === 'function') {
+        const imgId = window.VienixImages.saveImage(optimizedUrl);
+        if (imgId) {
+          imgTarget = `vienix-img://${imgId}`;
+        }
+      }
+      mdBlocks.push(`![صورة ملصقة](${imgTarget})`);
+    }
+
+    if (mdBlocks.length === 0) {
+      return { hasImages: true, failedOptimize: true, markdown: '', count: 0, fallbackPlainText, readError: null };
+    }
+
+    return {
+      hasImages: true,
+      failedOptimize: false,
+      markdown: mdBlocks.join('\n\n'),
+      count: mdBlocks.length,
+      fallbackPlainText,
+      readError: null
+    };
+  }
+
+  window.handleDockClipboardPlus = async function () {
+    if (_isDockClipboardPlusBusy) return;
+    _isDockClipboardPlusBusy = true;
+    try {
+      const hasRead = !!(navigator.clipboard && typeof navigator.clipboard.read === 'function');
+      const hasReadText = !!(navigator.clipboard && typeof navigator.clipboard.readText === 'function');
+      if (!hasRead && !hasReadText) {
         showToast('يرجى السماح بصلاحية قراءة الحافظة في المتصفح', 'warning', 2000);
         return;
       }
 
-      const text = await navigator.clipboard.readText();
+      const imgResult = await _readClipboardImagesForQuickPaste();
+      if (imgResult.hasImages) {
+        if (imgResult.failedOptimize || !imgResult.markdown) {
+          showToast('تعذر معالجة الصورة المنسوخة من الحافظة', 'error', 2000);
+          return;
+        }
+        _placeTextInNextChamberOrFile(imgResult.markdown, 'clipboard', {
+          isImage: true,
+          imageCount: imgResult.count
+        });
+        return;
+      }
+
+      let text = imgResult.fallbackPlainText || '';
+      if (!text) {
+        if (hasReadText) {
+          text = await navigator.clipboard.readText();
+        } else if (imgResult.readError) {
+          throw imgResult.readError;
+        }
+      }
+
       if (!text || text.trim().length === 0) {
-        showToast('الحافظة فارغة حالياً، يرجى نسخ نص أولاً! 📋', 'warning', 1800);
+        showToast('الحافظة فارغة حالياً، يرجى نسخ نص أو صورة أولاً! 📋', 'warning', 1800);
         return;
       }
 
       _placeTextInNextChamberOrFile(text, 'clipboard');
     } catch (err) {
       showToast('تعذر الوصول إلى الحافظة، يرجى السماح بصلاحيات المتصفح', 'error', 2000);
+    } finally {
+      _isDockClipboardPlusBusy = false;
     }
   };
 
