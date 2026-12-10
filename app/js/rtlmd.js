@@ -23613,8 +23613,12 @@ function exportDocument(format) {
             e.stopPropagation();
             e.preventDefault();
             // استدعاء وظيفة فتح AI مع نص العبارة
+            let phraseAnchor = null;
+            if (window.VienixWordAiPins && typeof window.VienixWordAiPins.resolvePhraseOccurrenceForElement === 'function') {
+              phraseAnchor = window.VienixWordAiPins.resolvePhraseOccurrenceForElement(this, fullPhraseText);
+            }
             if (typeof window.openAiChatWithPhrase === 'function') {
-              window.openAiChatWithPhrase(fullPhraseText, this);
+              window.openAiChatWithPhrase(fullPhraseText, this, phraseAnchor);
             }
           });
 
@@ -23945,7 +23949,11 @@ function exportDocument(format) {
         askAiBtn.innerHTML = '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M20.5 11.5C20.5 16 16.5 19.5 11.5 19.5C10.2 19.5 9 19.2 7.9 18.7L3.5 20L4.8 16.1C3.7 14.8 3 13.2 3 11.5C3 7 6.8 3.5 11.5 3.5C16.5 3.5 20.5 7 20.5 11.5Z" stroke="#9333ea" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/><path d="M11.5 7 Q11.5 11.5 15.5 11.5 Q11.5 11.5 11.5 16 Q11.5 11.5 7.5 11.5 Q11.5 11.5 11.5 7 Z" fill="#00d2ff"/></svg>';
         askAiBtn.addEventListener('click', function(e) {
           e.stopPropagation(); e.preventDefault();
-          if (typeof window.openAiChatWithPhrase === 'function') window.openAiChatWithPhrase(fullMergedText, this);
+          let phraseAnchor = null;
+          if (window.VienixWordAiPins && typeof window.VienixWordAiPins.resolvePhraseOccurrenceForElement === 'function') {
+            phraseAnchor = window.VienixWordAiPins.resolvePhraseOccurrenceForElement(this, fullMergedText);
+          }
+          if (typeof window.openAiChatWithPhrase === 'function') window.openAiChatWithPhrase(fullMergedText, this, phraseAnchor);
         });
         
         sideActions.appendChild(copyBtn);
