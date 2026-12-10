@@ -1218,6 +1218,21 @@ body.is-resizing-workspace .workspace-resizer {
 }
 
 /* Tables */
+.markdown-body .vienix-table-scroll,
+#classic-output .vienix-table-scroll {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  margin: 1.4em 0;
+  box-sizing: border-box;
+}
+
+.markdown-body .vienix-table-scroll > table,
+#classic-output .vienix-table-scroll > table {
+  margin: 0;
+}
+
 .markdown-body table,
 #classic-output table {
   width: 100%;
@@ -2734,12 +2749,19 @@ body.wysiwyg-active .image-resizer-wrapper.active .resizer-handle {
   }
 
   /* Markdown Elements: Tables, Code & Diagrams Scroll Safely */
-  .markdown-body table {
-    display: block;
+  .markdown-body .vienix-table-scroll,
+  #classic-output .vienix-table-scroll {
     width: 100%;
+    max-width: 100%;
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
-    border-collapse: collapse;
+  }
+
+  .markdown-body table,
+  #classic-output table {
+    display: table;
+    width: 100%;
+    border-collapse: separate;
   }
 
   .markdown-body pre {
@@ -5942,7 +5964,8 @@ body.hide-pron-phrase-icons .pronunciation-trans-btn {
 #preview-content.preview-editable>ul:hover,
 #preview-content.preview-editable>ol:hover,
 #preview-content.preview-editable>blockquote:hover,
-#preview-content.preview-editable>table:hover {
+#preview-content.preview-editable>table:hover,
+#preview-content.preview-editable>.vienix-table-scroll:hover {
   background: rgba(37, 99, 235, 0.035);
   border-radius: 4px;
   outline: 1px dashed rgba(37, 99, 235, 0.25);
@@ -5960,7 +5983,8 @@ body.hide-pron-phrase-icons .pronunciation-trans-btn {
 [data-theme="dark"] #preview-content.preview-editable>ul:hover,
 [data-theme="dark"] #preview-content.preview-editable>ol:hover,
 [data-theme="dark"] #preview-content.preview-editable>blockquote:hover,
-[data-theme="dark"] #preview-content.preview-editable>table:hover {
+[data-theme="dark"] #preview-content.preview-editable>table:hover,
+[data-theme="dark"] #preview-content.preview-editable>.vienix-table-scroll:hover {
   background: rgba(96, 165, 250, 0.05);
   outline-color: rgba(96, 165, 250, 0.3);
 }

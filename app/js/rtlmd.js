@@ -1782,6 +1782,44 @@
     });
   }
 
+  /**
+   * يغلّف جداول المعاينة داخل حاوية تمرير أفقية معزولة كي تحافظ على display: table وتمتد 100% حتى مع عمود واحد.
+   */
+  function wrapTablesForScroll(container) {
+    if (!container) return;
+    container.querySelectorAll('table').forEach(function (tbl) {
+      if (tbl.closest('.vienix-table-scroll, .mermaid, .mermaid-wrapper, pre, .itb-outer-wrapper, .inline-translation-box')) {
+        return;
+      }
+      const parent = tbl.parentNode;
+      if (!parent || parent.tagName === 'TD' || parent.tagName === 'TH') {
+        return;
+      }
+      const wrapper = document.createElement('div');
+      wrapper.className = 'vienix-table-scroll';
+      parent.insertBefore(wrapper, tbl);
+      wrapper.appendChild(tbl);
+    });
+  }
+
+  /**
+   * يفك حاوية التمرير المؤقتة للجدول قبل التصدير أو التحويل إلى ماركداون.
+   */
+  function unwrapTablesForScroll(container) {
+    if (!container) return;
+    container.querySelectorAll('.vienix-table-scroll').forEach(function (wrapper) {
+      const parent = wrapper.parentNode;
+      if (!parent) {
+        wrapper.remove();
+        return;
+      }
+      while (wrapper.firstChild) {
+        parent.insertBefore(wrapper.firstChild, wrapper);
+      }
+      parent.removeChild(wrapper);
+    });
+  }
+
   // ============================================================
   // محرك فحص الاتجاه الذكي وحماية التوافق اللغوي (Bidi Engine)
   // ============================================================
@@ -2913,6 +2951,7 @@ function exportDocument(format) {
 
     // تطبيق CSS classes بعد الرندر على الجداول التي تملك data-border
     applyTableStyles(previewContent);
+    wrapTablesForScroll(previewContent);
 
     // Render Mermaid diagrams safely
     renderMermaidNodes();
@@ -4165,6 +4204,9 @@ function exportDocument(format) {
         wrapper.remove();
       }
     });
+
+    // 4b. فك حاويات تمرير الجداول لإبقاء وسم <table> صافياً في التصدير وتقسيم الصفحات
+    unwrapTablesForScroll(clone);
 
     return clone.innerHTML;
   }
@@ -13156,6 +13198,7 @@ function exportDocument(format) {
       classicOutput.innerHTML = cHtml;
       applyDirectionToContainer(classicOutput);
       applyTableStyles(classicOutput);
+      wrapTablesForScroll(classicOutput);
     } else {
       classicOutput.textContent = rawText;
     }
@@ -16402,6 +16445,20 @@ function exportDocument(format) {
       }
     });
 
+    // قاعدة تفكيك أغلفة تمرير الجداول لضمان بقاء صيغة جدول الماركداون نظيفة
+    turndownService.addRule('unwrapTableScrollWrapper', {
+      filter: function (node) {
+        return (
+          node.nodeName === 'DIV' &&
+          node.classList &&
+          node.classList.contains('vienix-table-scroll')
+        );
+      },
+      replacement: function (content) {
+        return content ? `\n\n${content.trim()}\n\n` : '';
+      }
+    });
+
     // قاعدة تفكيك وسوم النطق والترجمة لاسترجاع النص الصافي بدون أي وسوم
     turndownService.addRule('unwrapPronunciation', {
       filter: function (node) {
@@ -16876,6 +16933,9 @@ function exportDocument(format) {
             wrapper.remove();
           }
         });
+
+        // 3b. فك حاويات تمرير الجداول (.vienix-table-scroll) لإرجاع الجدول لموضعه الطبيعي قبل استخراج الاتجاه والتحويل
+        unwrapTablesForScroll(clone);
 
         // 4. تفكيك واستخراج النصوص الصافية من وسوم النطق لضمان عدم تسرب أي وسوم أو أكواد للماركداون
         clone.querySelectorAll('.pronunciation-phrase, .pronunciation-word').forEach(span => {
