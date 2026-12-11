@@ -58,6 +58,8 @@
     autoBrackets: true,
     editorFont: "'Fira Code', monospace",
     textDirection: 'rtl',
+    perFileTextDirection: false,
+    fileTextDirections: {},
     autoSaveInterval: '5000',
     // Pronunciation Assistant (★ مساعد التدرب على نطق اللغات - معطل افتراضياً للزائر لأول مرة)
     pronunciationEnabled: false,
@@ -133,6 +135,25 @@
   window.vienixSettings = vienixSettings;
   window._activeUtterances = []; // Prevent Chromium Garbage Collection from dropping speech mid-sentence
 
+  function normalizeTextDirectionValue(val, fallback) {
+    return (val === 'auto' || val === 'rtl' || val === 'ltr') ? val : (fallback || 'rtl');
+  }
+
+  function sanitizeDirectionSettings(settingsObj) {
+    if (!settingsObj || typeof settingsObj !== 'object') return;
+    settingsObj.textDirection = normalizeTextDirectionValue(settingsObj.textDirection, 'rtl');
+    settingsObj.perFileTextDirection = settingsObj.perFileTextDirection === true;
+    const rawMap = settingsObj.fileTextDirections;
+    const cleanMap = {};
+    if (rawMap && typeof rawMap === 'object' && !Array.isArray(rawMap)) {
+      Object.keys(rawMap).forEach((k) => {
+        const norm = normalizeTextDirectionValue(rawMap[k], '');
+        if (norm) cleanMap[k] = norm;
+      });
+    }
+    settingsObj.fileTextDirections = cleanMap;
+  }
+
   function loadSettings() {
     try {
       const raw = localStorage.getItem(SETTINGS_KEY);
@@ -152,6 +173,7 @@
     } catch (e) {
       vienixSettings = Object.assign({}, SETTINGS_DEFAULTS);
     }
+    sanitizeDirectionSettings(vienixSettings);
     window.vienixSettings = vienixSettings;
   }
 
@@ -286,14 +308,17 @@
 
       case 'textDirection':
         window.stageSettingsStorageWrite('vienix_text_dir_customized', 'true');
-        const dirVal = value === 'auto' ? 'auto' : value;
-        if (editor) editor.dir = dirVal;
-        if (typeof classicEditor !== 'undefined' && classicEditor) classicEditor.dir = dirVal;
-        if (typeof previewContent !== 'undefined' && previewContent) previewContent.dir = dirVal;
-        if (typeof classicOutput !== 'undefined' && classicOutput) classicOutput.dir = dirVal;
+        vienixSettings.textDirection = normalizeTextDirectionValue(value, 'rtl');
+        syncActiveTextDirectionUI();
         renderMarkdown();
         if (typeof renderClassicMarkdown === 'function') renderClassicMarkdown();
-        updateDirectionToolbarUI();
+        break;
+
+      case 'perFileTextDirection':
+        vienixSettings.perFileTextDirection = value === true;
+        syncActiveTextDirectionUI();
+        renderMarkdown();
+        if (typeof renderClassicMarkdown === 'function') renderClassicMarkdown();
         break;
 
       case 'comfortReadingMode':
@@ -1081,16 +1106,7 @@
     if (vienixSettings.wordWrap !== undefined && editor) {
       editor.style.whiteSpace = vienixSettings.wordWrap ? 'pre-wrap' : 'pre';
     }
-    if (vienixSettings.textDirection) {
-      const dirVal = vienixSettings.textDirection === 'auto' ? 'auto' : vienixSettings.textDirection;
-      if (editor) editor.dir = dirVal;
-      if (typeof classicEditor !== 'undefined' && classicEditor) classicEditor.dir = dirVal;
-      if (typeof previewContent !== 'undefined' && previewContent) previewContent.dir = dirVal;
-      if (typeof classicOutput !== 'undefined' && classicOutput) classicOutput.dir = dirVal;
-    }
-    if (typeof updateDirectionToolbarUI === 'function') {
-      updateDirectionToolbarUI();
-    }
+    syncActiveTextDirectionUI();
     if (vienixSettings.accentColor) {
       document.documentElement.style.setProperty('--accent-color', vienixSettings.accentColor);
     }
@@ -1240,7 +1256,7 @@
   // واجهة قراءة معزولة لهوية الملف النشط والأوضاع لوحدة إشارات الكلمات
   window._VienixWordPinHost = {
     getActiveFileScopeKey: function () {
-      if (activeChamber === 8 && activeExplorerFile && activeExplorerFile.fileId) {
+      if (activeChamber >= 8 && typeof activeExplorerFile !== 'undefined' && activeExplorerFile && activeExplorerFile.fileId) {
         return 'file_' + activeExplorerFile.fileId;
       }
       const sp = (typeof getActiveSpaceId === 'function' ? getActiveSpaceId() : 'main') || 'main';
@@ -1830,9 +1846,59 @@
     return /[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}]/u.test(match[0]) ? 'rtl' : 'ltr';
   }
 
+  function getActiveDirectionScopeKey() {
+    try {
+      if (window._VienixWordPinHost && typeof window._VienixWordPinHost.getActiveFileScopeKey === 'function') {
+        return window._VienixWordPinHost.getActiveFileScopeKey();
+      }
+    } catch (_) {}
+    const ch = (typeof activeChamber !== 'undefined' && activeChamber) ? activeChamber : 1;
+    const sp = (typeof getActiveSpaceId === 'function' ? getActiveSpaceId() : 'main') || 'main';
+    return 'sp_' + sp + '_ch_' + ch;
+  }
+
+  function isPerFileTextDirectionEnabled() {
+    return typeof vienixSettings !== 'undefined' && vienixSettings.perFileTextDirection === true;
+  }
+
+  function getEffectiveTextDirection() {
+    const globalDir = (typeof vienixSettings !== 'undefined')
+      ? normalizeTextDirectionValue(vienixSettings.textDirection, 'rtl')
+      : 'rtl';
+    if (!isPerFileTextDirectionEnabled()) return globalDir;
+    const scopeKey = getActiveDirectionScopeKey();
+    const map = vienixSettings.fileTextDirections;
+    if (scopeKey && map && typeof map === 'object' && Object.prototype.hasOwnProperty.call(map, scopeKey)) {
+      return normalizeTextDirectionValue(map[scopeKey], globalDir);
+    }
+    return globalDir;
+  }
+
+  function setActiveFileTextDirection(dir) {
+    if (typeof vienixSettings === 'undefined') return;
+    const scopeKey = getActiveDirectionScopeKey();
+    if (!scopeKey) return;
+    if (!vienixSettings.fileTextDirections || typeof vienixSettings.fileTextDirections !== 'object' || Array.isArray(vienixSettings.fileTextDirections)) {
+      vienixSettings.fileTextDirections = {};
+    }
+    vienixSettings.fileTextDirections[scopeKey] = normalizeTextDirectionValue(dir, 'rtl');
+    saveSettings();
+  }
+
+  function syncActiveTextDirectionUI() {
+    const dirVal = getEffectiveTextDirection();
+    if (typeof editor !== 'undefined' && editor && editor.dir !== dirVal) editor.dir = dirVal;
+    if (typeof classicEditor !== 'undefined' && classicEditor && classicEditor.dir !== dirVal) classicEditor.dir = dirVal;
+    if (typeof previewContent !== 'undefined' && previewContent && previewContent.dir !== dirVal) previewContent.dir = dirVal;
+    if (typeof classicOutput !== 'undefined' && classicOutput && classicOutput.dir !== dirVal) classicOutput.dir = dirVal;
+    if (typeof updateDirectionToolbarUI === 'function') {
+      updateDirectionToolbarUI();
+    }
+  }
+
   function applyDirectionToContainer(container) {
     if (!container) return;
-    const dirSetting = (typeof vienixSettings !== 'undefined' && vienixSettings.textDirection) || 'rtl';
+    const dirSetting = getEffectiveTextDirection();
 
     if (dirSetting === 'rtl') {
       container.dir = 'rtl';
@@ -1881,21 +1947,30 @@
   }
 
   window.cycleTextDirection = function () {
-    const current = (typeof vienixSettings !== 'undefined' && vienixSettings.textDirection) || 'rtl';
+    const current = getEffectiveTextDirection();
     let next = 'rtl';
     if (current === 'auto') next = 'rtl';
     else if (current === 'rtl') next = 'ltr';
     else if (current === 'ltr') next = 'auto';
 
+    const label = next === 'auto' ? 'تلقائي (ذكي)' : (next === 'rtl' ? 'عربي (RTL)' : 'أجنبي (LTR)');
+    if (isPerFileTextDirectionEnabled()) {
+      setActiveFileTextDirection(next);
+      syncActiveTextDirectionUI();
+      renderMarkdown();
+      if (typeof renderClassicMarkdown === 'function') renderClassicMarkdown();
+      showToast(`تم ضبط اتجاه هذا الملف: ${label}`, 'info', 1500);
+      return;
+    }
+
     vienixSettings.textDirection = next;
     saveSettings();
     applySetting('textDirection', next);
-    const label = next === 'auto' ? 'تلقائي (ذكي)' : (next === 'rtl' ? 'عربي (RTL)' : 'أجنبي (LTR)');
     showToast(`تم ضبط اتجاه الكتابة: ${label}`, 'info', 1500);
   };
 
   function updateDirectionToolbarUI() {
-    const dir = (typeof vienixSettings !== 'undefined' && vienixSettings.textDirection) || 'rtl';
+    const dir = getEffectiveTextDirection();
     const btnText = document.getElementById('dir-btn-text');
     const btnIcon = document.getElementById('dir-btn-icon');
     if (btnText && btnIcon) {
@@ -1910,7 +1985,10 @@
         btnIcon.textContent = '←';
       }
     }
-    const radio = document.querySelector(`input[name="s-text-dir"][value="${dir}"]`);
+    const globalDir = (typeof vienixSettings !== 'undefined')
+      ? normalizeTextDirectionValue(vienixSettings.textDirection, 'rtl')
+      : 'rtl';
+    const radio = document.querySelector(`input[name="s-text-dir"][value="${globalDir}"]`);
     if (radio) radio.checked = true;
   }
 
@@ -2945,6 +3023,9 @@ function exportDocument(format) {
 
     // استخراج تعليقات الاتجاه اليدوي لعناصر القوائم وتنظيفها
     applyInlineListDirections(previewContent);
+
+    // مزامنة اتجاه المحرر والمعاينة وأيقونة الاتجاه وفق الملف النشط قبل التوجيه التلقائي
+    syncActiveTextDirectionUI();
 
     // تطبيق الاتجاه الذكي على المعاينة (Smart Bidirectional)
     applyDirectionToContainer(previewContent);
@@ -4250,8 +4331,9 @@ function exportDocument(format) {
 
       const cleanBody = getCleanExportHTML(contentClone);
 
-      const docDir = (vienixSettings.textDirection && vienixSettings.textDirection !== 'auto') 
-        ? vienixSettings.textDirection 
+      const activeDir = getEffectiveTextDirection();
+      const docDir = (activeDir && activeDir !== 'auto') 
+        ? activeDir 
         : (detectDocumentDirection(contentClone.innerText || contentClone.textContent) || 'rtl');
 
       const htmlString = `
@@ -4326,8 +4408,9 @@ function exportDocument(format) {
 
     const cleanBody = getCleanExportHTML(previewContent);
 
-    const docDir = (vienixSettings.textDirection && vienixSettings.textDirection !== 'auto') 
-      ? vienixSettings.textDirection 
+    const activeHtmlDir = getEffectiveTextDirection();
+    const docDir = (activeHtmlDir && activeHtmlDir !== 'auto') 
+      ? activeHtmlDir 
       : (detectDocumentDirection(previewContent.innerText || previewContent.textContent) || 'rtl');
 
     const fullHTML = `<!DOCTYPE html>
@@ -7783,6 +7866,10 @@ function exportDocument(format) {
         delete documentScrollPositions[deletedKey];
         if (window.VienixIDB && typeof window.VienixIDB.remove === 'function') {
           window.VienixIDB.remove('vienix_history_' + deletedKey);
+        }
+        if (typeof vienixSettings !== 'undefined' && vienixSettings.fileTextDirections && Object.prototype.hasOwnProperty.call(vienixSettings.fileTextDirections, 'file_' + fileId)) {
+          delete vienixSettings.fileTextDirections['file_' + fileId];
+          saveSettings();
         }
       } catch (e) {}
 
@@ -13196,6 +13283,7 @@ function exportDocument(format) {
         }
       );
       classicOutput.innerHTML = cHtml;
+      syncActiveTextDirectionUI();
       applyDirectionToContainer(classicOutput);
       applyTableStyles(classicOutput);
       wrapTablesForScroll(classicOutput);
@@ -21441,6 +21529,7 @@ function exportDocument(format) {
 
       if (hadUnsaved && snap) {
         vienixSettings = Object.assign({}, SETTINGS_DEFAULTS, snap.settings);
+        sanitizeDirectionSettings(vienixSettings);
         window.vienixSettings = vienixSettings;
         applyAllSettings();
         initTheme();
@@ -21485,7 +21574,7 @@ function exportDocument(format) {
       window.stageSettingsStorageWrite('yaser_theme', null);
       window.resetExplorerTypographySettings();
     } else if (tab === 'editor') {
-      resetKeys(['wordWrap', 'preserveBlankLines', 'autoBrackets', 'editorFont', 'editorFontSize', 'textDirection', 'autoSaveInterval']);
+      resetKeys(['wordWrap', 'preserveBlankLines', 'autoBrackets', 'editorFont', 'editorFontSize', 'textDirection', 'perFileTextDirection', 'autoSaveInterval']);
       isSyncScroll = true;
       window.stageSettingsStorageWrite('vienix_sync_scroll', 'true');
       window.stageSettingsStorageWrite('yaser_sync_scroll', 'true');
@@ -21756,6 +21845,8 @@ function exportDocument(format) {
     if (editorFont) editorFont.value = s.editorFont || "'Fira Code', monospace";
     const textDirRadio = document.querySelector(`input[name="s-text-dir"][value="${s.textDirection || 'rtl'}"]`);
     if (textDirRadio) textDirRadio.checked = true;
+    const perFileDirChk = document.getElementById('s-per-file-direction');
+    if (perFileDirChk) perFileDirChk.checked = s.perFileTextDirection === true;
     updateDirectionToolbarUI();
     const autoSave = document.getElementById('s-auto-save-interval');
     if (autoSave) autoSave.value = s.autoSaveInterval || '5000';
@@ -21863,6 +21954,7 @@ function exportDocument(format) {
       localStorage.removeItem(EXPLORER_UI_PREFS_KEY);
     } catch (e) {}
     vienixSettings = Object.assign({}, SETTINGS_DEFAULTS);
+    sanitizeDirectionSettings(vienixSettings);
     window.vienixSettings = vienixSettings;
     saveSettings();
     _settingsSessionSnapshot = {

@@ -3940,6 +3940,18 @@
             </div>
 
             <div class="settings-group">
+              <label class="settings-label">فصل اتجاه الكتابة لكل ملف</label>
+              <div class="settings-toggle-row">
+                <span class="settings-toggle-desc">عند التفعيل، يحتفظ كل ملف أو حجرة باتجاهه الخاص (تلقائي / RTL / LTR) عبر زر الاتجاه أعلى المحرر، بينما يبقى الإعداد أعلاه كافتراضي للملفات الجديدة</span>
+                <label class="settings-toggle">
+                  <input type="checkbox" id="s-per-file-direction"
+                    onchange="applySetting('perFileTextDirection', this.checked)">
+                  <span class="settings-toggle-slider"></span>
+                </label>
+              </div>
+            </div>
+
+            <div class="settings-group">
               <label class="settings-label">فترة الحفظ التلقائي</label>
               <select class="settings-select" id="s-auto-save-interval"
                 onchange="applySetting('autoSaveInterval', this.value)">
@@ -4897,7 +4909,7 @@
   <script src="app/js/vienix-idb.js?v=2.5"></script>
 
   <!-- Application Main Script -->
-  <script src="app/js/rtlmd.js?v=obsidian163"></script>
+  <script src="app/js/rtlmd.js?v=obsidian164"></script>
 
   <!-- Storage Health Monitor & Full Workspace Backup Module (Phase 0) -->
   <script src="app/js/storage-backup.js?v=3.0"></script>
